@@ -54,6 +54,8 @@ jobs:
       - name: Node
         uses: actions/setup-node@v4
         with: { node-version: '22' }
+      - name: P3 · 终端桥 PTY + bridge 声明 + 注册表（判红：pane 不回显 / 管道冒充 tty / 尺寸不到子进程）
+        run: cargo test -p cellrix-transport --test p3_bridge_pty
       - name: P2 · keymap 数据化 + 交互模式归属（判红：换数据不改键 / 出现运行模式切换动词）
         run: |
           cargo test -p cellrix-ui --lib keymap

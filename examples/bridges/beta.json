@@ -1,0 +1,1 @@
+{ "id": "beta", "launch": ["/bin/sh", "-i"], "capabilities": ["pane", "input"], "size": [100, 30] }

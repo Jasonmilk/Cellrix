@@ -2,6 +2,7 @@ mod cap_transport;
 mod error;
 mod stdio;
 mod uds;
+pub mod pty;
 mod tcp;
 pub mod protocol;
 pub mod helix_mind_client;

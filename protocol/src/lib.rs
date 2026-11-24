@@ -18,6 +18,7 @@
 mod manifest;
 mod snapshot;
 mod action;
+mod bridge;
 mod bypass;
 mod interaction_mode;
 mod bypass_macro;
@@ -36,6 +37,7 @@ pub mod tentacle;
 pub use manifest::*;
 pub use snapshot::*;
 pub use action::*;
+pub use bridge::{BridgeDecl, ProjectEntry, ProjectRegistry};
 pub use bypass::*;
 pub use interaction_mode::InteractionMode;
 pub use view_hash::*;
