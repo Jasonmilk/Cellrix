@@ -54,6 +54,10 @@ jobs:
       - name: Node
         uses: actions/setup-node@v4
         with: { node-version: '22' }
+      - name: P0.5 · 双 renderer 一 core 一 hash（判红：grid diff 非空 / 注入时钟抓不到）
+        run: cargo test -p cellrix-ui --lib grid -- --nocapture
+      - name: P0.5 · &mut self 驻留（判红：同一 renderer 两次渲染网格不同）
+        run: cargo test -p cellrix-ui --lib render_twice_produces_an_identical_grid
       - name: P0b · 重放确定性（判红；无 tape ⇒ rc=4 记 notice）
         run: |
           set +e

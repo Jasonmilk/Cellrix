@@ -370,4 +370,35 @@ mod tests {
         assert!(!text.contains("Click to execute"), "plain button leaked: {text}");
         assert!(!text.contains("Press Enter to execute"), "plain button leaked: {text}");
     }
+
+    /// P0.5 · `&mut self` 驻留：renderer 持有 `last_layout` / `last_snapshot` 缓存，
+    /// 但缓存**不得**改变输出。做法：同一个 renderer 连画两次，比较整块字符网格。
+    #[test]
+    fn render_twice_produces_an_identical_grid() {
+        let snapshot = tree();
+        let fm = FocusManager::new();
+        let chat = ChatUiState {
+            history: &[],
+            buffer: "",
+            last_response: Some("pong"),
+            input_active: false,
+        };
+        let mut renderer = Renderer::new();
+
+        let mut draw = |r: &mut Renderer| -> String {
+            let backend = TestBackend::new(100, 24);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal
+                .draw(|f| {
+                    r.render(f, &snapshot, None, (100, 24), &fm, HashMap::new(), None, None, false, Some(&chat))
+                        .unwrap();
+                })
+                .unwrap();
+            terminal.backend().buffer().content.iter().map(|c| c.symbol().to_string()).collect()
+        };
+
+        let first = draw(&mut renderer);
+        let second = draw(&mut renderer);
+        assert_eq!(first, second, "renderer cache must not change what a second render of the same state says");
+    }
 }
