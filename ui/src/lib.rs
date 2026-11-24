@@ -15,6 +15,7 @@ use thiserror::Error;
 
 mod app;
 mod grid;
+mod keymap;
 mod renderer;
 mod widgets;
 mod theme;
@@ -22,6 +23,7 @@ mod selection;
 mod energy;
 
 pub use app::App;
+pub use keymap::KeyMap;
 pub use grid::{grid_hash, paint_a, paint_b, paint_a_with_clock, rows, Grid};
 pub use renderer::Renderer;
 pub use theme::Theme;

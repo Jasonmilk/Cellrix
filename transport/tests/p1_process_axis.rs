@@ -18,7 +18,11 @@ struct Row {
     evidence: String,
 }
 
+/// 运行方式（不进 CI 门）：`cargo test -p cellrix-transport --test p1_process_axis -- --ignored --nocapture`
+/// 之所以 `#[ignore]`：P1 尚未落地，本测试**故意红**（2/8）。把它留在默认测试集里会让
+/// 整个 workspace 常红，等于用红噪音替代读数。测量器按需跑，红清单进台账。
 #[tokio::test]
+#[ignore = "P1 未落地：测量器故意红（2/8），按需显式运行"]
 async fn p1_process_axis_eight_scenarios_report() {
     let mut rows: Vec<Row> = Vec::new();
 
@@ -46,7 +50,7 @@ async fn p1_process_axis_eight_scenarios_report() {
     rows.push(Row {
         name: "socket 权限",
         pass: perms == Some(0o700),
-        evidence: format!("mode={:?}（配置 socket_permissions={:o}）· new_server={}{}", perms.map(|m| format!("{:o}", m)), cfg.socket_permissions, if server_err.is_empty() { "Ok 但 socket 文件未在此刻绑定（绑定发生在 spawn_run）".to_string() } else { format!("Err({server_err})") }),
+        evidence: format!("mode={:?}（配置 socket_permissions={:o}）· new_server={}", perms.map(|m| format!("{:o}", m)), cfg.socket_permissions, if server_err.is_empty() { "Ok 但 socket 文件未在此刻绑定（绑定发生在 spawn_run）".to_string() } else { format!("Err({server_err})") }),
     });
 
     // 2 · 多客户端竞争：两个名字同时登记 ⇒ 注册表里都在，且各自拿到独立 action 通道

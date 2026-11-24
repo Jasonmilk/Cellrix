@@ -257,6 +257,7 @@ dependencies = [
  "libc",
  "rand",
  "ratatui",
+ "serde",
  "serde_json",
  "thiserror",
  "tokio",
