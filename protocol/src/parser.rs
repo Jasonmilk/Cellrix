@@ -38,12 +38,12 @@ pub fn parse_snapshot_gracefully(raw_json: &str) -> Result<SemanticSnapshot, Pro
         match serde_json::from_value::<SemanticNode>(node_val.clone()) {
             Ok(mut node) => {
                 // C03 物理规范二：当单个内容体积大于 1MB 时，执行阻断截断
-                let content_size = serde_json::to_string(&node.content).map(|s| s.len()).unwrap_or(0);
+                let content_size = serde_json::to_string(node.content()).map(|s| s.len()).unwrap_or(0);
                 if content_size > 1024 * 1024 {
-                    node.content = serde_json::json!({
+                    node.set_content_inner(serde_json::json!({
                         "error": "Truncated: Content size exceeded 1MB budget",
                         "limit_violated": true
-                    });
+                    }));
                 }
                 fixed_nodes.push(node);
             }
@@ -69,19 +69,14 @@ pub fn parse_snapshot_gracefully(raw_json: &str) -> Result<SemanticSnapshot, Pro
                     });
                 }
 
-                fixed_nodes.push(SemanticNode {
-                    id,
-                    node_type: NodeType::Unknown,
-                    label,
-                    content,
-                    slot_binding: None,
-                    focused: false,
-                });
+                fixed_nodes.push(SemanticNode::from_parts(
+                    id, NodeType::Unknown, label, content, None, false,
+                ));
                 eprintln!("[WARN] Failed to parse node, degraded to Unknown: {}", e);
             }
         }
     }
-    snapshot.semantic_tree = fixed_nodes;
+    snapshot.set_semantic_tree_inner(fixed_nodes);
     Ok(snapshot)
 }
 
@@ -120,26 +115,14 @@ fn reconstruct_snapshot_manually(v: &Value) -> Result<SemanticSnapshot, Protocol
                     .and_then(|v| v.as_str())
                     .unwrap_or("Broken Node")
                     .to_string();
-                semantic_tree.push(SemanticNode {
-                    id,
-                    node_type: NodeType::Unknown,
-                    label,
-                    content: node_val.clone(),
-                    slot_binding: None,
-                    focused: false,
-                });
+                semantic_tree.push(SemanticNode::from_parts(
+                    id, NodeType::Unknown, label, node_val.clone(), None, false,
+                ));
             }
         }
     }
 
-    Ok(SemanticSnapshot {
-        epoch_time,
-        status,
-        metrics,
-        semantic_tree,
-        active_focus,
-        layout_overrides,
-        pfp: None,
-        sap: None,
-    })
+    let mut snap = SemanticSnapshot::from_parts(epoch_time, status, semantic_tree, active_focus, layout_overrides);
+    snap.set_metrics(metrics);
+    Ok(snap)
 }

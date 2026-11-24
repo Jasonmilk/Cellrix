@@ -62,7 +62,7 @@ async fn live_manifest_snapshot_actions() {
     )
     .await
     .expect("snapshot push timeout");
-    assert!(!snap.semantic_tree.is_empty());
+    assert!(!snap.semantic_tree().is_empty());
 
     // Action: status -> Success.
     let resp = transport

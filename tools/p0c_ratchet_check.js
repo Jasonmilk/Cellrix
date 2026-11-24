@@ -79,14 +79,17 @@ try {
   const base = JSON.parse(fs.readFileSync(BASE, 'utf8'));
   const baseSet = new Set(base.sites);
   const nowSet = new Set(sites.map(s => s.id));
-  const added = [...nowSet].filter(x => !baseSet.has(x));
+  const instrumentedIds = new Set(sites.filter(s => s.macro).map(s => s.id));
+  const addedAll = [...nowSet].filter(x => !baseSet.has(x));
+  const added = addedAll.filter(x => !instrumentedIds.has(x));   // 新增但**未**走宏 ⇒ 红
   const removed = [...baseSet].filter(x => !nowSet.has(x));
 
   /* ③ 兜底：宏调用数必须等于被标注的站点数（宏不许空转、站点不许漏标） */
   const macroOnly = macroCalls - instrumented;
 
   console.log(`  直写点=${sites.length}（baseline=${base.count} · ${base.frozen_at}）· 已用 bypass!=${instrumented} · 宏调用=${macroCalls}`);
-  if (added.length) console.log(`  FAIL 新增 ${added.length} 个直写点（棘轮只减不增）：\n    ${added.join('\n    ')}`);
+  if (addedAll.length && addedAll.length !== added.length) console.log(`  NOTE 新增 ${addedAll.length - added.length} 个点已走 bypass!（宏即登记，允许）`);
+  if (added.length) console.log(`  FAIL 新增 ${added.length} 个未走宏的直写点：\n    ${added.join('\n    ')}`);
   if (removed.length) console.log(`  NOTE 减少 ${removed.length} 个（须把 baseline 下调到 ${sites.length} 才算入账）`);
   if (macroOnly !== 0) console.log(`  FAIL 宏与站点对不上：宏调用 ${macroCalls} · 命中站点 ${instrumented}（差额 ${macroOnly}）`);
 

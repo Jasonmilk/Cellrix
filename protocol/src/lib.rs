@@ -20,6 +20,7 @@ mod snapshot;
 mod action;
 mod bridge;
 mod bypass;
+mod intent;
 mod interaction_mode;
 mod bypass_macro;
 mod view_hash;
@@ -39,6 +40,9 @@ pub use snapshot::*;
 pub use action::*;
 pub use bridge::{BridgeDecl, ProjectEntry, ProjectRegistry};
 pub use bypass::*;
+/// P0c：宏在外部 crate 展开时用的公开入口（模块本身保持私有）。
+pub fn bypass_record() -> usize { bypass::record() }
+pub use intent::IntentApplier;
 pub use interaction_mode::InteractionMode;
 pub use view_hash::*;
 pub use parser::*;

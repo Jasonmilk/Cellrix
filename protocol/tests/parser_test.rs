@@ -24,11 +24,11 @@ fn test_parser_graceful_recovery_on_corrupted_json() {
     assert!(result.is_ok(), "The graceful parser must not return an Err on corrupted inputs!");
 
     let snapshot = result.unwrap();
-    assert_eq!(snapshot.semantic_tree.len(), 1);
+    assert_eq!(snapshot.semantic_tree().len(), 1);
     
     // 核心安全断言：损坏和未知的节点必须在物理内存中退化为 NodeType::Unknown，阻止 TUI 侧崩溃
-    assert_eq!(snapshot.semantic_tree[0].node_type, NodeType::Unknown);
-    assert_eq!(snapshot.semantic_tree[0].id, "exploit_node");
+    assert_eq!(*snapshot.semantic_tree()[0].node_type(), NodeType::Unknown);
+    assert_eq!(snapshot.semantic_tree()[0].id(), "exploit_node");
 }
 
 /// 验证 C03 资源上限：测试在大文件 DDoS（内存耗尽攻击）下，解析器对单个节点 1MB 的安全拦截机制
@@ -60,10 +60,10 @@ fn test_parser_defense_against_massive_payload() {
     assert!(result.is_ok());
 
     let snapshot = result.unwrap();
-    assert_eq!(snapshot.semantic_tree.len(), 1);
+    assert_eq!(snapshot.semantic_tree().len(), 1);
 
     // 核心安全断言：超出 1MB 的节点内容必须被强制截断或退化，防止 TUI 侧发生 Out-Of-Memory (OOM)
-    let content_obj = snapshot.semantic_tree[0].content.as_object().unwrap();
+    let content_obj = snapshot.semantic_tree()[0].content().as_object().unwrap();
     assert!(
         content_obj.contains_key("error") || content_obj.contains_key("limit_violated"),
         "The parser failed to safely truncate the 1MB+ oversized node payload!"

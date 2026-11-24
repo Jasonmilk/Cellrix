@@ -92,7 +92,7 @@ impl LayoutEngine {
                 req.terminal_height,
             )?,
             LayoutSpec::Implicit => Self::build_implicit_slots(
-                &req.snapshot.semantic_tree,
+                &req.snapshot.semantic_tree(),
                 req.terminal_width,
                 req.terminal_height,
                 &req.config,
@@ -100,7 +100,7 @@ impl LayoutEngine {
         };
 
         // Map nodes to slots (by slot_binding or type heuristic).
-        let node_to_slot = Self::assign_nodes_to_slots(&req.snapshot.semantic_tree, &slots, &req.config);
+        let node_to_slot = Self::assign_nodes_to_slots(&req.snapshot.semantic_tree(), &slots, &req.config);
 
         // ==================== Zen Mode Interception ====================
         // If Zen Mode is active, find the slot belonging to the focused node,
@@ -150,10 +150,10 @@ impl LayoutEngine {
                 }
             }
             // Use agent-suggested focused node if present in this slot.
-            if let Some(focused) = req.snapshot.semantic_tree.iter()
-                .find(|n| n.focused && nodes.contains(&n.id))
+            if let Some(focused) = req.snapshot.semantic_tree().iter()
+                .find(|n| n.focused() && nodes.iter().any(|x| x == n.id()))
             {
-                active_node_per_slot.insert(slot_id.clone(), focused.id.clone());
+                active_node_per_slot.insert(slot_id.clone(), focused.id().to_string());
                 continue;
             }
             // Default: first node in the slot — but an agent-declared input
@@ -163,10 +163,10 @@ impl LayoutEngine {
             let default_active = nodes
                 .iter()
                 .find(|id| {
-                    req.snapshot.semantic_tree.iter().any(|n| {
-                        n.id == **id
-                            && n.node_type == NodeType::ActionButton
-                            && n.content
+                    req.snapshot.semantic_tree().iter().any(|n| {
+                        n.id() == **id
+                            && *n.node_type() == NodeType::ActionButton
+                            && n.content()
                                 .get("needs_input")
                                 .and_then(|v| v.as_bool())
                                 .unwrap_or(false)
@@ -199,7 +199,7 @@ impl LayoutEngine {
         manifest: Option<&CapabilityManifest>,
     ) -> Result<LayoutSpec, LayoutError> {
         // 1. Snapshot overrides.
-        if let Some(overrides) = &snapshot.layout_overrides {
+        if let Some(overrides) = &snapshot.layout_overrides() {
             if let Some(grid) = &overrides.grid {
                 return Ok(LayoutSpec::Explicit(grid.clone()));
             }
@@ -286,7 +286,7 @@ impl LayoutEngine {
         let mut has_main = false;
         let mut has_bottom = false;
         for node in nodes {
-            match node.node_type {
+            match node.node_type() {
                 NodeType::StateTree | NodeType::Metrics => has_sidebar = true,
                 NodeType::TextPanel | NodeType::CodeDiff | NodeType::Unknown => has_main = true,
                 NodeType::ActionButton | NodeType::ProgressBar => has_bottom = true,
@@ -297,8 +297,8 @@ impl LayoutEngine {
         // plain button bar: conversation record + input + status. Detect it
         // from the tree, pick the config-driven height (zero hardcoding).
         let has_input_panel = nodes.iter().any(|n| {
-            n.node_type == NodeType::ActionButton
-                && n.content.get("needs_input").and_then(|v| v.as_bool()).unwrap_or(false)
+            *n.node_type() == NodeType::ActionButton
+                && n.content().get("needs_input").and_then(|v| v.as_bool()).unwrap_or(false)
         });
         let bottom_height = if has_bottom {
             if has_input_panel { config.input_bar_height } else { config.bottom_bar_height }
@@ -333,21 +333,21 @@ impl LayoutEngine {
     ) -> HashMap<String, String> {
         let mut map = HashMap::new();
         for node in nodes {
-            if let Some(ref binding) = node.slot_binding {
+            if let Some(ref binding) = node.slot_binding() {
                 if slots.iter().any(|(id, _)| id == binding) {
-                    map.insert(node.id.clone(), binding.clone());
+                    map.insert(node.id().to_string(), binding.to_string());
                     continue;
                 }
             }
-            let slot_id = match node.node_type {
+            let slot_id = match node.node_type() {
                 NodeType::StateTree | NodeType::Metrics => &config.default_slot_ids.sidebar,
                 NodeType::TextPanel | NodeType::CodeDiff | NodeType::Unknown => &config.default_slot_ids.main,
                 NodeType::ActionButton | NodeType::ProgressBar => &config.default_slot_ids.bottom,
             };
             if slots.iter().any(|(id, _)| id == slot_id.as_str()) {
-                map.insert(node.id.clone(), slot_id.to_string());
+                map.insert(node.id().to_string(), slot_id.to_string());
             } else if let Some(first) = slots.first() {
-                map.insert(node.id.clone(), first.0.clone());
+                map.insert(node.id().to_string(), first.0.clone());
             }
         }
         map
@@ -367,23 +367,21 @@ mod tests {
 
     fn snap(nodes: Vec<SemanticNode>) -> SemanticSnapshot {
         let mut s = SemanticSnapshot::new(1, "ok".into());
-        s.semantic_tree = nodes;
+        cellrix_protocol::IntentApplier::set_semantic_tree(&mut s, nodes);
         s
     }
 
     fn node(id: &str, ty: NodeType, needs_input: bool) -> SemanticNode {
-        SemanticNode {
-            id: id.into(),
-            node_type: ty,
-            label: id.into(),
-            content: if needs_input {
+        cellrix_protocol::IntentApplier::node(
+            id,
+            ty,
+            id,
+            if needs_input {
                 serde_json::json!({ "needs_input": true, "action_id": "send_message" })
             } else {
                 serde_json::json!({})
             },
-            slot_binding: None,
-            focused: false,
-        }
+        )
     }
 
     #[test]

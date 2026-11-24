@@ -16,6 +16,10 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 
 /* P0a 的 37 字段（docs/hash-domain.md 为准，此处只取名字用于定位写入者） */
+/* protocol 侧两类结构：字段已私有 ⇒ 判据改为「编译期」（private + 无外部字面量 + compile_fail 样例），
+ * 不再按名字数写入点（`x.status =` 会命中别的类型的同名字段，那是假红）。
+ * AppState 在 ui crate，写入点仍用直写扫描（P0d B 批要收口的就是它）。 */
+const PROTOCOL_STRUCTS = ['SemanticSnapshot', 'SemanticNode'];
 const FIELDS = [
   ['SemanticSnapshot', 'protocol/src/snapshot.rs', ['epoch_time','status','metrics','semantic_tree','active_focus','layout_overrides','pfp','sap']],
   ['SemanticNode', 'protocol/src/snapshot.rs', ['id','node_type','label','content','slot_binding','focused']],
@@ -73,15 +77,33 @@ try {
     process.exit(0);
   }
 
-  console.log(`  字段=${rows.length} · 唯一写入者=${single.length} · 多写入者=${multi.length} · 无写入点=${none.length}`);
+  // —— 协议侧：编译期证据 ——
+  const protoFields = rows.filter(r => PROTOCOL_STRUCTS.includes(r.struct));
+  const protoPub = [];
+  for (const [struct, declFile] of FIELDS.map(f => [f[0], f[1]])) {
+    if (!PROTOCOL_STRUCTS.includes(struct)) continue;
+    const src = fs.readFileSync(path.join(ROOT, declFile), 'utf8');
+    const start = src.indexOf(`pub struct ${struct}`);
+    if (start < 0) continue;
+    const body = src.slice(start, src.indexOf('\n}', start));
+    for (const line of body.split('\n')) {
+      if (/^\s*pub\s+[a-z_][a-z0-9_]*\s*:/.test(line)) protoPub.push(`${struct}.${line.trim()}`);
+    }
+  }
+  const docTest = fs.readFileSync(path.join(ROOT, 'protocol/src/intent.rs'), 'utf8');
+  const compileFailCount = (docTest.match(/```compile_fail/g) || []).length;
+  console.log(`  协议侧字段=${protoFields.length} · 仍 pub 的字段=${protoPub.length} · compile_fail 样例=${compileFailCount}`);
+  if (protoPub.length) console.log(`  FAIL 仍未私有：${protoPub.join(' | ')}`);
+  if (compileFailCount < 3) console.log('  FAIL compile_fail 样例不足 3 条（外部写不出的编译期证据缺）');
+  const appMulti = multi.filter(r => r.struct === 'AppState');
+  console.log(`  AppState 侧：唯一写入者=${single.filter(r=>r.struct==='AppState').length} · 多写入者=${multi.filter(r=>r.struct==='AppState').length} · 无写入点=${none.filter(r=>r.struct==='AppState').length}`);
   console.log(`  绕过计数器=${baseline.count}（P0d 要求 0）`);
-  if (multi.length) {
-    console.log('  FAIL 多写入者字段：');
-    for (const r of multi.slice(0, 10)) console.log(`    ${r.struct}.${r.field} ← ${[...new Set(r.writers.map(w => w.split(':')[0]))].join(', ')}`);
-    if (multi.length > 10) console.log(`    …另 ${multi.length - 10} 个`);
+  if (appMulti.length) {
+    console.log('  FAIL AppState 多写入者字段：');
+    for (const r of appMulti.slice(0, 10)) console.log(`    ${r.struct}.${r.field} ← ${[...new Set(r.writers.map(w => w.split(':')[0]))].join(', ')}`);
   }
   if (baseline.count !== 0) console.log(`  FAIL 棘轮未归零：${baseline.count} 个直写点仍在（P0d 退出条件）`);
-  const red = multi.length > 0 || baseline.count !== 0;
+  const red = appMulti.length > 0 || protoPub.length > 0 || compileFailCount < 3 || baseline.count !== 0;
   console.log(red ? '  RED 单一性未成立' : '  PASS 每字段唯一写入者且棘轮归零');
   process.exit(red ? 1 : 0);
 } catch (e) {

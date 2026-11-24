@@ -41,10 +41,10 @@ impl FocusManager {
     }
 
     pub fn extract_focusable_node_ids(&self, snapshot: &SemanticSnapshot) -> Vec<String> {
-        snapshot.semantic_tree
+        snapshot.semantic_tree()
             .iter()
-            .filter(|node| node.node_type == NodeType::ActionButton)
-            .map(|node| node.id.clone())
+            .filter(|node| *node.node_type() == NodeType::ActionButton)
+            .map(|node| node.id().to_string())
             .collect()
     }
 

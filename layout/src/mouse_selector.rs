@@ -41,12 +41,12 @@ impl MouseSelector {
         let node_id = target_node_id?;
         let rect = target_rect?;
         
-        let node = nodes.iter().find(|n| n.id == node_id)?;
+        let node = nodes.iter().find(|n| n.id() == node_id)?;
         
         // Decoupled JSON fallback extraction
-        let raw_text_owned = match node.content.get("text").and_then(|v| v.as_str()) {
+        let raw_text_owned = match node.content().get("text").and_then(|v| v.as_str()) {
             Some(s) => s.to_string(),
-            None => serde_json::to_string_pretty(&node.content).unwrap_or_default(),
+            None => serde_json::to_string_pretty(&node.content()).unwrap_or_default(),
         };
         let raw_text = &raw_text_owned;
 

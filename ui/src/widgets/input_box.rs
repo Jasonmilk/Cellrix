@@ -29,7 +29,7 @@ impl<'a> InputBoxWidget<'a> {
 
     fn placeholder(&self) -> String {
         self.node
-            .content
+            .content()
             .get("placeholder")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
@@ -39,7 +39,7 @@ impl<'a> InputBoxWidget<'a> {
 
 impl<'a> Widget for InputBoxWidget<'a> {
     fn render(self, area: ratatui::layout::Rect, buf: &mut ratatui::buffer::Buffer) {
-        let node_focused = self.ctx.focus_manager.is_focused(&self.node.id);
+        let node_focused = self.ctx.focus_manager.is_focused(&self.node.id());
         let active = node_focused && self.chat.input_active;
 
         let border_style = if node_focused {
@@ -48,9 +48,9 @@ impl<'a> Widget for InputBoxWidget<'a> {
             self.ctx.theme.style_secondary()
         };
         let title = if active {
-            format!(" [ {} — Enter 发送 · Esc 退出 ] ", self.node.label)
+            format!(" [ {} — Enter 发送 · Esc 退出 ] ", self.node.label())
         } else {
-            format!(" [ {} ] ", self.node.label)
+            format!(" [ {} ] ", self.node.label())
         };
         let block = Block::default()
             .borders(Borders::ALL)

@@ -131,9 +131,9 @@ async fn main() -> anyhow::Result<()> {
             };
 
             println!("=== Snapshot ===");
-            println!("Status: {}", snapshot.status);
-            println!("Epoch: {}", snapshot.epoch_time);
-            println!("Nodes: {}", snapshot.semantic_tree.len());
+            println!("Status: {}", snapshot.status());
+            println!("Epoch: {}", snapshot.epoch_time());
+            println!("Nodes: {}", snapshot.semantic_tree().len());
 
             // Run layout engine with explicit Config Injection to prevent hardcoding
             let mut layout_engine = LayoutEngine::new();
@@ -157,7 +157,7 @@ async fn main() -> anyhow::Result<()> {
             }
 
             let mut focus = FocusManager::new();
-            let node_ids: Vec<String> = snapshot.semantic_tree.iter().map(|n| n.id.clone()).collect();
+            let node_ids: Vec<String> = snapshot.semantic_tree().iter().map(|n| n.id().to_string()).collect();
             focus.rebuild(node_ids, None);
             if let Some(focused) = focus.current_focus() {
                 println!("\nFocus: {}", focused);

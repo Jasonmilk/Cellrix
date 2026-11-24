@@ -107,6 +107,8 @@ impl Drop for Pane {
         if self.closed {
             return;
         }
+        // P0c：新代码的直写点必须显式走宏（理由：Drop 的幂等标记，不属状态树）
+        cellrix_protocol::bypass!("Pane::drop idempotence flag");
         self.closed = true;
         unsafe {
             libc::close(self.master);

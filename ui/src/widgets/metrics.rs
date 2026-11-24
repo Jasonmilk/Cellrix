@@ -16,10 +16,10 @@ impl<'a> MetricsWidget<'a> {
 
 impl<'a> Widget for MetricsWidget<'a> {
     fn render(self, area: ratatui::layout::Rect, buf: &mut ratatui::buffer::Buffer) {
-        let content = serde_json::to_string_pretty(&self.node.content).unwrap_or_default();
+        let content = serde_json::to_string_pretty(&self.node.content()).unwrap_or_default();
         let block = Block::default()
             .borders(Borders::ALL)
-            .title(self.node.label.as_str())
+            .title(self.node.label())
             .border_style(self.ctx.theme.style_secondary());
         let para = Paragraph::new(Text::from(content))
             .block(block)

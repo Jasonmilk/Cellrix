@@ -20,17 +20,17 @@ pub type Grid = Vec<Vec<char>>;
 /// `focused`); everything else is display policy and belongs to a painter.
 pub fn rows(snap: &SemanticSnapshot) -> Vec<String> {
     let mut out = Vec::new();
-    out.push(format!("status: {}", snap.status));
-    for node in &snap.semantic_tree {
-        let body = match &node.content {
+    out.push(format!("status: {}", snap.status()));
+    for node in snap.semantic_tree() {
+        let body = match &node.content() {
             serde_json::Value::String(s) => s.clone(),
             other => other.to_string(),
         };
         // One line per node, fixed separators: punctuation is part of the grid.
         out.push(format!(
             "{}{} | {}",
-            if node.focused { "*" } else { " " },
-            node.label,
+            if node.focused() { "*" } else { " " },
+            node.label(),
             body
         ));
     }
@@ -112,24 +112,22 @@ mod tests {
 
     fn fixture() -> SemanticSnapshot {
         let mut snap = SemanticSnapshot::new(0, "running".to_string());
-        snap.semantic_tree = vec![
-            SemanticNode {
-                id: "n1".into(),
-                node_type: NodeType::TextPanel,
-                label: "答复".into(),
-                content: serde_json::Value::String("好的".into()),
-                slot_binding: None,
-                focused: false,
-            },
-            SemanticNode {
-                id: "n2".into(),
-                node_type: NodeType::ActionButton,
-                label: "发送".into(),
-                content: serde_json::Value::String("send_message".into()),
-                slot_binding: None,
-                focused: true,
-            },
-        ];
+        let mut n1 = cellrix_protocol::IntentApplier::node(
+            "n1",
+            NodeType::TextPanel,
+            "答复",
+            serde_json::Value::String("好的".into()),
+        );
+        cellrix_protocol::IntentApplier::set_slot_binding(&mut n1, None);
+        let mut n2 = cellrix_protocol::IntentApplier::node(
+            "n2",
+            NodeType::ActionButton,
+            "发送",
+            serde_json::Value::String("send_message".into()),
+        );
+        cellrix_protocol::IntentApplier::set_focused(&mut n2, true);
+        cellrix_protocol::IntentApplier::push_node(&mut snap, n1);
+        cellrix_protocol::IntentApplier::push_node(&mut snap, n2);
         snap
     }
 
@@ -164,8 +162,12 @@ mod tests {
     #[test]
     fn dropped_node_changes_the_grid() {
         let snap = fixture();
-        let mut fewer = snap.clone();
-        fewer.semantic_tree.pop();
+        // 少一个节点 = 经写入者重新构造（字段已私有，不能靠改切片"删"状态）
+        let mut fewer = cellrix_protocol::IntentApplier::snapshot("running");
+        cellrix_protocol::IntentApplier::push_node(
+            &mut fewer,
+            cellrix_protocol::IntentApplier::node("n1", NodeType::TextPanel, "答复", serde_json::Value::String("好的".into())),
+        );
         assert_ne!(grid_hash(&paint_a(&rows(&snap), 60, 12)), grid_hash(&paint_a(&rows(&fewer), 60, 12)));
     }
 }

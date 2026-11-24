@@ -116,9 +116,9 @@ impl Renderer {
                 .find(|(nid, _)| nid == active_node_id)
                 .map(|(_, r)| *r)
             {
-                if let Some(node) = snapshot.semantic_tree.iter().find(|n| n.id == *active_node_id) {
+                if let Some(node) = snapshot.semantic_tree().iter().find(|n| n.id() == *active_node_id) {
                     let area = Rect::new(rect.x, rect.y, rect.width, rect.height);
-                    match node.node_type {
+                    match node.node_type() {
                         NodeType::StateTree => {
                             let widget = StateTreeWidget::new(node, &ctx);
                             Widget::render(widget, area, buffer);
@@ -133,7 +133,7 @@ impl Renderer {
                             // panel (conversation record + input line) in its
                             // own grid slot. Ordinary buttons stay buttons.
                             let needs_input = node
-                                .content
+                                .content()
                                 .get("needs_input")
                                 .and_then(|v| v.as_bool())
                                 .unwrap_or(false);
@@ -296,28 +296,24 @@ mod tests {
 
     fn tree() -> SemanticSnapshot {
         let mut s = SemanticSnapshot::new(1, "ok".into());
-        s.semantic_tree = vec![
-            SemanticNode {
-                id: "ecosystem".into(),
-                node_type: NodeType::Metrics,
-                label: "Ecosystem".into(),
-                content: serde_json::json!({"up": 1, "total": 5}),
-                slot_binding: None,
-                focused: false,
-            },
-            SemanticNode {
-                id: "send_message".into(),
-                node_type: NodeType::ActionButton,
-                label: "Send message".into(),
-                content: serde_json::json!({
-                    "action_id": "send_message",
-                    "needs_input": true,
-                    "placeholder": "message to Helix...",
-                }),
-                slot_binding: None,
-                focused: false,
-            },
-        ];
+        let eco = cellrix_protocol::IntentApplier::node(
+            "ecosystem",
+            NodeType::Metrics,
+            "Ecosystem",
+            serde_json::json!({"up": 1, "total": 5}),
+        );
+        let send = cellrix_protocol::IntentApplier::node(
+            "send_message",
+            NodeType::ActionButton,
+            "Send message",
+            serde_json::json!({
+                "action_id": "send_message",
+                "needs_input": true,
+                "placeholder": "message to Helix...",
+            }),
+        );
+        cellrix_protocol::IntentApplier::push_node(&mut s, eco);
+        cellrix_protocol::IntentApplier::push_node(&mut s, send);
         s
     }
 

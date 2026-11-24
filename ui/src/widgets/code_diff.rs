@@ -16,12 +16,12 @@ impl<'a> CodeDiffWidget<'a> {
 
 impl<'a> Widget for CodeDiffWidget<'a> {
     fn render(self, area: ratatui::layout::Rect, buf: &mut ratatui::buffer::Buffer) {
-        let diff_text = self.node.content.get("diff")
+        let diff_text = self.node.content().get("diff")
             .and_then(|v| v.as_str())
             .unwrap_or("No diff available");
         let block = Block::default()
             .borders(Borders::ALL)
-            .title(self.node.label.as_str())
+            .title(self.node.label())
             .border_style(self.ctx.theme.style_secondary());
         let para = Paragraph::new(Text::from(diff_text))
             .block(block)

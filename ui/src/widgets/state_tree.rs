@@ -18,7 +18,7 @@ impl<'a> StateTreeWidget<'a> {
 impl<'a> Widget for StateTreeWidget<'a> {
     fn render(self, area: ratatui::layout::Rect, buf: &mut ratatui::buffer::Buffer) {
         // Query the focused state dynamically
-        let is_focused = self.ctx.focus_manager.is_focused(&self.node.id);
+        let is_focused = self.ctx.focus_manager.is_focused(&self.node.id());
 
         // 核心解耦点一：完全交由 Theme 统一审美驱动，告别硬编码！
         let border_style = if is_focused {
@@ -29,12 +29,12 @@ impl<'a> Widget for StateTreeWidget<'a> {
 
         // Render localized indicators based on focus state
         let title = if is_focused {
-            format!(" ● {} ", self.node.label)
+            format!(" ● {} ", self.node.label())
         } else {
-            format!(" 📁 {} ", self.node.label)
+            format!(" 📁 {} ", self.node.label())
         };
 
-        let content = serde_json::to_string_pretty(&self.node.content).unwrap_or_default();
+        let content = serde_json::to_string_pretty(&self.node.content()).unwrap_or_default();
         
         let block = Block::default()
             .borders(Borders::ALL)

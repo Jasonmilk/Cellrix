@@ -17,9 +17,9 @@ impl<'a> FallbackWidget<'a> {
 impl<'a> Widget for FallbackWidget<'a> {
     fn render(self, area: ratatui::layout::Rect, buf: &mut ratatui::buffer::Buffer) {
         let content = format!("⚠️ Unknown Node Type\nID: {}\nLabel: {}\nRaw: {}",
-            self.node.id,
-            self.node.label,
-            serde_json::to_string(&self.node.content).unwrap_or_default()
+            self.node.id(),
+            self.node.label(),
+            serde_json::to_string(&self.node.content()).unwrap_or_default()
         );
         let block = Block::default()
             .borders(Borders::ALL)

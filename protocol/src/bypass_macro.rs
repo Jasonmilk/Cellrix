@@ -14,6 +14,6 @@ macro_rules! bypass {
     ($reason:expr) => {{
         // Reason is compiled in, not allocated: a `&'static str`.
         let _: &'static str = $reason;
-        let _ = $crate::bypass::record();
+        let _ = $crate::bypass_record();
     }};
 }

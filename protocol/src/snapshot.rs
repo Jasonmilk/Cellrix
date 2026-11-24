@@ -3,13 +3,14 @@ use crate::LayoutHints;
 
 /// Agent 的状态投影（CAP协议 snapshot端点）
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(from = "crate::intent::SnapshotWire")]
 pub struct SemanticSnapshot {
-    pub epoch_time: u64,
-    pub status: String,
-    pub metrics: serde_json::Value,
-    pub semantic_tree: Vec<SemanticNode>,
-    pub active_focus: Option<String>,
-    pub layout_overrides: Option<LayoutHints>,
+    epoch_time: u64,
+    status: String,
+    metrics: serde_json::Value,
+    semantic_tree: Vec<SemanticNode>,
+    active_focus: Option<String>,
+    layout_overrides: Option<LayoutHints>,
     /// PFP-xCF14 物理特征（4 字节，可选）
     ///
     /// CI-144 v2.0 协议家族的物理特征层，携带 Risk-Level/Modality/Stance 等
@@ -17,7 +18,7 @@ pub struct SemanticSnapshot {
     ///
     /// 向后兼容：旧快照不包含此字段，反序列化时为 None。
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pfp: Option<[u8; 4]>,
+    pfp: Option<[u8; 4]>,
     /// SAP-xCF14 安全证明（28 字节，可选）
     ///
     /// CI-144 v2.0 协议家族的安全证明层，携带 Seq-Counter/PAH-Hash/PAH-Signature。
@@ -25,18 +26,19 @@ pub struct SemanticSnapshot {
     ///
     /// 向后兼容：旧快照不包含此字段，反序列化时为 None。
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sap: Option<[u8; 28]>,
+    sap: Option<[u8; 28]>,
 }
 
 /// 语义树中的单个节点
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(from = "crate::intent::NodeWire")]
 pub struct SemanticNode {
-    pub id: String,
-    pub node_type: NodeType,
-    pub label: String,
-    pub content: serde_json::Value,
-    pub slot_binding: Option<String>,
-    pub focused: bool,
+    id: String,
+    node_type: NodeType,
+    label: String,
+    content: serde_json::Value,
+    slot_binding: Option<String>,
+    focused: bool,
 }
 
 /// 节点类型（未知类型安全降级）
@@ -54,7 +56,46 @@ pub enum NodeType {
     Unknown,
 }
 
+impl SemanticNode {
+    pub(crate) fn from_parts(id: String, node_type: NodeType, label: String, content: serde_json::Value,
+                             slot_binding: Option<String>, focused: bool) -> Self {
+        Self { id, node_type, label, content, slot_binding, focused }
+    }
+    pub fn id(&self) -> &str { &self.id }
+    pub fn node_type(&self) -> &NodeType { &self.node_type }
+    pub fn label(&self) -> &str { &self.label }
+    pub fn content(&self) -> &serde_json::Value { &self.content }
+    pub fn slot_binding(&self) -> Option<&str> { self.slot_binding.as_deref() }
+    pub fn focused(&self) -> bool { self.focused }
+    pub(crate) fn set_content_inner(&mut self, v: serde_json::Value) { self.content = v; }
+    pub(crate) fn set_slot_binding_inner(&mut self, v: Option<String>) { self.slot_binding = v; }
+    pub(crate) fn set_focused_inner(&mut self, v: bool) { self.focused = v; }
+}
+
+impl From<crate::intent::NodeWire> for SemanticNode {
+    fn from(w: crate::intent::NodeWire) -> Self {
+        Self::from_parts(w.id, w.node_type, w.label, w.content, w.slot_binding, w.focused)
+    }
+}
+
 impl SemanticSnapshot {
+    pub fn epoch_time(&self) -> u64 { self.epoch_time }
+    pub fn status(&self) -> &str { &self.status }
+    pub fn metrics(&self) -> &serde_json::Value { &self.metrics }
+    pub fn semantic_tree(&self) -> &[SemanticNode] { &self.semantic_tree }
+    pub fn active_focus(&self) -> Option<&str> { self.active_focus.as_deref() }
+    pub fn layout_overrides(&self) -> Option<&LayoutHints> { self.layout_overrides.as_ref() }
+    pub fn pfp(&self) -> Option<&[u8; 4]> { self.pfp.as_ref() }
+    pub fn sap(&self) -> Option<&[u8; 28]> { self.sap.as_ref() }
+    pub(crate) fn from_parts(epoch_time: u64, status: String, semantic_tree: Vec<SemanticNode>,
+                             active_focus: Option<String>, layout_overrides: Option<LayoutHints>) -> Self {
+        Self { epoch_time, status, metrics: serde_json::Value::Null, semantic_tree, active_focus, layout_overrides, pfp: None, sap: None }
+    }
+    pub(crate) fn set_semantic_tree_inner(&mut self, v: Vec<SemanticNode>) { self.semantic_tree = v; }
+    pub(crate) fn set_metrics(&mut self, v: serde_json::Value) { self.metrics = v; }
+    pub(crate) fn push_node_inner(&mut self, n: SemanticNode) { self.semantic_tree.push(n); }
+    pub(crate) fn set_active_focus_inner(&mut self, v: Option<String>) { self.active_focus = v; }
+    pub(crate) fn set_layout_overrides_inner(&mut self, v: Option<LayoutHints>) { self.layout_overrides = v; }
     /// 创建新的语义快照（默认无 PFP/SAP）
     pub fn new(epoch_time: u64, status: String) -> Self {
         Self {
@@ -234,5 +275,16 @@ mod tests {
         let json = serde_json::to_string(&snap).unwrap();
         assert!(!json.contains("\"pfp\""));
         assert!(!json.contains("\"sap\""));
+    }
+}
+
+impl From<crate::intent::SnapshotWire> for SemanticSnapshot {
+    fn from(w: crate::intent::SnapshotWire) -> Self {
+        let mut snap = Self::from_parts(w.epoch_time, w.status,
+            w.semantic_tree.into_iter().map(Into::into).collect(), w.active_focus, w.layout_overrides);
+        snap.set_metrics(w.metrics);
+        snap.pfp = w.pfp;
+        snap.sap = w.sap;
+        snap
     }
 }

@@ -76,12 +76,12 @@ pub struct WidgetContext<'a> {
 /// designed to be consumed by external widget instantiations.
 #[allow(dead_code)]
 pub fn create_widget<'a>(node: &'a SemanticNode, ctx: &'a WidgetContext) -> Box<dyn Widget + 'a> {
-    match node.node_type {
+    match node.node_type() {
         NodeType::StateTree => Box::new(StateTreeWidget::new(node, ctx)),
         NodeType::TextPanel => Box::new(TextPanelWidget::new(node, ctx)),
         NodeType::ActionButton => {
             let needs_input = node
-                .content
+                .content()
                 .get("needs_input")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);

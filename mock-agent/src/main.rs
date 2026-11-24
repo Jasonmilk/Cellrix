@@ -13,6 +13,7 @@ use tokio::net::UnixStream;
 use tokio::sync::Mutex;
 use tokio::time::Duration;
 use cellrix_protocol::{
+    IntentApplier,
     CapabilityManifest, Action,
     SemanticSnapshot, SemanticNode, NodeType,
     ActionRequest, ActionResponse, AgentEvent
@@ -319,44 +320,16 @@ fn make_manifest() -> CapabilityManifest {
 }
 
 fn make_snapshot() -> SemanticSnapshot {
-    SemanticSnapshot {
-        epoch_time: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs(),
-        status: "running".into(),
-        metrics: serde_json::json!({ "cpu": 12, "mem": 256 }),
-        semantic_tree: vec![
-            SemanticNode {
-                id: "tree_1".into(),
-                node_type: NodeType::StateTree,
-                label: "System State".into(),
-                content: serde_json::json!({"branches": ["cpu", "mem"]}),
-                slot_binding: None,
-                focused: false,
-            },
-            SemanticNode {
-                id: "text_1".into(),
-                node_type: NodeType::TextPanel,
-                label: "Instructions".into(),
-                content: serde_json::json!({"text": "# Hello from mock agent\n\nThis is a **test** snapshot."}),
-                slot_binding: None,
-                focused: true,
-            },
-            SemanticNode {
-                id: "button_1".into(),
-                node_type: NodeType::ActionButton,
-                label: "Scrape".into(),
-                content: serde_json::json!({"action_id": "scrape"}),
-                slot_binding: None,
-                focused: false,
-            },
-        ],
-        active_focus: Some("text_1".into()),
-        layout_overrides: None,
-        pfp: None,
-        sap: None,
-    }
+    let mut snap = IntentApplier::snapshot("ready");
+    let tree = IntentApplier::node("tree_1", NodeType::StateTree, "System State", serde_json::json!({"branches": ["cpu", "mem"]}));
+    let mut text = IntentApplier::node("text_1", NodeType::TextPanel, "Instructions", serde_json::json!({"text": "# Hello from mock agent\n\nThis is a **test** snapshot."}));
+    IntentApplier::set_focused(&mut text, true);
+    let button = IntentApplier::node("button_1", NodeType::ActionButton, "Scrape", serde_json::json!({"action_id": "scrape"}));
+    IntentApplier::push_node(&mut snap, tree);
+    IntentApplier::push_node(&mut snap, text);
+    IntentApplier::push_node(&mut snap, button);
+    IntentApplier::set_active_focus(&mut snap, Some("text_1".to_string()));
+    snap
 }
 
 fn handle_action(action: ActionRequest) -> ActionResponse {

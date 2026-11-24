@@ -78,7 +78,7 @@ impl SelectionManager {
             rect.x + rect.width - 1,
             rect.y + rect.height - 1,
             node_rects,
-            &snapshot.semantic_tree,
+            snapshot.semantic_tree(),
         )
         .unwrap_or_default()
     }

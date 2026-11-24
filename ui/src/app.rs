@@ -160,11 +160,11 @@ impl App {
                             self.state.error = None;
 
                             let focusable_ids: Vec<String> = snap
-                                .semantic_tree
+                                .semantic_tree()
                                 .iter()
                                 .filter(|n| {
                                     matches!(
-                                        n.node_type,
+                                        *n.node_type(),
                                         NodeType::StateTree
                                             | NodeType::TextPanel
                                             | NodeType::ActionButton
@@ -172,7 +172,7 @@ impl App {
                                             | NodeType::Unknown
                                     )
                                 })
-                                .map(|n| n.id.clone())
+                                .map(|n| n.id().to_string())
                                 .collect();
 
                             let current_focus = self.state.focus_manager.current_focus().map(|s| s.to_string());
@@ -187,18 +187,18 @@ impl App {
                             // UI derives, never hardcodes.
                             if self.state.pending_chat {
                                 self.state.pending_chat = false;
-                                if let Some(node) = snap.semantic_tree.iter().find(|n| {
-                                    n.node_type == NodeType::ActionButton
-                                        && n.content.get("needs_input").and_then(|v| v.as_bool()).unwrap_or(false)
+                                if let Some(node) = snap.semantic_tree().iter().find(|n| {
+                                    *n.node_type() == NodeType::ActionButton
+                                        && n.content().get("needs_input").and_then(|v| v.as_bool()).unwrap_or(false)
                                 }) {
                                     let action_id = node
-                                        .content
+                                        .content()
                                         .get("action_id")
                                         .and_then(|v| v.as_str())
                                         .unwrap_or("")
                                         .to_string();
                                     if !action_id.is_empty() {
-                                        self.state.focus_manager.active_focus_id = Some(node.id.clone());
+                                        self.state.focus_manager.active_focus_id = Some(node.id().to_string());
                                         self.state.input_action = Some(action_id);
                                         self.state.chat_focused = true;
                                     }

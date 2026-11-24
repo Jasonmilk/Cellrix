@@ -248,8 +248,8 @@ impl InputHandler {
                 Some(focused_id) => state
                     .snapshot
                     .as_ref()
-                    .and_then(|snap| snap.semantic_tree.iter().find(|n| n.id == focused_id))
-                    .map(|n| n.node_type == NodeType::ActionButton)
+                    .and_then(|snap| snap.semantic_tree().iter().find(|n| n.id() == focused_id))
+                    .map(|n| *n.node_type() == NodeType::ActionButton)
                     .unwrap_or(false),
                 None => false,
             };
@@ -315,15 +315,15 @@ impl InputHandler {
             KeyCode::Enter => {
                 if let Some(focused_id) = state.focus_manager.current_focus() {
                     if let Some(snap) = &state.snapshot {
-                        if let Some(node) = snap.semantic_tree.iter().find(|n| n.id == focused_id) {
-                            if node.node_type == NodeType::ActionButton {
-                                let action_id = node.content
+                        if let Some(node) = snap.semantic_tree().iter().find(|n| n.id() == focused_id) {
+                            if *node.node_type() == NodeType::ActionButton {
+                                let action_id = node.content()
                                     .get("action_id")
                                     .and_then(|v| v.as_str())
                                     .unwrap_or("unknown")
                                     .to_string();
 
-                                let needs_input = node.content
+                                let needs_input = node.content()
                                     .get("needs_input")
                                     .and_then(|v| v.as_bool())
                                     .unwrap_or(false);
@@ -477,11 +477,11 @@ impl InputHandler {
 
         if let Some(snap) = &state.snapshot {
             let focusable_ids: Vec<String> = snap
-                .semantic_tree
+                .semantic_tree()
                 .iter()
                 .filter(|n| {
                     matches!(
-                        n.node_type,
+                        *n.node_type(),
                         NodeType::StateTree
                             | NodeType::TextPanel
                             | NodeType::ActionButton
@@ -489,7 +489,7 @@ impl InputHandler {
                             | NodeType::Unknown
                     )
                 })
-                .map(|n| n.id.clone())
+                .map(|n| n.id().to_string())
                 .collect();
 
             if focusable_ids.contains(&new_active) {
