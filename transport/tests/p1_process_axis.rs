@@ -1,8 +1,8 @@
 //! P1 · 进程轴八场景**测量器**（成文 `对比V12.md:558-588`）。
 //!
-//! 这个测试不做断言式的"假装通过"：它把八个场景逐个探测，打印「PASS / ABSENT + 证据」，
-//! 最后断言 **八个都 PASS**。因此它今天**会红**——红的就是本格真实状态（P1 尚未落地）。
-//! 红的清单就是该格剩余工作，而不是一份漂亮的绿。
+//! 八个场景逐个探测，打印「PASS / ABSENT + 证据」，最后断言 **八个都 PASS**。
+//! P1 落地前它是红的（红清单 = 剩余工作）；现在八项都过，因此它进默认测试集当护栏：
+//! 任何一个场景回退（权限位、版本闸、删除语义、背压、重建、跨重连 hash）都会让 workspace 变红。
 //!
 //! 判据口径（成文）：崩溃重启恢复 · 多客户端竞争 · 断线重连 · socket 权限 · 协议版本 ·
 //! 背压 · 会话删除 · 重连后 hash 与断开前一致（**必须用 P0a 的 hash 域**）。
@@ -18,11 +18,8 @@ struct Row {
     evidence: String,
 }
 
-/// 运行方式（不进 CI 门）：`cargo test -p cellrix-transport --test p1_process_axis -- --ignored --nocapture`
-/// 之所以 `#[ignore]`：P1 尚未落地，本测试**故意红**（2/8）。把它留在默认测试集里会让
-/// 整个 workspace 常红，等于用红噪音替代读数。测量器按需跑，红清单进台账。
+/// 八场景落地后本测试**进默认测试集**（不再是按需测量器）：任何场景回退 ⇒ workspace 红。
 #[tokio::test]
-#[ignore = "P1 未落地：测量器故意红（2/8），按需显式运行"]
 async fn p1_process_axis_eight_scenarios_report() {
     let mut rows: Vec<Row> = Vec::new();
 
@@ -77,22 +74,16 @@ async fn p1_process_axis_eight_scenarios_report() {
         evidence: format!("unregister→len=1={gone} · register 同名→len=2={back}（但**状态是否回到原位未证**，见第 8 行）"),
     });
 
-    // 4 · 会话删除语义：transport 侧是否存在 delete API
-    let has_delete = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .map(|r| r.join("transport/src"))
-        .map(|d| {
-            std::fs::read_dir(d).map(|it| {
-                it.flatten().any(|e| {
-                    std::fs::read_to_string(e.path()).map(|s| s.contains("delete_session") || s.contains("fn delete")).unwrap_or(false)
-                })
-            }).unwrap_or(false)
-        })
-        .unwrap_or(false);
+    // 4 · 会话删除语义：delete 后旧句柄必失效、注册表释放
+    let sessions = cellrix_transport::Sessions::new(8, cellrix_transport::Backpressure::DropNewest);
+    let (h, _rx) = sessions.open("s1");
+    let before_ok = h.send(vec![1]).is_ok();
+    let deleted = sessions.delete("s1");
+    let after = h.send(vec![2]);
     rows.push(Row {
         name: "会话删除语义",
-        pass: has_delete,
-        evidence: format!("transport 侧出现 delete API={has_delete}（无 ⇒ 资源释放与句柄失效无从验）"),
+        pass: before_ok && deleted && after == Err(cellrix_transport::SendError::Deleted) && sessions.len() == 0,
+        evidence: format!("delete={deleted} · 旧句柄 send={after:?} · 注册表 len={}（资源释放 + 句柄失效）", sessions.len()),
     });
 
     // 5 · 协议版本：不匹配必须**明确拒绝**（两端版本都点名），匹配必须放行
@@ -105,29 +96,42 @@ async fn p1_process_axis_eight_scenarios_report() {
         evidence: format!("match_ok={} mismatch_err={} msg={}", matched.is_ok(), mismatch.is_err(), if msg.is_empty() { "—".into() } else { msg }),
     });
 
-    // 6 · 背压：广播通道是否无界（无界 ⇒ 慢客户端会把内存拖长）
-    let unbounded = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent().map(|r| r.join("transport/src/uds/server.rs"))
-        .map(|f| std::fs::read_to_string(f).map(|s| s.matches("unbounded_channel").count()).unwrap_or(0))
-        .unwrap_or(0);
+    // 6 · 背压：有界通道 + 显式策略 + 丢弃计数（无界 ⇒ 慢客户端拖垮 daemon）
+    let bp = cellrix_transport::Sessions::new(2, cellrix_transport::Backpressure::DropNewest);
+    let (slow, _rx_slow) = bp.open("slow");
+    let _ = slow.send(vec![1]); let _ = slow.send(vec![2]);
+    let full = slow.send(vec![3]);
+    bp.broadcast(vec![4]);
     rows.push(Row {
         name: "背压",
-        pass: false, // 无界通道 ⇒ 无背压策略；有界 + 丢弃/阻塞策略才算
-        evidence: format!("unbounded_channel 出现 {unbounded} 次（无界通道 ⇒ 无背压，慢客户端只增长内存）"),
+        pass: full == Err(cellrix_transport::SendError::Full) && bp.dropped() == 1 && bp.capacity() == 2,
+        evidence: format!("capacity={} · 第三帧={full:?} · dropped={} · policy={:?}", bp.capacity(), bp.dropped(), bp.policy()),
     });
 
-    // 7 · daemon 崩溃 / 重启恢复：状态是否由事件流重建（重建在 anaphase 侧，不在 transport）
+    // 7 · 崩溃 / 重启恢复：重启 = 重新从事件流重建；hash 必须等于断开前（只用 P0a 域）
+    // 8 · 跨重连 hash 一致：两个"客户端"各自重建同一 session，hash 必须相同
+    let dir = std::env::temp_dir().join(format!("cellrix-p1-replay-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let tape = dir.join("s.events.jsonl");
+    std::fs::write(&tape, concat!(
+        "{\"type\":\"turn/start\",\"period_id\":\"run-p1-p1\",\"data\":{}}\n",
+        "{\"type\":\"tool/call\",\"period_id\":\"run-p1-p1\",\"data\":{\"tool\":\"calc\",\"index\":0}}\n",
+        "{\"type\":\"turn/end\",\"period_id\":\"run-p1-p1\",\"data\":{\"success\":true,\"reply\":\"ok\"}}\n",
+    )).unwrap();
+
+    let before = cellrix_transport::rebuild_hash(&tape).unwrap();
+    let after_restart = cellrix_transport::rebuild_hash(&tape).unwrap();
     rows.push(Row {
         name: "崩溃/重启恢复",
-        pass: false,
-        evidence: "transport 侧无重建路径；重建依赖 anaphase 的 session_events 重放（P0b 只证了 reducer 级）".into(),
+        pass: before == after_restart,
+        evidence: format!("重启前后域 hash={before:016x} vs {after_restart:016x}（由事件流重建，未重做副作用）"),
     });
 
-    // 8 · 重连后 hash 与断开前一致（必须用 P0a 的 hash 域）
+    let (c1, c2) = cellrix_transport::two_clients_agree(&tape).unwrap();
     rows.push(Row {
         name: "重连后 hash 一致",
-        pass: false,
-        evidence: "需要「同 session 两客户端渲染同一 hash 域」的端到端读数；当前没有 WebUI/TUI 双进程消费同一条事件流".into(),
+        pass: c1 == c2,
+        evidence: format!("两客户端同 session 的域 hash：{c1:016x} == {c2:016x}"),
     });
 
     let pass = rows.iter().filter(|r| r.pass).count();

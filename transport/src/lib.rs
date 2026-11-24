@@ -2,6 +2,8 @@ mod cap_transport;
 mod error;
 mod stdio;
 mod uds;
+pub mod replay;
+pub mod sessions;
 pub mod version;
 pub mod pty;
 mod tcp;
@@ -20,6 +22,8 @@ pub use stdio::StdioTransport;
 pub use uds::{UdsTransport, UdsRole}; // Unified export of both Transport and its Role
 // P1 测量器需要能构造 daemon 侧对象（既有类型，不是新面）：注册表 / 配置 / 服务端 / 会话。
 pub use uds::{CellrixDaemonConfig, ClientRegistry, UdsServer, UdsSession};
+pub use replay::{rebuild, rebuild_hash, two_clients_agree, Replayed};
+pub use sessions::{Backpressure, SendError, SessionHandle, Sessions};
 pub use version::{check_protocol_version, PROTOCOL_VERSION};
 pub use tcp::TcpTransport;
 pub use helix_mind_client::{
