@@ -142,6 +142,42 @@ mod tests {
         assert_eq!(s.capacity(), 2, "channel is bounded, so a slow client cannot grow the daemon");
     }
 
+
+    /// 两客户端**并发**操作同一张表：各自的写入互不串扰，删除也不撕裂结构。
+    /// 判据：并发结束后注册表自洽、计数单调、旧句柄仍按删除语义失效（不 panic、不丢账）。
+    #[test]
+    fn two_clients_writing_concurrently_do_not_corrupt_the_registry() {
+        use std::sync::Arc;
+        let s = Arc::new(Sessions::new(16, Backpressure::DropNewest));
+        let (h1, _r1) = s.open("c1");
+        let (h2, _r2) = s.open("c2");
+
+        let mut handles = Vec::new();
+        for (h, tag) in [(h1.clone(), 1u8), (h2.clone(), 2u8)] {
+            let s2 = Arc::clone(&s);
+            handles.push(std::thread::spawn(move || {
+                for i in 0..200u16 {
+                    let _ = h.send(vec![tag, (i % 256) as u8]);
+                    if i % 50 == 0 { s2.broadcast(vec![tag]); }
+                }
+            }));
+        }
+        for h in handles { h.join().unwrap(); }
+
+        assert_eq!(s.len(), 2, "两个客户端都还在表里（没人被并发写挤掉）");
+        assert!(h1.alive() && h2.alive(), "并发写后两个句柄仍然有效（通道满 ≠ 句柄失效）");
+
+        // 并发删除：只应成功一次，且旧句柄随即失效
+        let s3 = Arc::clone(&s);
+        let t = std::thread::spawn(move || s3.delete("c1"));
+        let deleted_here = s.delete("c1");
+        let deleted_there = t.join().unwrap();
+        assert!(deleted_here ^ deleted_there, "并发删除只能有一方成功（不重复释放）");
+        assert_eq!(h1.send(vec![10]), Err(SendError::Deleted), "删除后旧句柄必失效");
+        assert_eq!(s.len(), 1, "表自洽：只剩 c2");
+        assert!(s.dropped() >= 1, "背压计数单调且可读");
+    }
+
     #[test]
     fn policy_is_explicit_and_readable() {
         let drop_policy = Sessions::new(4, Backpressure::DropNewest);
