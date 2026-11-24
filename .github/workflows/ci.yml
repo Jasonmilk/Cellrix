@@ -54,6 +54,15 @@ jobs:
       - name: Node
         uses: actions/setup-node@v4
         with: { node-version: '22' }
+      - name: P0a · hash_domain 归类完整性（判红：有字段未归类 / 边界型缺理由）
+        run: node tools/p0a_domain_check.js
+      - name: S303 · 续接四判据（判红；服务不在 ⇒ rc=4 UNMEASURABLE，本步跳过）
+        run: |
+          set +e
+          node tools/s303_continuation_check.js
+          rc=$?
+          if [ "$rc" = "4" ]; then echo "::notice::S303 检查 UNMEASURABLE（无本地链），非绿非红"; exit 0; fi
+          exit "$rc"
       - name: ② 面板套件（**顾问**：打印读数与 RED ROSTER，不判红）
         run: |
           set +e
