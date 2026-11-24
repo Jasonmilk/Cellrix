@@ -75,16 +75,17 @@ impl UdsTransport {
     }
 
     /// Server mode: binds, accepts first client with timeout, then spawns UdsServer.
-    async fn run_server_handshake(&self) -> Result<(CapabilityManifest, TransportStream), TransportError> {
-        // 1. Prune stale socket file safely
+    /// P1：**绑定时**即落盘并施加权限位，因此权限是"可测的事实"而不是"spawn 之后才知道"。
+    /// 同时清掉上一次运行留下的 stale socket（unlink 是 UDS 的既定做法）。
+    pub async fn bind_listener(&self) -> Result<UnixListener, TransportError> {
         let _ = std::fs::remove_file(&self.socket_path);
-
-        // 2. Bind the OS listener
-        let listener = UnixListener::bind(&self.socket_path)
-            .map_err(|e| TransportError::Io(e))?;
-
-        // 3. Enforce permission mask (0o600)
+        let listener = UnixListener::bind(&self.socket_path).map_err(TransportError::Io)?;
         self.apply_socket_permissions()?;
+        Ok(listener)
+    }
+
+    async fn run_server_handshake(&self) -> Result<(CapabilityManifest, TransportStream), TransportError> {
+        let listener = self.bind_listener().await?;
 
         // 4. Asynchronously wait for the FIRST connection with timeout (Lazy exit on idle)
         let timeout_duration = Duration::from_secs(self.config.idle_shutdown_seconds);

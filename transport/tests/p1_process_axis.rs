@@ -26,31 +26,30 @@ struct Row {
 async fn p1_process_axis_eight_scenarios_report() {
     let mut rows: Vec<Row> = Vec::new();
 
-    // 1 · socket 权限位（本地 unix socket，起步范围）
+    // 1 · socket 权限位（绑定时即落盘 ⇒ 权限是事实，不是 spawn 后才知道）
     let dir = std::env::temp_dir().join(format!("cellrix-p1-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     let sock = dir.join("p1.sock");
     let _ = std::fs::remove_file(&sock);
-    let cfg = CellrixDaemonConfig {
+    let cfg = CellrixDaemonConfig::load_layered().unwrap_or(CellrixDaemonConfig {
         socket_permissions: 0o700,
-        ..CellrixDaemonConfig::load_layered().unwrap_or(CellrixDaemonConfig {
-            socket_permissions: 0o700,
-            idle_shutdown_seconds: 0,
-            heartbeat_timeout_seconds: 20,
-            enable_peer_verification: false,
-        })
-    };
+        idle_shutdown_seconds: 0,
+        heartbeat_timeout_seconds: 20,
+        enable_peer_verification: false,
+    });
     let mut server_err = String::new();
     let perms = match UdsTransport::new_server(sock.clone()).await {
-        Ok(_server) => std::fs::metadata(&sock)
-            .map(|m| m.permissions().mode() & 0o777)
-            .ok(),
-        Err(e) => { server_err = format!("{e}"); None }
+        Ok(t) => match t.bind_listener().await {
+            Ok(_listener) => std::fs::metadata(&sock).map(|m| m.permissions().mode() & 0o777).ok(),
+            Err(e) => { server_err = format!("bind={e}"); None }
+        },
+        Err(e) => { server_err = format!("new_server={e}"); None }
     };
     rows.push(Row {
         name: "socket 权限",
-        pass: perms == Some(0o700),
-        evidence: format!("mode={:?}（配置 socket_permissions={:o}）· new_server={}", perms.map(|m| format!("{:o}", m)), cfg.socket_permissions, if server_err.is_empty() { "Ok 但 socket 文件未在此刻绑定（绑定发生在 spawn_run）".to_string() } else { format!("Err({server_err})") }),
+        pass: perms == Some(cfg.socket_permissions),
+        evidence: format!("mode={:?} · 配置={:o} {}", perms.map(|m| format!("{:o}", m)), cfg.socket_permissions,
+            if server_err.is_empty() { String::new() } else { server_err }),
     });
 
     // 2 · 多客户端竞争：两个名字同时登记 ⇒ 注册表里都在，且各自拿到独立 action 通道
@@ -96,15 +95,14 @@ async fn p1_process_axis_eight_scenarios_report() {
         evidence: format!("transport 侧出现 delete API={has_delete}（无 ⇒ 资源释放与句柄失效无从验）"),
     });
 
-    // 5 · 协议版本：握手是否明确拒绝不匹配版本
-    let has_version_gate = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent().map(|r| r.join("transport/src"))
-        .map(|d| std::fs::read_dir(d).map(|it| it.flatten().any(|e| std::fs::read_to_string(e.path()).map(|s| s.contains("protocol_version") || s.contains("version_mismatch")).unwrap_or(false))).unwrap_or(false))
-        .unwrap_or(false);
+    // 5 · 协议版本：不匹配必须**明确拒绝**（两端版本都点名），匹配必须放行
+    let mismatch = cellrix_transport::check_protocol_version(cellrix_transport::PROTOCOL_VERSION + 1);
+    let matched = cellrix_transport::check_protocol_version(cellrix_transport::PROTOCOL_VERSION);
+    let msg = mismatch.as_ref().err().map(|e| e.to_string()).unwrap_or_default();
     rows.push(Row {
         name: "协议版本",
-        pass: has_version_gate,
-        evidence: format!("握手侧出现 version gate={has_version_gate}（无 ⇒ 版本不匹配不会被明确拒绝）"),
+        pass: mismatch.is_err() && matched.is_ok() && msg.contains("protocol version mismatch") && msg.contains("no silent downgrade"),
+        evidence: format!("match_ok={} mismatch_err={} msg={}", matched.is_ok(), mismatch.is_err(), if msg.is_empty() { "—".into() } else { msg }),
     });
 
     // 6 · 背压：广播通道是否无界（无界 ⇒ 慢客户端会把内存拖长）
