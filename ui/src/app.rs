@@ -5,6 +5,7 @@
 //! - CI-144 Protocol Family
 //! - CIB19 (BIND-19) standard heartbeats and timeouts (no hardcoding)
 
+pub mod dispatch;
 pub mod state;
 pub mod writers;
 pub mod terminal;
@@ -38,6 +39,14 @@ pub struct App {
     state: AppState,
     req_map: Arc<Mutex<HashMap<String, tokio::sync::oneshot::Sender<cellrix_protocol::ActionResponse>>>>,
     pub key_map: KeyMap,
+    /// P2-2：数据驱动的按键表（换文件即换键）；`key_map` 保留为旧默认，逐步退役。
+    pub keymap_data: crate::keymap::KeyMap,
+    /// P2-1：交互模式（事实层状态；进事件流供 agent 读取）。
+    pub interaction_mode: cellrix_protocol::InteractionMode,
+    /// P2-1：写模式事实的落点（None ⇒ 不写，测试可注入临时路径）。
+    pub mode_events_path: Option<std::path::PathBuf>,
+    /// 模式事件的序号（单调；append-only）。
+    pub mode_seq: u64,
     pub heartbeat_timeout: Duration,
     /// Candidate G: cockpit projection channel (poller -> UI).
     cockpit_rx: Option<mpsc::Receiver<AgentSnapshot>>,
@@ -73,6 +82,13 @@ impl App {
             state: AppState::new(manifest.agent_name.clone()),
             req_map,
             key_map: KeyMap::default(),
+            keymap_data: crate::keymap::KeyMap::default_map(),
+            interaction_mode: cellrix_protocol::InteractionMode::Normal,
+            mode_events_path: std::env::var("CELLRIX_MODE_EVENTS")
+                .ok()
+                .filter(|p| !p.trim().is_empty())
+                .map(std::path::PathBuf::from),
+            mode_seq: 0,
             heartbeat_timeout: Duration::from_secs(DEFAULT_HEARTBEAT_TIMEOUT_SECS),
         })
     }
@@ -238,6 +254,37 @@ impl App {
                     match key_event {
                         Some(crossterm::event::Event::Key(key)) => {
                             if key.kind == crossterm::event::KeyEventKind::Press {
+                                // P2-2/P2-1：先按 keymap 数据解析动作；代码只认动作名。
+                                let mut handled = false;
+                                if let Some(action) = self.keymap_data.action_for(
+                                    self.interaction_mode, &key.code, key.modifiers,
+                                ) {
+                                    match dispatch::route(action) {
+                                        dispatch::Handled::SwitchView => {
+                                            let next = match self.state.active_view() {
+                                                crate::app::state::ActiveView::Cockpit => crate::app::state::ActiveView::ProveTrack,
+                                                crate::app::state::ActiveView::ProveTrack => crate::app::state::ActiveView::Cockpit,
+                                            };
+                                            writers::set_active_view(&mut self.state, next);
+                                            handled = true;
+                                        }
+                                        dispatch::Handled::CycleMode => {
+                                            let next = dispatch::next_mode(self.interaction_mode);
+                                            self.interaction_mode = next;
+                                            if let Some(path) = self.mode_events_path.clone() {
+                                                let _ = cellrix_protocol::mode_event::append_mode_event(
+                                                    &path, "run-ui", self.mode_seq, "1970-01-01T00:00:00Z", next,
+                                                );
+                                                self.mode_seq += 1;
+                                            }
+                                            handled = true;
+                                        }
+                                        dispatch::Handled::Passthrough => {}
+                                    }
+                                }
+                                if handled {
+                                    continue;
+                                }
                                 if let Some(err) = InputHandler::handle_key(
                                     &mut self.state,
                                     &mut self.transport,

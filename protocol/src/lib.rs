@@ -22,6 +22,7 @@ mod bridge;
 mod bypass;
 mod intent;
 mod interaction_mode;
+pub mod mode_event;
 mod bypass_macro;
 mod view_hash;
 mod parser;

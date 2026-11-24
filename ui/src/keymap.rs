@@ -66,6 +66,44 @@ impl KeyMap {
     }
 }
 
+
+/// 把一次按键翻成数据文件里的 **chord 字符串**（keymap 的词汇表，不是代码分支）。
+pub fn chord_of(code: &crossterm::event::KeyCode, mods: crossterm::event::KeyModifiers) -> String {
+    use crossterm::event::{KeyCode, KeyModifiers};
+    let base = match code {
+        KeyCode::Char(c) => {
+            let mut s = c.to_string();
+            if mods.contains(KeyModifiers::CONTROL) { s = format!("ctrl+{s}"); }
+            if mods.contains(KeyModifiers::ALT) { s = format!("alt+{s}"); }
+            return s.to_lowercase();
+        }
+        KeyCode::Tab => "tab".to_string(),
+        KeyCode::Enter => "enter".to_string(),
+        KeyCode::Esc => "esc".to_string(),
+        KeyCode::Backspace => "backspace".to_string(),
+        KeyCode::Up => "up".to_string(),
+        KeyCode::Down => "down".to_string(),
+        KeyCode::Left => "left".to_string(),
+        KeyCode::Right => "right".to_string(),
+        KeyCode::F(n) => format!("f{n}"),
+        other => format!("{other:?}").to_lowercase(),
+    };
+    if mods.contains(KeyModifiers::CONTROL) { format!("ctrl+{base}") } else { base }
+}
+
+impl KeyMap {
+    /// 一次按键在某模式下要做什么——**唯一入口**：键从数据来，代码不认具体键。
+    pub fn action_for(
+        &self,
+        mode: InteractionMode,
+        code: &crossterm::event::KeyCode,
+        mods: crossterm::event::KeyModifiers,
+    ) -> Option<&str> {
+        let chord = chord_of(code, mods);
+        self.resolve(mode, &chord)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,6 +141,39 @@ mod tests {
         // 同一 chord 在两个模式下解析成不同结果 ⇒ 视图层没有本地 mode
         assert_eq!(m.resolve(InteractionMode::Normal, "ctrl+w"), None);
         assert_eq!(m.resolve(InteractionMode::Pane, "ctrl+w"), Some("detach_pane"));
+    }
+
+
+    /// P2-2：**换数据文件即换键**——同一个按键，两份数据给出不同动作，代码一行不改。
+    #[test]
+    fn the_same_key_follows_the_data_file() {
+        use crossterm::event::{KeyCode, KeyModifiers};
+        let a = KeyMap::default_map();
+        let b = KeyMap::from_json(SWAPPED).unwrap();
+        assert_eq!(a.action_for(InteractionMode::Normal, &KeyCode::Char('e'), KeyModifiers::CONTROL), Some("switch_view"));
+        assert_eq!(a.action_for(InteractionMode::Normal, &KeyCode::F(2), KeyModifiers::NONE), None);
+        assert_eq!(b.action_for(InteractionMode::Normal, &KeyCode::Char('e'), KeyModifiers::CONTROL), Some("switch_view_v2"),
+            "同一按键在新数据下给出新动作 ⇒ 键是数据");
+        assert_eq!(b.action_for(InteractionMode::Normal, &KeyCode::F(2), KeyModifiers::NONE), Some("cycle_interaction_mode"));
+    }
+
+    /// 反样本：把"查数据"换成"写死 ctrl+e"⇒ 上面的换数据判据立刻失效（这条测试证明判据有分辨力）。
+    #[test]
+    fn a_hardcoded_key_map_fails_the_data_driven_claim() {
+        use crossterm::event::{KeyCode, KeyModifiers};
+        fn hardcoded(mode: InteractionMode, code: &KeyCode, mods: KeyModifiers) -> Option<&'static str> {
+            let _ = mode;
+            match (code, mods) {
+                (KeyCode::Char('e'), KeyModifiers::CONTROL) => Some("switch_view"),
+                _ => None,
+            }
+        }
+        let b = KeyMap::from_json(SWAPPED).unwrap();
+        let data_driven = b.action_for(InteractionMode::Normal, &KeyCode::F(2), KeyModifiers::NONE);
+        let hard = hardcoded(InteractionMode::Normal, &KeyCode::F(2), KeyModifiers::NONE);
+        assert_eq!(data_driven, Some("cycle_interaction_mode"));
+        assert_eq!(hard, None, "写死键的实现读不到 f2 ⇒ 与数据驱动结果不同（红样本成立）");
+        assert_ne!(data_driven, hard, "两者必须可分：否则判据无分辨力");
     }
 
     /// 变异（红）：把「运行模式切换」动词塞进来 —— 该动词**不允许存在**（A4）。
