@@ -18,6 +18,8 @@
 mod manifest;
 mod snapshot;
 mod action;
+mod bypass;
+mod bypass_macro;
 mod view_hash;
 mod parser;
 mod coords;
@@ -33,6 +35,7 @@ pub mod tentacle;
 pub use manifest::*;
 pub use snapshot::*;
 pub use action::*;
+pub use bypass::*;
 pub use view_hash::*;
 pub use parser::*;
 pub use coords::*;

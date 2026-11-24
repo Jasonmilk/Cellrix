@@ -54,6 +54,8 @@ jobs:
       - name: Node
         uses: actions/setup-node@v4
         with: { node-version: '22' }
+      - name: P0c · 绕过棘轮（判红：新增直写点 / 宏与站点对不上）
+        run: node tools/p0c_ratchet_check.js
       - name: P0a · hash_domain 归类完整性（判红：有字段未归类 / 边界型缺理由）
         run: node tools/p0a_domain_check.js
       - name: S303 · 续接四判据（判红；服务不在 ⇒ rc=4 UNMEASURABLE，本步跳过）
