@@ -51,8 +51,8 @@ pub struct AppState {
     /// node is kept; untouched slots follow the layout-engine default
     /// (e.g. the needs_input input panel) on every frame.
     manual_slot_overrides: std::collections::HashSet<String>,
-    pub is_zen_mode: bool,
-    pub mouse_capture: bool,
+    is_zen_mode: bool,
+    mouse_capture: bool,
     active_agents: Vec<String>,
     pub current_agent: Option<String>,
     /// Text input for a `needs_input` action (e.g. send_message): the
@@ -73,10 +73,16 @@ pub struct AppState {
     /// auto-focuses the agent-declared send_message button and opens its
     /// input panel, so the driver can type immediately without knowing the
     /// focus/Enter dance. Cleared after the first snapshot.
-    pub pending_chat: bool,
+    pending_chat: bool,
 }
 
 impl AppState {
+    pub fn is_zen_mode(&self) -> bool { self.is_zen_mode }
+    pub fn mouse_capture(&self) -> bool { self.mouse_capture }
+    pub fn pending_chat(&self) -> bool { self.pending_chat }
+    pub(crate) fn set_zen_mode_inner(&mut self, v: bool) { self.is_zen_mode = v; }
+    pub(crate) fn set_mouse_capture_inner(&mut self, v: bool) { self.mouse_capture = v; }
+    pub(crate) fn set_pending_chat_inner(&mut self, v: bool) { self.pending_chat = v; }
     pub fn cockpit(&self) -> Option<&AgentSnapshot> { self.cockpit.as_ref() }
     pub fn slot_nodes(&self) -> &HashMap<String, Vec<String>> { &self.slot_nodes }
     pub fn active_slot_nodes(&self) -> &HashMap<String, String> { &self.active_slot_nodes }
@@ -152,7 +158,7 @@ mod tests {
         let state = AppState::new("test-agent".to_string());
         assert_eq!(state.input_action, None);
         assert!(!state.chat_focused);
-        assert!(state.pending_chat);
+        assert!(state.pending_chat());
         assert!(state.input_buffer.is_empty());
         assert!(state.chat_history.is_empty());
         assert_eq!(state.last_response, None);

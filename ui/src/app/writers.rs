@@ -38,3 +38,8 @@ pub fn retain_active_agent(state: &mut AppState, keep_not: &str) {
 pub fn set_cockpit(state: &mut AppState, cockpit: Option<cellrix_protocol::AgentSnapshot>) {
     state.set_cockpit_inner(cockpit);
 }
+
+/// P0d B 批（标量）：唯一写入者
+pub fn set_zen_mode(state: &mut AppState, v: bool) { state.set_zen_mode_inner(v); }
+pub fn set_mouse_capture(state: &mut AppState, v: bool) { state.set_mouse_capture_inner(v); }
+pub fn set_pending_chat(state: &mut AppState, v: bool) { state.set_pending_chat_inner(v); }

@@ -264,7 +264,7 @@ impl InputHandler {
             return Ok(Some(UiError::NormalExit));
         }
         if key == key_map.zen_toggle {
-            state.is_zen_mode = !state.is_zen_mode;
+            crate::app::writers::set_zen_mode(state, !state.is_zen_mode());
             return Ok(None);
         }
         if key == key_map.focus_next {
@@ -304,9 +304,9 @@ impl InputHandler {
                 // Esc clears text copy selection
             }
             KeyCode::Char('t') if modifiers == KeyModifiers::CONTROL => {
-                state.mouse_capture = !state.mouse_capture;
+                crate::app::writers::set_mouse_capture(state, !state.mouse_capture());
                 let mut stdout = std::io::stdout();
-                if state.mouse_capture {
+                if state.mouse_capture() {
                     let _ = crossterm::execute!(stdout, crossterm::event::EnableMouseCapture);
                 } else {
                     let _ = crossterm::execute!(stdout, crossterm::event::DisableMouseCapture);
@@ -549,7 +549,7 @@ mod tests {
         let mut state = AppState::new("t".to_string());
         state.input_action = Some("send_message".to_string());
         state.chat_focused = true;
-        assert!(state.pending_chat);
+        assert!(state.pending_chat());
         let sent = Arc::new(StdMutex::new(Vec::new()));
         let mut transport: Box<dyn CapTransport> = Box::new(RecordingTransport { sent: sent.clone() });
         let req_map = Arc::new(Mutex::new(HashMap::new()));

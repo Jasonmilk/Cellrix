@@ -186,8 +186,8 @@ impl App {
                             // so the driver can type immediately. The action
                             // id and label come from the node itself — the
                             // UI derives, never hardcodes.
-                            if self.state.pending_chat {
-                                self.state.pending_chat = false;
+                            if self.state.pending_chat() {
+                                crate::app::writers::set_pending_chat(&mut self.state, false);
                                 if let Some(node) = snap.semantic_tree().iter().find(|n| {
                                     *n.node_type() == NodeType::ActionButton
                                         && n.content().get("needs_input").and_then(|v| v.as_bool()).unwrap_or(false)
@@ -250,7 +250,7 @@ impl App {
                             }
                         }
                         Some(crossterm::event::Event::Mouse(mouse)) => {
-                            if self.state.mouse_capture {
+                            if self.state.mouse_capture() {
                                 InputHandler::handle_mouse(&mut self.state, &mut self.renderer, mouse).await;
                             }
                         }
@@ -301,7 +301,7 @@ impl App {
                     // is bypassed. Status bar + chat box still render below.
                     crate::widgets::prove_track::render_prove_track(&self.state.prove_track, main_area, f.buffer_mut());
                 } else if let Some(snap) = &self.state.snapshot {
-                    let zen_node_id = if self.state.is_zen_mode {
+                    let zen_node_id = if self.state.is_zen_mode() {
                         self.state.focus_manager.current_focus()
                     } else {
                         None
@@ -317,7 +317,7 @@ impl App {
                         f, snap, None, (main_area.width, main_area.height), &self.state.focus_manager,
                         self.state.active_slot_nodes().clone(), zen_node_id.as_deref(),
                         self.state.cockpit(),
-                        self.state.mouse_capture,
+                        self.state.mouse_capture(),
                         Some(&chat_state),
                     ) {
                         Ok(layout_output) => {
