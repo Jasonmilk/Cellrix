@@ -21,6 +21,23 @@ const BASE = path.join(ROOT, 'docs/bypass-baseline.json');
 /* 直写模式：`self.x = ` / `state.x = ` / `app.x = `（左侧必须以 . 结尾，避免把 let 绑定算进来） */
 const WRITE_RE = /(?:^|[^a-zA-Z0-9_])(self|state|app|renderer|st)\.[a-z_][a-z0-9_]*\s*=\s/g;
 const SCAN_DIRS = ['ui/src', 'protocol/src', 'transport/src'];
+/* 状态树字段 = P0a 落纸的那 37 个（`docs/hash-domain.md` 是单一源）。
+ * P0c/P0d 说的是「直接改**状态树**」，不是「任何结构体的任何字段」——
+ * Renderer 的缓存、Selection 的坐标、ToolExecutionStatus 这类视图/局部对象不在此列，
+ * 它们的写入点单独计数、不作门（写在这里是为了不让门变成"Rust 不许赋值"）。 */
+const HASH_DOC = path.join(ROOT, 'docs/hash-domain.md');
+const SANCTIONED = /^(protocol\/src\/(snapshot|intent)\.rs|ui\/src\/app\/(writers|state)\.rs)$/;
+function stateTreeFields() {
+  if (!fs.existsSync(HASH_DOC)) return new Set();
+  const set = new Set();
+  for (const line of fs.readFileSync(HASH_DOC, 'utf8').split('\n')) {
+    if (!line.startsWith('|')) continue;
+    const cells = line.split('|').map(s => s.trim());
+    if (cells.length < 4 || !cells[1] || cells[1] === '结构' || /^-+$/.test(cells[1])) continue;
+    set.add(cells[2]);
+  }
+  return set;
+}
 
 function walk(dir, out = []) {
   for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
@@ -42,10 +59,12 @@ function siteId(file, line) {
 try {
   const files = SCAN_DIRS.flatMap(d => fs.existsSync(path.join(ROOT, d)) ? walk(d) : []);
   const sites = [];
-  let instrumented = 0, macroCalls = 0;
+  let instrumented = 0, macroCalls = 0, outOfScope = 0;
   for (const f of files) {
     const lines = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n');
     const isMacroOwn = /protocol\/src\/bypass(_macro)?\.rs$/.test(f);
+    const sanctioned = SANCTIONED.test(f);
+    const treeFields = stateTreeFields();
     lines.forEach((line, i) => {
       const isDoc = /^\s*(\/\/\/|\/\/!|\/\/|\*)/.test(line);
       /* 宏调用只数真调用：不是注释、不是 macro_rules 定义、不在宏自己的文件里�� */
@@ -55,6 +74,14 @@ try {
       if (!m) return;
       if (isDoc) return;                                        // 文档示例不是站点
       if (/^\s*(let|pub|const|static)\b/.test(line)) return;   // 绑定不是写入点
+      if (sanctioned) return;                                   // 写入者自己的文件不算绕过
+      /* 只在**真的持有这些类型的文件**里算：`self.status = ToolExecutionStatus::Running`
+       * 这类别的结构体同名字段不是状态树写入（名字撞车，按内容认）。 */
+      const code = lines.filter(l => !/^\s*(\/\/|\*)/.test(l)).join('\n');
+      const ownsType = /(AppState|SemanticSnapshot|SemanticNode|HashContext)/.test(code);
+      if (!ownsType) { outOfScope++; return; }
+      const field = (line.match(/\.([a-z_][a-z0-9_]*)\s*=/) || [])[1];
+      if (!field || !treeFields.has(field)) { outOfScope++; return; }  // 非状态树字段：只计数
       const hasMacro = line.includes('bypass!(') || (lines[i - 1] || '').includes('bypass!(');
       if (hasMacro) instrumented++;
       sites.push({ id: siteId(f, line), file: f, line: i + 1, macro: hasMacro });
@@ -85,15 +112,18 @@ try {
   const removed = [...baseSet].filter(x => !nowSet.has(x));
 
   /* ③ 兜底：宏调用数必须等于被标注的站点数（宏不许空转、站点不许漏标） */
-  const macroOnly = macroCalls - instrumented;
+  /* 宏可以标注**非状态树**的写入（例：`Pane::drop` 的幂等标记）⇒ 只要求「站点 ⊆ 宏」，
+   * 反过来（宏多于站点）只作 NOTE：那说明有 macaron 标在了域外，不是漏洞。 */
+  const macroOnly = instrumented - macroCalls;
 
-  console.log(`  直写点=${sites.length}（baseline=${base.count} · ${base.frozen_at}）· 已用 bypass!=${instrumented} · 宏调用=${macroCalls}`);
+  console.log(`  状态树直写点=${sites.length}（baseline=${base.count} · ${base.frozen_at}）· 已用 bypass!=${instrumented} · 宏调用=${macroCalls} · 非状态树字段直写=${outOfScope}（只计数，不作门）`);
   if (addedAll.length && addedAll.length !== added.length) console.log(`  NOTE 新增 ${addedAll.length - added.length} 个点已走 bypass!（宏即登记，允许）`);
   if (added.length) console.log(`  FAIL 新增 ${added.length} 个未走宏的直写点：\n    ${added.join('\n    ')}`);
   if (removed.length) console.log(`  NOTE 减少 ${removed.length} 个（须把 baseline 下调到 ${sites.length} 才算入账）`);
-  if (macroOnly !== 0) console.log(`  FAIL 宏与站点对不上：宏调用 ${macroCalls} · 命中站点 ${instrumented}（差额 ${macroOnly}）`);
+  if (macroOnly > 0) console.log(`  FAIL 有 ${macroOnly} 个状态树直写点没走宏：宏调用 ${macroCalls} · 命中站点 ${instrumented}`);
 
-  const red = added.length > 0 || macroOnly !== 0;
+  if (macroCalls - instrumented > 0) console.log(`  NOTE 有 ${macroCalls - instrumented} 个 bypass! 标注在状态树之外（宏本身即登记，不判红）`);
+  const red = added.length > 0 || macroOnly > 0;
   console.log(red ? '  RED 棘轮被突破或探测器不一致' : `  PASS 存量未增（${sites.length} ≤ ${base.count} 前置检查：${sites.length === base.count ? '持平' : '见 NOTE'}）`);
   process.exit(red ? 1 : 0);
 } catch (e) {
