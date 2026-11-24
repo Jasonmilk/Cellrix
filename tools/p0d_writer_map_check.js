@@ -47,6 +47,14 @@ try {
     for (const f of fields) {
       const writers = [];
       for (const [file, lines] of sources) {
+        /* AppState 字段只在**提到 AppState 的文件**里算写入者：
+         * 否则 `state.error` 这类别的类型的同名字段会被误判成第二写入者（假红）。 */
+        if (struct === 'AppState') {
+          /* 只看**代码里的类型使用**（去掉注释行），别被文档注释里的 "owned by AppState" 骗到。 */
+          const code = lines.filter(l => !/^\s*(\/\/|\*)/.test(l)).join('\n');
+          const uses = /(:\s*&?mut\s+AppState|&AppState|AppState::|impl AppState|-> AppState)/.test(code);
+          if (!uses) continue;
+        }
         lines.forEach((line, i) => {
           if (/^\s*(\/\/|\*)/.test(line)) return;
           /* 写入形态：`x.<field> = ` / `x.<field>.<mutator>(` / `<field>: ` 只在构造器里算一次（不入写入者） */

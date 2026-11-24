@@ -143,8 +143,8 @@ impl App {
         terminal: &mut Terminal<ratatui::backend::CrosstermBackend<std::io::Stdout>>,
     ) -> Result<(), UiError> {
         loop {
-            if self.state.last_heartbeat.elapsed() > self.heartbeat_timeout {
-                self.state.error = Some("Connection lost: No heartbeat received within the timeout budget".to_string());
+            if self.state.last_heartbeat().elapsed() > self.heartbeat_timeout {
+                crate::app::writers::set_error(&mut self.state, Some("Connection lost: No heartbeat received within the timeout budget".to_string()));
             }
 
             tokio::select! {
@@ -157,8 +157,8 @@ impl App {
                             }
                         }
                         Some(AgentEvent::Snapshot(snap)) => {
-                            self.state.snapshot = Some(snap.clone());
-                            self.state.error = None;
+                            crate::app::writers::set_snapshot(&mut self.state, Some(snap.clone()));
+                            crate::app::writers::set_error(&mut self.state, None);
 
                             let focusable_ids: Vec<String> = snap
                                 .semantic_tree()
@@ -176,9 +176,9 @@ impl App {
                                 .map(|n| n.id().to_string())
                                 .collect();
 
-                            let current_focus = self.state.focus_manager.current_focus().map(|s| s.to_string());
+                            let current_focus = self.state.focus_manager().current_focus().map(|s| s.to_string());
                             let target = current_focus.as_deref();
-                            self.state.focus_manager.rebuild(focusable_ids, target);
+                            crate::app::writers::focus_manager_mut(&mut self.state).rebuild(focusable_ids, target);
 
                             // One-shot chat auto-open: on the first snapshot,
                             // focus the agent-declared needs_input action
@@ -199,35 +199,36 @@ impl App {
                                         .unwrap_or("")
                                         .to_string();
                                     if !action_id.is_empty() {
-                                        self.state.focus_manager.active_focus_id = Some(node.id().to_string());
-                                        self.state.input_action = Some(action_id);
-                                        self.state.chat_focused = true;
+                                        crate::app::writers::focus_manager_mut(&mut self.state).active_focus_id = Some(node.id().to_string());
+                                        crate::app::writers::set_input_action(&mut self.state, Some(action_id));
+                                        crate::app::writers::set_chat_focused(&mut self.state, true);
                                     }
                                 }
                             }
                         }
                         Some(AgentEvent::Heartbeat { .. }) => {
-                            self.state.last_heartbeat = Instant::now();
+                            crate::app::writers::set_last_heartbeat(&mut self.state, Instant::now());
                         }
                         Some(AgentEvent::StreamError(e)) => {
                             if e == "Transport stream closed" {
-                                self.state.error = Some(format!("Stream error: {}", e));
+                                crate::app::writers::set_error(&mut self.state, Some(format!("Stream error: {}", e)));
                                 break;
                             } else {
                                 if let Some(start) = e.find('\'') {
                                     if let Some(end) = e[start+1..].find('\'') {
                                         let name = &e[start+1..start+1+end];
                                         crate::app::writers::retain_active_agent(&mut self.state, name);
-                                        if self.state.current_agent.as_deref() == Some(name) {
-                                            self.state.current_agent = self.state.active_agents().first().cloned();
-                                            self.state.snapshot = None;
+                                        if self.state.current_agent().as_deref() == Some(name) {
+                                            let next_agent = self.state.active_agents().first().cloned();
+                                            crate::app::writers::set_current_agent(&mut self.state, next_agent);
+                                            crate::app::writers::set_snapshot(&mut self.state, None);
                                         }
                                     }
                                 }
                             }
                         }
                         None => {
-                            self.state.error = Some("Agent event stream closed".to_string());
+                            crate::app::writers::set_error(&mut self.state, Some("Agent event stream closed".to_string()));
                             break;
                         }
                     }
@@ -295,26 +296,26 @@ impl App {
                 // ProveTrack view: the audit imprint panel owns the whole main
                 // area (its own grid by proportion); the snapshot-driven
                 // renderer is bypassed entirely.
-                if self.state.active_view == ActiveView::ProveTrack {
+                if self.state.active_view() == ActiveView::ProveTrack {
                     // The audit imprint panel owns the whole main area (its
                     // own grid by proportion); the snapshot-driven renderer
                     // is bypassed. Status bar + chat box still render below.
-                    crate::widgets::prove_track::render_prove_track(&self.state.prove_track, main_area, f.buffer_mut());
-                } else if let Some(snap) = &self.state.snapshot {
+                    crate::widgets::prove_track::render_prove_track(&self.state.prove_track(), main_area, f.buffer_mut());
+                } else if let Some(snap) = &self.state.snapshot() {
                     let zen_node_id = if self.state.is_zen_mode() {
-                        self.state.focus_manager.current_focus()
+                        self.state.focus_manager().current_focus()
                     } else {
                         None
                     };
 
                     let chat_state = crate::widgets::ChatUiState {
-                        history: &self.state.chat_history,
-                        buffer: &self.state.input_buffer,
-                        last_response: self.state.last_response.as_deref(),
-                        input_active: self.state.chat_focused,
+                        history: &self.state.chat_history(),
+                        buffer: &self.state.input_buffer(),
+                        last_response: self.state.last_response(),
+                        input_active: self.state.chat_focused(),
                     };
                     match self.renderer.render(
-                        f, snap, None, (main_area.width, main_area.height), &self.state.focus_manager,
+                        f, snap, None, (main_area.width, main_area.height), &self.state.focus_manager(),
                         self.state.active_slot_nodes().clone(), zen_node_id.as_deref(),
                         self.state.cockpit(),
                         self.state.mouse_capture(),
@@ -335,20 +336,20 @@ impl App {
                                 }
                             }
                         },
-                        Err(e) => self.state.error = Some(format!("Layout render error: {}", e)),
+                        Err(e) => crate::app::writers::set_error(&mut self.state, Some(format!("Layout render error: {}", e))),
                     }
-                } else if let Some(err) = &self.state.error {
+                } else if let Some(err) = self.state.error() {
                     let block = ratatui::widgets::Block::default()
                         .borders(ratatui::widgets::Borders::ALL)
                         .title("Error");
-                    let para = ratatui::widgets::Paragraph::new(err.as_str()).block(block);
+                    let para = ratatui::widgets::Paragraph::new(err).block(block);
                     f.render_widget(para, main_area);
                 }
 
                 // Render Somatic Monasticism Status Bar (Monastic Indigo + Slate Gray)
                 let mut status_spans = vec![ratatui::text::Span::raw(" ACTIVE REGIME SENSORS: ")];
                 for agent in self.state.active_agents() {
-                    let is_current = Some(agent) == self.state.current_agent.as_ref();
+                    let is_current = self.state.current_agent() == Some(agent.as_str());
                     let style = if is_current {
                         ratatui::style::Style::default()
                             .fg(ratatui::style::Color::Black)

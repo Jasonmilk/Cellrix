@@ -43,3 +43,28 @@ pub fn set_cockpit(state: &mut AppState, cockpit: Option<cellrix_protocol::Agent
 pub fn set_zen_mode(state: &mut AppState, v: bool) { state.set_zen_mode_inner(v); }
 pub fn set_mouse_capture(state: &mut AppState, v: bool) { state.set_mouse_capture_inner(v); }
 pub fn set_pending_chat(state: &mut AppState, v: bool) { state.set_pending_chat_inner(v); }
+
+/// P0d B 批（标量二组）：唯一写入者
+pub fn set_snapshot(state: &mut AppState, v: Option<cellrix_protocol::SemanticSnapshot>) { state.set_snapshot_inner(v); }
+pub fn set_active_view(state: &mut AppState, v: super::state::ActiveView) { state.set_active_view_inner(v); }
+pub fn set_error(state: &mut AppState, v: Option<String>) { state.set_error_inner(v); }
+pub fn set_current_agent(state: &mut AppState, v: Option<String>) { state.set_current_agent_inner(v); }
+pub fn set_last_heartbeat(state: &mut AppState, v: std::time::Instant) { state.set_last_heartbeat_inner(v); }
+pub fn set_last_response(state: &mut AppState, v: Option<String>) { state.set_last_response_inner(v); }
+pub fn set_input_action(state: &mut AppState, v: Option<String>) { state.set_input_action_inner(v); }
+pub fn set_chat_focused(state: &mut AppState, v: bool) { state.set_chat_focused_inner(v); }
+
+/// 取走当前输入缓冲（发送时用；**只有这里能取**）。
+pub fn take_input_buffer(state: &mut AppState) -> String { std::mem::take(state.input_buffer_mut()) }
+
+/// 输入缓冲区（方法式修改也只要这一处）：逐字符输入 / 回退 / 清空 / 拼串。
+pub fn push_input_char(state: &mut AppState, c: char) { state.input_buffer_mut().push(c); }
+pub fn pop_input_char(state: &mut AppState) { state.input_buffer_mut().pop(); }
+pub fn clear_input_buffer(state: &mut AppState) { state.input_buffer_mut().clear(); }
+pub fn push_input_str(state: &mut AppState, s: &str) { state.input_buffer_mut().push_str(s); }
+/// 会话记录（只有这里能追加）。
+pub fn push_chat_entry(state: &mut AppState, entry: super::state::ChatEntry) { state.chat_history_mut().push(entry); }
+
+/// 嵌套结构的写入（焦点管理器 / ProveTrack 视图状态）：也只有这一处。
+pub fn focus_manager_mut(state: &mut AppState) -> &mut cellrix_layout::FocusManager { state.focus_manager_mut() }
+pub fn prove_track_mut(state: &mut AppState) -> &mut crate::widgets::prove_track::ProveTrackViewState { state.prove_track_mut() }

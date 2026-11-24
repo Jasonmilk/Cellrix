@@ -87,7 +87,7 @@ pub struct InputHandler;
 impl InputHandler {
     /// Routes and executes keystroke intents.
     pub async fn handle_key(
-        state: &mut AppState,
+        mut state: &mut AppState,
         transport: &mut Box<dyn CapTransport>,
         req_map: &Arc<Mutex<HashMap<String, oneshot::Sender<ActionResponse>>>>,
         key_map: &KeyMap,
@@ -99,32 +99,32 @@ impl InputHandler {
         // Text input mode (declarative `needs_input` action): typed chars,
         // Backspace, Enter (send) and Esc (cancel) are consumed here; all
         // other keys still fall through to the global keymap.
-        if state.input_action.is_some() {
+        if state.input_action().is_some() {
             match code {
                 KeyCode::Char(c)
                     if modifiers == KeyModifiers::NONE
                         || modifiers == KeyModifiers::SHIFT => {
-                    state.input_buffer.push(c);
+                    crate::app::writers::push_input_char(&mut state, c);
                     return Ok(None);
                 }
                 KeyCode::Backspace => {
-                    state.input_buffer.pop();
+                    crate::app::writers::pop_input_char(state);
                     return Ok(None);
                 }
                 KeyCode::Enter => {
-                    let action_id = state.input_action.clone().unwrap_or_default();
-                    let message = std::mem::take(&mut state.input_buffer);
+                    let action_id = state.input_action().map(|s| s.to_string()).unwrap_or_default();
+                    let message = crate::app::writers::take_input_buffer(state);
                     // Empty draft guard: Enter on an empty box must not fire a
                     // blank request (keeps the box focused, honest hint).
                     if message.trim().is_empty() {
-                        state.last_response = Some("（先输入内容，再按 Enter 发送）".to_string());
-                        state.input_action = Some(action_id);
-                        state.chat_focused = true;
+                        crate::app::writers::set_last_response(&mut state, Some("（先输入内容，再按 Enter 发送）".to_string()));
+                        crate::app::writers::set_input_action(&mut state, Some(action_id.clone()));
+                        crate::app::writers::set_chat_focused(&mut state, true);
                         return Ok(None);
                     }
                     // Driver message enters the conversation record first
                     // (isomorphic with the WebUI message flow).
-                    state.chat_history.push(super::state::ChatEntry {
+                    crate::app::writers::push_chat_entry(&mut state, super::state::ChatEntry {
                         who: super::state::ChatWho::Driver,
                         ts: now_hhmm(),
                         text: message.clone(),
@@ -137,8 +137,8 @@ impl InputHandler {
                     let response = Self::send_action_request(transport, req_map, req).await;
                     match response {
                         Ok(ActionResponse::Success { message }) => {
-                            state.last_response = Some(message.clone());
-                            state.chat_history.push(super::state::ChatEntry {
+                            crate::app::writers::set_last_response(&mut state, Some(message.clone()));
+                            crate::app::writers::push_chat_entry(&mut state, super::state::ChatEntry {
                                 who: super::state::ChatWho::Helix,
                                 ts: now_hhmm(),
                                 text: message,
@@ -148,22 +148,22 @@ impl InputHandler {
                             // Transport/system errors stay in the status line
                             // (red), never in the conversation flow — same
                             // semantics as the WebUI toast.
-                            state.last_response = Some(format!("✗ 发送失败: {error}"));
+                            crate::app::writers::set_last_response(&mut state, Some(format!("✗ 发送失败: {error}")));
                         }
                         Ok(ActionResponse::Pending { .. }) => {
-                            state.last_response = Some("… 处理中 (pending)".to_string());
+                            crate::app::writers::set_last_response(&mut state, Some("… 处理中 (pending)".to_string()));
                         }
-                        Err(_) => state.last_response = Some("✗ 发送失败 (无法连接 agent)".to_string()),
+                        Err(_) => crate::app::writers::set_last_response(&mut state, Some("✗ 发送失败 (无法连接 agent)".to_string())),
                     }
                     // Stay focused: the next Enter sends the next message.
-                    state.input_action = Some(action_id);
-                    state.chat_focused = true;
+                    crate::app::writers::set_input_action(&mut state, Some(action_id.clone()));
+                    crate::app::writers::set_chat_focused(&mut state, true);
                     return Ok(None);
                 }
                 KeyCode::Esc => {
                     // Blur the box; keep the draft so Esc is not destructive.
-                    state.input_action = None;
-                    state.chat_focused = false;
+                    crate::app::writers::set_input_action(&mut state, None);
+                    crate::app::writers::set_chat_focused(&mut state, false);
                     return Ok(None);
                 }
                 _ => {}
@@ -173,34 +173,33 @@ impl InputHandler {
         // ProveTrack view: capture view-local keys before the global keymap.
         // Chat box still owns typing when focused; the ProveTrack keys are the
         // same physical keys, but scoped to the ProveTrack view only.
-        if state.active_view == ActiveView::ProveTrack {
-            if state.prove_track.filter_input.is_some() {
+        if state.active_view() == ActiveView::ProveTrack {
+            if state.prove_track().filter_input.is_some() {
                 // In filter-typing mode: chars go to the filter buffer.
                 match code {
                     KeyCode::Char(c)
                         if modifiers == KeyModifiers::NONE
                             || modifiers == KeyModifiers::SHIFT => {
-                        state.prove_track.filter_input.as_mut().unwrap().push(c);
+                        crate::app::writers::prove_track_mut(state).filter_input.as_mut().unwrap().push(c);
                         return Ok(None);
                     }
                     KeyCode::Backspace => {
-                        state.prove_track.filter_input.as_mut().unwrap().pop();
+                        crate::app::writers::prove_track_mut(state).filter_input.as_mut().unwrap().pop();
                         return Ok(None);
                     }
                     KeyCode::Enter => {
-                        let f = state
-                            .prove_track
+                        let f = crate::app::writers::prove_track_mut(state)
                             .filter_input
                             .take()
                             .map(|s| s.trim().to_string())
                             .filter(|s| !s.is_empty());
-                        state.prove_track.applied_filter = f;
-                        state.prove_track.reset_entries();
-                        state.prove_track.loading = true;
+                        crate::app::writers::prove_track_mut(&mut state).applied_filter = f;
+                        crate::app::writers::prove_track_mut(state).reset_entries();
+                        crate::app::writers::prove_track_mut(&mut state).loading = true;
                         return Ok(None);
                     }
                     KeyCode::Esc => {
-                        state.prove_track.filter_input = None;
+                        crate::app::writers::prove_track_mut(&mut state).filter_input = None;
                         return Ok(None);
                     }
                     _ => {}
@@ -208,33 +207,33 @@ impl InputHandler {
             }
             match code {
                 KeyCode::Up => {
-                    let idx = state.prove_track.selected.unwrap_or(0);
-                    if !state.prove_track.entries.is_empty() {
-                        state.prove_track.selected = Some(idx.saturating_sub(1));
+                    let idx = state.prove_track().selected.unwrap_or(0);
+                    if !state.prove_track().entries.is_empty() {
+                        crate::app::writers::prove_track_mut(&mut state).selected = Some(idx.saturating_sub(1));
                     }
                     return Ok(None);
                 }
                 KeyCode::Down => {
-                    let n = state.prove_track.entries.len();
-                    let idx = state.prove_track.selected.unwrap_or(0);
+                    let n = state.prove_track().entries.len();
+                    let idx = state.prove_track().selected.unwrap_or(0);
                     if n > 0 {
-                        state.prove_track.selected = Some((idx + 1).min(n - 1));
+                        crate::app::writers::prove_track_mut(&mut state).selected = Some((idx + 1).min(n - 1));
                     }
                     return Ok(None);
                 }
                 KeyCode::Char('f') if modifiers == KeyModifiers::NONE => {
-                    state.prove_track.filter_input = Some(String::new());
+                    crate::app::writers::prove_track_mut(&mut state).filter_input = Some(String::new());
                     return Ok(None);
                 }
                 KeyCode::Char('g') if modifiers == KeyModifiers::NONE => {
-                    let n = state.prove_track.entries.len();
+                    let n = state.prove_track().entries.len();
                     if n > 0 {
-                        state.prove_track.selected = Some(n - 1);
+                        crate::app::writers::prove_track_mut(&mut state).selected = Some(n - 1);
                     }
                     return Ok(None);
                 }
                 KeyCode::Esc => {
-                    state.active_view = ActiveView::Cockpit;
+                    crate::app::writers::set_active_view(&mut state, ActiveView::Cockpit);
                     return Ok(None);
                 }
                 _ => {}
@@ -243,19 +242,18 @@ impl InputHandler {
 
         // Enter with no input mode: a selected action button still activates;
         // otherwise Enter opens the chat box (discoverable: press Enter, type).
-        if code == KeyCode::Enter && modifiers == KeyModifiers::NONE && !state.chat_focused {
-            let button_selected = match state.focus_manager.current_focus() {
+        if code == KeyCode::Enter && modifiers == KeyModifiers::NONE && !state.chat_focused() {
+            let button_selected = match state.focus_manager().current_focus() {
                 Some(focused_id) => state
-                    .snapshot
-                    .as_ref()
+                    .snapshot()
                     .and_then(|snap| snap.semantic_tree().iter().find(|n| n.id() == focused_id))
                     .map(|n| *n.node_type() == NodeType::ActionButton)
                     .unwrap_or(false),
                 None => false,
             };
             if !button_selected {
-                state.input_action = Some("send_message".to_string());
-                state.chat_focused = true;
+                crate::app::writers::set_input_action(&mut state, Some("send_message".to_string()));
+                crate::app::writers::set_chat_focused(&mut state, true);
                 return Ok(None);
             }
         }
@@ -268,11 +266,11 @@ impl InputHandler {
             return Ok(None);
         }
         if key == key_map.focus_next {
-            state.focus_manager.next();
+            crate::app::writers::focus_manager_mut(state).next();
             return Ok(None);
         }
         if key == key_map.focus_prev {
-            state.focus_manager.prev();
+            crate::app::writers::focus_manager_mut(state).prev();
             return Ok(None);
         }
         if key == key_map.tab_next {
@@ -292,10 +290,11 @@ impl InputHandler {
             return Ok(None);
         }
         if key == key_map.prove_track_toggle {
-            state.active_view = match state.active_view {
+            let next_view = match state.active_view() {
                 ActiveView::Cockpit => ActiveView::ProveTrack,
                 ActiveView::ProveTrack => ActiveView::Cockpit,
             };
+            crate::app::writers::set_active_view(&mut state, next_view);
             return Ok(None);
         }
 
@@ -313,8 +312,8 @@ impl InputHandler {
                 }
             }
             KeyCode::Enter => {
-                if let Some(focused_id) = state.focus_manager.current_focus() {
-                    if let Some(snap) = &state.snapshot {
+                if let Some(focused_id) = state.focus_manager().current_focus() {
+                    if let Some(snap) = &state.snapshot() {
                         if let Some(node) = snap.semantic_tree().iter().find(|n| n.id() == focused_id) {
                             if *node.node_type() == NodeType::ActionButton {
                                 let action_id = node.content()
@@ -330,8 +329,8 @@ impl InputHandler {
                                 if needs_input {
                                     // Open the text input for this action;
                                     // Enter there sends the typed message.
-                                    state.input_action = Some(action_id);
-                                    state.input_buffer.clear();
+                                    crate::app::writers::set_input_action(&mut state, Some(action_id.clone()));
+                                    crate::app::writers::clear_input_buffer(&mut state);
                                     return Ok(None);
                                 }
 
@@ -344,15 +343,15 @@ impl InputHandler {
                                 let response = Self::send_action_request(transport, req_map, req).await;
                                 match response {
                                     Ok(ActionResponse::Success { message }) => {
-                                        state.last_response = Some(message);
+                                        crate::app::writers::set_last_response(&mut state, Some(message));
                                     }
                                     Ok(ActionResponse::Failure { error, .. }) => {
-                                        state.last_response = Some(format!("(action failed: {error})"));
+                                        crate::app::writers::set_last_response(&mut state, Some(format!("(action failed: {error})")));
                                     }
                                     Ok(ActionResponse::Pending { .. }) => {
-                                        state.last_response = Some("(pending)".to_string());
+                                        crate::app::writers::set_last_response(&mut state, Some("(pending)".to_string()));
                                     }
-                                    Err(_) => state.last_response = Some("(action failed)".to_string()),
+                                    Err(_) => crate::app::writers::set_last_response(&mut state, Some("(action failed)".to_string())),
                                 }
                             }
                         }
@@ -367,7 +366,7 @@ impl InputHandler {
 
     /// Handles mouse-clicking focus routing and ALT-click dragging copy-pastes over SSH (OSC 52).
     pub async fn handle_mouse(
-        state: &mut AppState,
+        mut state: &mut AppState,
         renderer: &mut crate::Renderer,
         mouse: MouseEvent,
     ) {
@@ -376,7 +375,7 @@ impl InputHandler {
                 renderer.clear_selection();
 
                 if let Some(clicked_node_id) = renderer.hit_test(mouse.column, mouse.row) {
-                    state.focus_manager.active_focus_id = Some(clicked_node_id);
+                    crate::app::writers::focus_manager_mut(&mut state).active_focus_id = Some(clicked_node_id);
                 }
                 if mouse.modifiers.contains(crossterm::event::KeyModifiers::ALT) {
                     let _ = renderer.handle_mouse_event(mouse);
@@ -402,7 +401,7 @@ impl InputHandler {
 
     /// Cycles active agents, pushing sys_focus_swap downstream for symmetrical background throttling.
     async fn cycle_active_agent(
-        state: &mut AppState,
+        mut state: &mut AppState,
         transport: &mut Box<dyn CapTransport>,
         req_map: &Arc<Mutex<HashMap<String, oneshot::Sender<ActionResponse>>>>,
         delta: i32,
@@ -411,7 +410,7 @@ impl InputHandler {
             return;
         }
 
-        let current_active = match &state.current_agent {
+        let current_active = match &state.current_agent() {
             Some(ns) => ns.clone(),
             None => return,
         };
@@ -428,7 +427,7 @@ impl InputHandler {
         };
 
         let target_agent = state.active_agents()[new_idx].clone();
-        state.current_agent = Some(target_agent.clone());
+        crate::app::writers::set_current_agent(&mut state, Some(target_agent.clone()));
 
         let swap_req = ActionRequest {
             action_id: "sys_focus_swap".to_string(),
@@ -439,7 +438,7 @@ impl InputHandler {
     }
 
     fn cycle_slot_active_node(state: &mut AppState, delta: i32) {
-        let focused_id = match state.focus_manager.current_focus() {
+        let focused_id = match state.focus_manager().current_focus() {
             Some(id) => id.to_string(),
             None => return,
         };
@@ -475,7 +474,7 @@ impl InputHandler {
         // driver switches again (untouched slots follow the layout default).
         crate::app::writers::insert_manual_slot_override(state, slot_id);
 
-        if let Some(snap) = &state.snapshot {
+        if let Some(snap) = &state.snapshot() {
             let focusable_ids: Vec<String> = snap
                 .semantic_tree()
                 .iter()
@@ -493,7 +492,7 @@ impl InputHandler {
                 .collect();
 
             if focusable_ids.contains(&new_active) {
-                state.focus_manager.rebuild(focusable_ids, Some(&new_active));
+                crate::app::writers::focus_manager_mut(state).rebuild(focusable_ids, Some(&new_active));
             }
         }
     }
@@ -547,8 +546,8 @@ mod tests {
         // Input mode (the chat panel opened for the needs_input action):
         // typing needs no Enter arm.
         let mut state = AppState::new("t".to_string());
-        state.input_action = Some("send_message".to_string());
-        state.chat_focused = true;
+        crate::app::writers::set_input_action(&mut state, Some("send_message".to_string()));
+        crate::app::writers::set_chat_focused(&mut state, true);
         assert!(state.pending_chat());
         let sent = Arc::new(StdMutex::new(Vec::new()));
         let mut transport: Box<dyn CapTransport> = Box::new(RecordingTransport { sent: sent.clone() });
@@ -561,21 +560,21 @@ mod tests {
                 .await
                 .unwrap();
         }
-        assert_eq!(state.input_buffer, "ping");
+        assert_eq!(state.input_buffer(), "ping");
 
         // Enter sends the draft, records the conversation (driver + helix),
         // and keeps the box focused.
         InputHandler::handle_key(&mut state, &mut transport, &req_map, &key_map, KeyCode::Enter, KeyModifiers::NONE)
             .await
             .unwrap();
-        assert!(state.input_buffer.is_empty());
-        assert!(state.chat_focused);
-        assert_eq!(state.chat_history.len(), 2);
-        assert_eq!(state.chat_history[0].who, crate::app::state::ChatWho::Driver);
-        assert_eq!(state.chat_history[0].text, "ping");
-        assert_eq!(state.chat_history[1].who, crate::app::state::ChatWho::Helix);
-        assert_eq!(state.chat_history[1].text, "ok");
-        assert_eq!(state.last_response.as_deref(), Some("ok"));
+        assert!(state.input_buffer().is_empty());
+        assert!(state.chat_focused());
+        assert_eq!(state.chat_history().len(), 2);
+        assert_eq!(state.chat_history()[0].who, crate::app::state::ChatWho::Driver);
+        assert_eq!(state.chat_history()[0].text, "ping");
+        assert_eq!(state.chat_history()[1].who, crate::app::state::ChatWho::Helix);
+        assert_eq!(state.chat_history()[1].text, "ok");
+        assert_eq!(state.last_response().as_deref(), Some("ok"));
         assert_eq!(*sent.lock().unwrap(), vec!["ping"]);
     }
 }

@@ -33,18 +33,18 @@ pub enum ActiveView {
 /// Completely decoupled from physical terminal I/O (crossterm).
 /// Extremely friendly to unit-testing and future WASM WebUI compilation.
 pub struct AppState {
-    pub snapshot: Option<SemanticSnapshot>,
+    snapshot: Option<SemanticSnapshot>,
     /// Anaphase cockpit projection (candidate G) — refreshed by the CLI
     /// poller; rendered by the cockpit widget when present.
     cockpit: Option<AgentSnapshot>,
     /// ProveTrack imprint state (Tuck audit chain) — refreshed by the CLI
     /// poller on filter submit / poll tick.
-    pub prove_track: ProveTrackViewState,
+    prove_track: ProveTrackViewState,
     /// Which view is active (Ctrl+E toggles Cockpit/ProveTrack).
-    pub active_view: ActiveView,
-    pub error: Option<String>,
-    pub focus_manager: FocusManager,
-    pub last_heartbeat: Instant,
+    active_view: ActiveView,
+    error: Option<String>,
+    focus_manager: FocusManager,
+    last_heartbeat: Instant,
     slot_nodes: HashMap<String, Vec<String>>,
     active_slot_nodes: HashMap<String, String>,
     /// Slots the driver explicitly switched with Tab. Their cached active
@@ -54,21 +54,21 @@ pub struct AppState {
     is_zen_mode: bool,
     mouse_capture: bool,
     active_agents: Vec<String>,
-    pub current_agent: Option<String>,
+    current_agent: Option<String>,
     /// Text input for a `needs_input` action (e.g. send_message): the
     /// target action id while typing, the typed buffer, and the last
     /// action response (the Helix reply) for display.
-    pub input_action: Option<String>,
+    input_action: Option<String>,
     /// Chat box focus: the input panel of the focused `needs_input` action
     /// button (send_message). Typed chars go to `input_buffer`, Enter sends,
     /// Esc blurs (draft kept). Always rendered as a fixed box at the bottom.
-    pub chat_focused: bool,
-    pub input_buffer: String,
+    chat_focused: bool,
+    input_buffer: String,
     /// Conversation record — the same message flow the WebUI renders
     /// (who + timestamp + text), so TUI and WebUI stay isomorphic.
-    pub chat_history: Vec<ChatEntry>,
+    chat_history: Vec<ChatEntry>,
     /// Last action response (the Helix reply) for the status line.
-    pub last_response: Option<String>,
+    last_response: Option<String>,
     /// Set at startup: once the first semantic snapshot arrives, the UI
     /// auto-focuses the agent-declared send_message button and opens its
     /// input panel, so the driver can type immediately without knowing the
@@ -77,6 +77,30 @@ pub struct AppState {
 }
 
 impl AppState {
+    pub fn snapshot(&self) -> Option<&SemanticSnapshot> { self.snapshot.as_ref() }
+    pub fn active_view(&self) -> ActiveView { self.active_view }
+    pub fn error(&self) -> Option<&str> { self.error.as_deref() }
+    pub fn current_agent(&self) -> Option<&str> { self.current_agent.as_deref() }
+    pub fn last_heartbeat(&self) -> Instant { self.last_heartbeat }
+    pub fn last_response(&self) -> Option<&str> { self.last_response.as_deref() }
+    pub fn input_action(&self) -> Option<&str> { self.input_action.as_deref() }
+    pub fn input_buffer(&self) -> &str { &self.input_buffer }
+    pub fn chat_history(&self) -> &[ChatEntry] { &self.chat_history }
+    pub fn focus_manager(&self) -> &FocusManager { &self.focus_manager }
+    pub fn prove_track(&self) -> &ProveTrackViewState { &self.prove_track }
+    pub(crate) fn focus_manager_mut(&mut self) -> &mut FocusManager { &mut self.focus_manager }
+    pub(crate) fn prove_track_mut(&mut self) -> &mut ProveTrackViewState { &mut self.prove_track }
+    pub(crate) fn input_buffer_mut(&mut self) -> &mut String { &mut self.input_buffer }
+    pub(crate) fn chat_history_mut(&mut self) -> &mut Vec<ChatEntry> { &mut self.chat_history }
+    pub fn chat_focused(&self) -> bool { self.chat_focused }
+    pub(crate) fn set_snapshot_inner(&mut self, v: Option<SemanticSnapshot>) { self.snapshot = v; }
+    pub(crate) fn set_active_view_inner(&mut self, v: ActiveView) { self.active_view = v; }
+    pub(crate) fn set_error_inner(&mut self, v: Option<String>) { self.error = v; }
+    pub(crate) fn set_current_agent_inner(&mut self, v: Option<String>) { self.current_agent = v; }
+    pub(crate) fn set_last_heartbeat_inner(&mut self, v: Instant) { self.last_heartbeat = v; }
+    pub(crate) fn set_last_response_inner(&mut self, v: Option<String>) { self.last_response = v; }
+    pub(crate) fn set_input_action_inner(&mut self, v: Option<String>) { self.input_action = v; }
+    pub(crate) fn set_chat_focused_inner(&mut self, v: bool) { self.chat_focused = v; }
     pub fn is_zen_mode(&self) -> bool { self.is_zen_mode }
     pub fn mouse_capture(&self) -> bool { self.mouse_capture }
     pub fn pending_chat(&self) -> bool { self.pending_chat }
@@ -156,44 +180,44 @@ mod tests {
     #[test]
     fn input_starts_inert_but_pending_chat() {
         let state = AppState::new("test-agent".to_string());
-        assert_eq!(state.input_action, None);
-        assert!(!state.chat_focused);
+        assert_eq!(state.input_action(), None);
+        assert!(!state.chat_focused());
         assert!(state.pending_chat());
-        assert!(state.input_buffer.is_empty());
-        assert!(state.chat_history.is_empty());
-        assert_eq!(state.last_response, None);
+        assert!(state.input_buffer().is_empty());
+        assert!(state.chat_history().is_empty());
+        assert_eq!(state.last_response(), None);
     }
 
     #[test]
     fn input_lifecycle_is_plain_fields() {
         let mut state = AppState::new("test-agent".to_string());
         // opening the input for an action + typing is pure field state
-        state.input_action = Some("send_message".to_string());
-        state.chat_focused = true;
-        state.input_buffer.push_str("hi helix");
-        assert_eq!(state.input_action.as_deref(), Some("send_message"));
-        assert!(state.chat_focused);
-        assert_eq!(state.input_buffer, "hi helix");
+        crate::app::writers::set_input_action(&mut state, Some("send_message".to_string()));
+        crate::app::writers::set_chat_focused(&mut state, true);
+        crate::app::writers::push_input_str(&mut state, "hi helix");
+        assert_eq!(state.input_action().as_deref(), Some("send_message"));
+        assert!(state.chat_focused());
+        assert_eq!(state.input_buffer(), "hi helix");
         // send: keep focus for the conversation, store the reply
-        state.input_buffer.clear();
-        state.chat_history.push(ChatEntry {
+        crate::app::writers::clear_input_buffer(&mut state);
+        crate::app::writers::push_chat_entry(&mut state, ChatEntry {
             who: ChatWho::Driver,
             ts: "12:00".to_string(),
             text: "hi helix".to_string(),
         });
-        state.chat_history.push(ChatEntry {
+        crate::app::writers::push_chat_entry(&mut state, ChatEntry {
             who: ChatWho::Helix,
             ts: "12:00".to_string(),
             text: "hello driver".to_string(),
         });
-        state.last_response = Some("hello driver".to_string());
-        assert!(state.chat_focused);
-        assert_eq!(state.chat_history.len(), 2);
-        assert_eq!(state.last_response.as_deref(), Some("hello driver"));
+        crate::app::writers::set_last_response(&mut state, Some("hello driver".to_string()));
+        assert!(state.chat_focused());
+        assert_eq!(state.chat_history().len(), 2);
+        assert_eq!(state.last_response().as_deref(), Some("hello driver"));
         // blur: draft is kept, focus released
-        state.chat_focused = false;
-        state.input_action = None;
-        assert!(!state.chat_focused);
+        crate::app::writers::set_chat_focused(&mut state, false);
+        crate::app::writers::set_input_action(&mut state, None);
+        assert!(!state.chat_focused());
     }
 
     #[test]
