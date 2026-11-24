@@ -407,7 +407,7 @@ impl InputHandler {
         req_map: &Arc<Mutex<HashMap<String, oneshot::Sender<ActionResponse>>>>,
         delta: i32,
     ) {
-        if state.active_agents.len() <= 1 {
+        if state.active_agents().len() <= 1 {
             return;
         }
 
@@ -416,18 +416,18 @@ impl InputHandler {
             None => return,
         };
 
-        let current_idx = state.active_agents.iter().position(|a| a == &current_active).unwrap_or(0);
+        let current_idx = state.active_agents().iter().position(|a| a == &current_active).unwrap_or(0);
         let new_idx = if delta > 0 {
-            (current_idx + 1) % state.active_agents.len()
+            (current_idx + 1) % state.active_agents().len()
         } else {
             if current_idx == 0 {
-                state.active_agents.len() - 1
+                state.active_agents().len() - 1
             } else {
                 current_idx - 1
             }
         };
 
-        let target_agent = state.active_agents[new_idx].clone();
+        let target_agent = state.active_agents()[new_idx].clone();
         state.current_agent = Some(target_agent.clone());
 
         let swap_req = ActionRequest {
@@ -444,7 +444,7 @@ impl InputHandler {
             None => return,
         };
 
-        let (slot_id, nodes) = match state.slot_nodes.iter().find(|(_, nodes)| nodes.contains(&focused_id)) {
+        let (slot_id, nodes) = match state.slot_nodes().iter().find(|(_, nodes)| nodes.contains(&focused_id)) {
             Some((sid, nodes)) => (sid.clone(), nodes.clone()),
             None => return,
         };
@@ -453,7 +453,7 @@ impl InputHandler {
             return;
         }
 
-        let current_active = state.active_slot_nodes.get(&slot_id).cloned();
+        let current_active = state.active_slot_nodes().get(&slot_id).cloned();
         let current_idx = match current_active {
             Some(ref id) => nodes.iter().position(|n| n == id).unwrap_or(0),
             None => 0,
@@ -470,10 +470,10 @@ impl InputHandler {
         };
 
         let new_active = nodes[new_idx].clone();
-        state.active_slot_nodes.insert(slot_id.clone(), new_active.clone());
+        crate::app::writers::insert_active_slot_node(state, slot_id.clone(), new_active.clone());
         // The driver explicitly chose this slot's node: keep it until the
         // driver switches again (untouched slots follow the layout default).
-        state.manual_slot_overrides.insert(slot_id);
+        crate::app::writers::insert_manual_slot_override(state, slot_id);
 
         if let Some(snap) = &state.snapshot {
             let focusable_ids: Vec<String> = snap

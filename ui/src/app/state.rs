@@ -36,7 +36,7 @@ pub struct AppState {
     pub snapshot: Option<SemanticSnapshot>,
     /// Anaphase cockpit projection (candidate G) — refreshed by the CLI
     /// poller; rendered by the cockpit widget when present.
-    pub cockpit: Option<AgentSnapshot>,
+    cockpit: Option<AgentSnapshot>,
     /// ProveTrack imprint state (Tuck audit chain) — refreshed by the CLI
     /// poller on filter submit / poll tick.
     pub prove_track: ProveTrackViewState,
@@ -45,15 +45,15 @@ pub struct AppState {
     pub error: Option<String>,
     pub focus_manager: FocusManager,
     pub last_heartbeat: Instant,
-    pub slot_nodes: HashMap<String, Vec<String>>,
-    pub active_slot_nodes: HashMap<String, String>,
+    slot_nodes: HashMap<String, Vec<String>>,
+    active_slot_nodes: HashMap<String, String>,
     /// Slots the driver explicitly switched with Tab. Their cached active
     /// node is kept; untouched slots follow the layout-engine default
     /// (e.g. the needs_input input panel) on every frame.
-    pub manual_slot_overrides: std::collections::HashSet<String>,
+    manual_slot_overrides: std::collections::HashSet<String>,
     pub is_zen_mode: bool,
     pub mouse_capture: bool,
-    pub active_agents: Vec<String>,
+    active_agents: Vec<String>,
     pub current_agent: Option<String>,
     /// Text input for a `needs_input` action (e.g. send_message): the
     /// target action id while typing, the typed buffer, and the last
@@ -74,6 +74,20 @@ pub struct AppState {
     /// input panel, so the driver can type immediately without knowing the
     /// focus/Enter dance. Cleared after the first snapshot.
     pub pending_chat: bool,
+}
+
+impl AppState {
+    pub fn cockpit(&self) -> Option<&AgentSnapshot> { self.cockpit.as_ref() }
+    pub fn slot_nodes(&self) -> &HashMap<String, Vec<String>> { &self.slot_nodes }
+    pub fn active_slot_nodes(&self) -> &HashMap<String, String> { &self.active_slot_nodes }
+    pub fn manual_slot_overrides(&self) -> &std::collections::HashSet<String> { &self.manual_slot_overrides }
+    pub fn active_agents(&self) -> &[String] { &self.active_agents }
+
+    pub(crate) fn set_slot_nodes_inner(&mut self, map: HashMap<String, Vec<String>>) { self.slot_nodes = map; }
+    pub(crate) fn active_slot_nodes_inner_mut(&mut self) -> &mut HashMap<String, String> { &mut self.active_slot_nodes }
+    pub(crate) fn manual_slot_overrides_inner_mut(&mut self) -> &mut std::collections::HashSet<String> { &mut self.manual_slot_overrides }
+    pub(crate) fn active_agents_inner_mut(&mut self) -> &mut Vec<String> { &mut self.active_agents }
+    pub(crate) fn set_cockpit_inner(&mut self, v: Option<AgentSnapshot>) { self.cockpit = v; }
 }
 
 impl AppState {
@@ -179,8 +193,8 @@ mod tests {
     #[test]
     fn test_set_cockpit_updates_projection() {
         let mut state = AppState::new("test-agent".to_string());
-        assert!(state.cockpit.is_none());
+        assert!(state.cockpit().is_none());
         state.set_cockpit(AgentSnapshot::empty());
-        assert!(state.cockpit.is_some());
+        assert!(state.cockpit().is_some());
     }
 }

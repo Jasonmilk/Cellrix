@@ -6,6 +6,7 @@
 //! - CIB19 (BIND-19) standard heartbeats and timeouts (no hardcoding)
 
 pub mod state;
+pub mod writers;
 pub mod terminal;
 pub mod handler;
 pub mod dispatcher;
@@ -151,8 +152,8 @@ impl App {
                     match event {
                         Some(AgentEvent::Manifest(manifest)) => {
                             let agent_name = manifest.agent_name.clone();
-                            if !self.state.active_agents.contains(&agent_name) {
-                                self.state.active_agents.push(agent_name);
+                            if !self.state.active_agents().contains(&agent_name) {
+                                crate::app::writers::push_active_agent(&mut self.state, agent_name);
                             }
                         }
                         Some(AgentEvent::Snapshot(snap)) => {
@@ -216,9 +217,9 @@ impl App {
                                 if let Some(start) = e.find('\'') {
                                     if let Some(end) = e[start+1..].find('\'') {
                                         let name = &e[start+1..start+1+end];
-                                        self.state.active_agents.retain(|a| a != name);
+                                        crate::app::writers::retain_active_agent(&mut self.state, name);
                                         if self.state.current_agent.as_deref() == Some(name) {
-                                            self.state.current_agent = self.state.active_agents.first().cloned();
+                                            self.state.current_agent = self.state.active_agents().first().cloned();
                                             self.state.snapshot = None;
                                         }
                                     }
@@ -314,23 +315,23 @@ impl App {
                     };
                     match self.renderer.render(
                         f, snap, None, (main_area.width, main_area.height), &self.state.focus_manager,
-                        self.state.active_slot_nodes.clone(), zen_node_id.as_deref(),
-                        self.state.cockpit.as_ref(),
+                        self.state.active_slot_nodes().clone(), zen_node_id.as_deref(),
+                        self.state.cockpit(),
                         self.state.mouse_capture,
                         Some(&chat_state),
                     ) {
                         Ok(layout_output) => {
-                            if self.state.slot_nodes.is_empty() {
-                                self.state.slot_nodes = layout_output.slot_nodes.clone();
+                            if self.state.slot_nodes().is_empty() {
+                                crate::app::writers::set_slot_nodes(&mut self.state, layout_output.slot_nodes.clone());
                             }
                             for (slot_id, nodes) in &layout_output.slot_nodes {
-                                if let Some(current_active) = self.state.active_slot_nodes.get(slot_id) {
+                                if let Some(current_active) = self.state.active_slot_nodes().get(slot_id) {
                                     if nodes.contains(current_active) {
                                         continue;
                                     }
                                 }
                                 if let Some(default_active) = layout_output.active_node_per_slot.get(slot_id) {
-                                    self.state.active_slot_nodes.insert(slot_id.clone(), default_active.clone());
+                                    crate::app::writers::insert_active_slot_node(&mut self.state, slot_id.clone(), default_active.clone());
                                 }
                             }
                         },
@@ -346,7 +347,7 @@ impl App {
 
                 // Render Somatic Monasticism Status Bar (Monastic Indigo + Slate Gray)
                 let mut status_spans = vec![ratatui::text::Span::raw(" ACTIVE REGIME SENSORS: ")];
-                for agent in &self.state.active_agents {
+                for agent in self.state.active_agents() {
                     let is_current = Some(agent) == self.state.current_agent.as_ref();
                     let style = if is_current {
                         ratatui::style::Style::default()
