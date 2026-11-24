@@ -51,7 +51,12 @@ impl Pane {
                     libc::_exit(127);
                 }
             }
-            pid => Ok(Self { master, child: pid, closed: false }),
+            pid => {
+                /* 读侧非阻塞：`read` 返回 EAGAIN 表示"还没数据"，调用方可带期限轮询。
+                 * 阻塞读会让"什么都不发生的对照组"把测试挂住（那是把等待当判据）。 */
+                unsafe { libc::fcntl(master, libc::F_SETFL, libc::O_NONBLOCK) };
+                Ok(Self { master, child: pid, closed: false })
+            }
         }
     }
 
@@ -74,7 +79,12 @@ impl Pane {
     pub fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = unsafe { libc::read(self.master, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };
         if n < 0 {
-            return Err(io::Error::last_os_error());
+            let e = io::Error::last_os_error();
+            // 非阻塞下"暂时没数据"必须与"读到 EOF(0)"区分开
+            if e.kind() == io::ErrorKind::WouldBlock {
+                return Err(e);
+            }
+            return Err(e);
         }
         Ok(n as usize)
     }
@@ -102,6 +112,100 @@ impl Pane {
     }
 }
 
+
+/// 等子进程的结果（超时判据要能区分"自己退了"和"到点被收口"）。
+#[derive(Debug, PartialEq, Eq)]
+pub enum WaitOutcome {
+    /// 子进程自己退出了（附状态）。
+    Exited(i32),
+    /// 到点仍未退出 ⇒ 已被本进程收口（进程组 SIGKILL）。
+    TimedOut,
+}
+
+/// 外部命令策略：默认只允许清单内的可执行文件（成文 v4.2「外部命令权限」）。
+#[derive(Debug, Clone)]
+pub struct CommandPolicy {
+    allow: Vec<String>,
+}
+
+impl CommandPolicy {
+    pub fn allow(executables: &[&str]) -> Self {
+        Self { allow: executables.iter().map(|s| s.to_string()).collect() }
+    }
+
+    /// 允许清单为空 ⇒ 一律拒绝（**默认拒绝**，不是默认放行）。
+    pub fn check(&self, argv0: &str) -> io::Result<()> {
+        if self.allow.iter().any(|a| a == argv0) {
+            return Ok(());
+        }
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("command not allowed by policy: {argv0} (allowed: {:?})", self.allow),
+        ))
+    }
+}
+
+impl Pane {
+    /// 把信号发给**进程组**（forkpty 让子进程成为会话/组长 ⇒ `-pid` 就是整组）。
+    /// 只发给子进程 pid 会漏掉它派生的命令——那正是"命令在被执行但收不到 Ctrl-C"的来源。
+    pub fn signal(&self, sig: i32) -> io::Result<()> {
+        let rc = unsafe { libc::kill(-self.child, sig) };
+        if rc != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    /// 带超时等待：到点仍未退出 ⇒ 收口进程组并返回 [`WaitOutcome::TimedOut`]。
+    pub fn wait_timeout(&mut self, limit: std::time::Duration) -> io::Result<WaitOutcome> {
+        let deadline = std::time::Instant::now() + limit;
+        loop {
+            let mut status: libc::c_int = 0;
+            let pid = unsafe { libc::waitpid(self.child, &mut status, libc::WNOHANG) };
+            if pid == self.child {
+                return Ok(WaitOutcome::Exited(status));
+            }
+            if pid < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if std::time::Instant::now() >= deadline {
+                let _ = self.signal(libc::SIGKILL);
+                unsafe { libc::waitpid(self.child, &mut status, 0) };
+                return Ok(WaitOutcome::TimedOut);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+}
+
+/// 在**受控环境**里拉起（`env -i` 起底 ⇒ 父进程的环境不会漏进 pane）。
+/// 环境隔离是判据：pane 里的变量要么显式给出，要么不存在；"继承了一大堆"不算隔离。
+pub fn spawn_isolated(
+    argv: &[String],
+    env: &[(String, String)],
+    cols: u16,
+    rows: u16,
+) -> io::Result<Pane> {
+    let mut cmd: Vec<String> = vec!["/usr/bin/env".to_string(), "-i".to_string()];
+    for (k, v) in env {
+        cmd.push(format!("{k}={v}"));
+    }
+    cmd.extend(argv.iter().cloned());
+    Pane::spawn(&cmd, cols, rows)
+}
+
+/// 按策略拉起：不在允许清单里 ⇒ **明确拒绝**（不执行、不猜）。
+pub fn spawn_with_policy(
+    policy: &CommandPolicy,
+    argv: &[String],
+    cols: u16,
+    rows: u16,
+) -> io::Result<Pane> {
+    let argv0 = argv.first().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "empty argv"))?;
+    policy.check(argv0)?;
+    Pane::spawn(argv, cols, rows)
+}
+
 impl Drop for Pane {
     fn drop(&mut self) {
         if self.closed {
@@ -112,7 +216,10 @@ impl Drop for Pane {
         self.closed = true;
         unsafe {
             libc::close(self.master);
-            libc::kill(self.child, libc::SIGTERM);
+            /* 孤儿清理：先整组 SIGTERM，再整组 SIGKILL 兜底。
+             * 只 kill 子进程 pid 会把它的派生命令留成孤儿（"父死子未收"）。 */
+            libc::kill(-self.child, libc::SIGTERM);
+            libc::kill(-self.child, libc::SIGKILL);
         }
     }
 }

@@ -36,6 +36,7 @@ fn pty_pane_is_interactive() {
                     break;
                 }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => { std::thread::sleep(std::time::Duration::from_millis(10)); }
             Err(_) => break,
         }
     }
@@ -98,6 +99,7 @@ fn resize_reaches_the_child() {
                     break;
                 }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => { std::thread::sleep(std::time::Duration::from_millis(10)); }
             Err(_) => break,
         }
     }
@@ -114,6 +116,7 @@ fn resize_reaches_the_child() {
                     break;
                 }
             }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => { std::thread::sleep(std::time::Duration::from_millis(10)); }
             Err(_) => break,
         }
     }
