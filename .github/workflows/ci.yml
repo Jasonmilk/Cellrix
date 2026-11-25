@@ -94,6 +94,13 @@ jobs:
           rc=$?
           if [ "$rc" = "4" ]; then echo "::notice::无活链 ⇒ 注入断言 UNMEASURABLE（未配置 ≠ 能力不存在）"; exit 0; fi
           exit "$rc"
+      - name: trace 默认状态一致性（判红；无活体 ⇒ rc=4 记 notice）
+        run: |
+          set +e
+          node tools/trace_default_check.js --claim off
+          rc=$?
+          if [ "$rc" = "4" ]; then echo "::notice::无活体 ⇒ trace 默认状态 UNMEASURABLE"; exit 0; fi
+          exit "$rc"
       - name: G1 三问可测化（②③判红；④ 无活链 ⇒ rc=4 记 notice）
         run: |
           set +e
