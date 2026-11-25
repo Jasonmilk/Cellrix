@@ -71,6 +71,22 @@ jobs:
           rc=$?
           if [ "$rc" = "4" ]; then echo "::notice::P0b 无 tape 可重放（UNMEASURABLE），非绿非红"; exit 0; fi
           exit "$rc"
+      - name: 注入断言守护 · 反样本常驻（固定夹具，不依赖活体；期望值写死，判据被调松即红）
+        run: |
+          set +e
+          fail=0
+          expect() {  # expect <期望rc> <描述> -- <命令...>
+            want=$1; desc=$2; shift 3
+            node tools/inject_claim_check.js "$@" >/dev/null 2>&1
+            got=$?
+            if [ "$got" != "$want" ]; then echo "::error::$desc 期望 rc=$want 实得 rc=$got"; fail=1; else echo "OK $desc rc=$got"; fi
+          }
+          expect 1 "未配置却断言注入发生"        -- --claim injected --configured false --events fixtures/inject/injected
+          expect 1 "断言能力不存在（强否定）"    -- --claim nonexistent --configured false --events fixtures/inject/none
+          expect 0 "已配置且夹具有注入"          -- --claim injected --configured true  --events fixtures/inject/injected
+          expect 1 "已配置但夹具无注入仍断言注入" -- --claim injected --configured true  --events fixtures/inject/none
+          expect 0 "未配置且断言未发生（不误红）" -- --claim absent   --configured false --events fixtures/inject/none
+          exit $fail
       - name: 注入断言守护（判红；无活体 health ⇒ rc=4 记 notice）
         run: |
           set +e

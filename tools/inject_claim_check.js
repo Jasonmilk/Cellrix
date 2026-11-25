@@ -39,6 +39,9 @@ function readConfigured() {
 
 function injectedRows() {
   if (!fs.existsSync(EVENTS)) return null;
+  if (!fs.statSync(EVENTS).isDirectory()) {
+    throw new Error(`--events 必须是 store 目录（当前是文件）：${EVENTS}`);
+  }
   let rows = 0, total = 0;
   for (const f of fs.readdirSync(EVENTS).filter(f => f.endsWith('.events.jsonl'))) {
     for (const line of fs.readFileSync(path.join(EVENTS, f), 'utf8').split('\n')) {
@@ -58,7 +61,11 @@ try { env = readConfigured(); } catch (e) {
   console.log(`  UNMEASURABLE  环境不可读：${String(e.message).slice(0, 100)}`);
   process.exit(4);
 }
-const ev = injectedRows();
+let ev;
+try { ev = injectedRows(); } catch (e) {
+  console.log(`  UNMEASURABLE  语料不可读：${String(e.message).slice(0, 100)}`);
+  process.exit(4);
+}
 const storeNote = ev ? `store=${EVENTS} · inject 行 ${ev.total} · 其中 injected_chars>0 **${ev.rows}**` : `store=${EVENTS} 不存在`;
 
 const red = [];
