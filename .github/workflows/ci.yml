@@ -71,6 +71,13 @@ jobs:
           rc=$?
           if [ "$rc" = "4" ]; then echo "::notice::P0b 无 tape 可重放（UNMEASURABLE），非绿非红"; exit 0; fi
           exit "$rc"
+      - name: G1 三问可测化（②③判红；④ 无活链 ⇒ rc=4 记 notice）
+        run: |
+          set +e
+          node tools/g1_audit_check.js --skip-live
+          rc=$?
+          if [ "$rc" = "4" ]; then echo "::notice::G1④ 无活链（UNMEASURABLE），非绿非红"; exit 0; fi
+          exit "$rc"
       - name: P0c · 绕过棘轮（判红：新增直写点 / 宏与站点对不上）
         run: node tools/p0c_ratchet_check.js
       - name: P0a · hash_domain 归类完整性（判红：有字段未归类 / 边界型缺理由）

@@ -76,8 +76,16 @@ try {
   if (fs.existsSync(bp)) baseline = JSON.parse(fs.readFileSync(bp, 'utf8'));
 
   if (process.argv.includes('--json')) {
-    console.log(JSON.stringify({ total: rows.length, single: single.length, multi: multi.length, none: none.length, bypass: baseline.count, rows }, null, 1));
-    process.exit(multi.length === 0 && baseline.count === 0 ? 0 : 1);
+    /* JSON 只负责**输出**，不替调用方判红：把契约结论算好一起给（contractGreen），
+     * 退出码固定 0，免得调用方 execFileSync 在"红数据但合法 JSON"时被异常打断。 */
+    const appMultiJ = rows.filter(r => r.struct === 'AppState' && r.unique >= 2).length;
+    fs.writeSync(1, JSON.stringify({
+      total: rows.length, single: single.length, multi: multi.length, none: none.length,
+      bypass: baseline.count, appMulti: appMultiJ, rows,
+    }, null, 1) + "\n");
+    /* 用 fs.writeSync 直写 fd 1：console.log 是异步流，被 spawnSync 捕获时会在 8192 字节处截断
+     * （实测：JSON 变半截 ⇒ 调用方 parse 失败）。同步写不经过流缓冲。 */
+    process.exit(0);   // 同步写已落盘，这里退出不会再截断；不退出会把后面的摘要行也吐出去（JSON 尾部污染）
   }
 
   if (process.argv.includes('--list')) {
