@@ -71,6 +71,13 @@ jobs:
           rc=$?
           if [ "$rc" = "4" ]; then echo "::notice::P0b 无 tape 可重放（UNMEASURABLE），非绿非红"; exit 0; fi
           exit "$rc"
+      - name: 注入断言守护（判红；无活体 health ⇒ rc=4 记 notice）
+        run: |
+          set +e
+          node tools/inject_claim_check.js --claim absent
+          rc=$?
+          if [ "$rc" = "4" ]; then echo "::notice::无活链 ⇒ 注入断言 UNMEASURABLE（未配置 ≠ 能力不存在）"; exit 0; fi
+          exit "$rc"
       - name: G1 三问可测化（②③判红；④ 无活链 ⇒ rc=4 记 notice）
         run: |
           set +e
