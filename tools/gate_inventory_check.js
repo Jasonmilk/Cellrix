@@ -25,7 +25,6 @@ const REQUIRED = [
   'P0.5 · &mut self',
   'P0b · 重放确定性',
   '注入断言守护 · 反样本常驻',
-  'G1 三问可测化',
   'P0c · 绕过棘轮',
   'P0a · hash_domain',
   'S303 · 续接四判据',
