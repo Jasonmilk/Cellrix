@@ -19,7 +19,10 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const BASE = path.join(ROOT, 'docs/bypass-baseline.json');
 /* 直写模式：`self.x = ` / `state.x = ` / `app.x = `（左侧必须以 . 结尾，避免把 let 绑定算进来） */
-const WRITE_RE = /(?:^|[^a-zA-Z0-9_])(self|state|app|renderer|st)\.[a-z_][a-z0-9_]*\s*=\s/g;
+/* 接收者白名单已补盲：任意标识符接收者都算（`s.x =`、`state.x =` 等），
+ * 精度靠三层收窄保证：状态树字段集合 + 持有该类型的文件 + 跳过受权写入文件。
+ * 旧白名单只认 self/state/app/renderer/st，会把 `s.field=` 整类漏掉（已具名的盲区）。 */
+const WRITE_RE = /(?:^|[^a-zA-Z0-9_])([a-z_][a-z0-9_]*)\.[a-z_][a-z0-9_]*\s*=\s/g;
 const SCAN_DIRS = ['ui/src', 'protocol/src', 'transport/src'];
 /* 状态树字段 = P0a 落纸的那 37 个（`docs/hash-domain.md` 是单一源）。
  * P0c/P0d 说的是「直接改**状态树**」，不是「任何结构体的任何字段」——
