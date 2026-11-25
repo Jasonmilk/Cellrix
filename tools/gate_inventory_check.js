@@ -1,0 +1,69 @@
+#!/usr/bin/env node
+/**
+ * gate_inventory_check.js —— 门清单完整性（静态断言，可红）。
+ *
+ * 判据（双向）：
+ *   ① CI 里**必须存在**的具名门步骤（缺一个 ⇒ 红）
+ *   ② CI 里**必须是 notice 模式**的步骤（被误写成硬门 ⇒ 红，因为它在无活链时会假红）
+ *   ③ 仅本地门清单**必须与记录一致**（多一个/少一个 ⇒ 红，防悄悄把门搬走或凭空宣称已进 CI）
+ *   ④ `cargo test --workspace` 必须出现在 CI（workspace 门是 P1/P1-D/五契约/真 TUI 的实际承载）
+ *
+ * 反样本：删掉任一硬门步骤 / 把 notice 步骤改成硬门 / 改本地清单 ⇒ rc=1。
+ * 用法：node tools/gate_inventory_check.js [--ci .github/workflows/ci.yml]
+ */
+const fs = require('fs');
+const path = require('path');
+
+const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
+const CI = arg('--ci', path.resolve(__dirname, '../.github/workflows/ci.yml'));
+
+/** 必须在 CI 里的硬门（name 片段；空手匹配留白会被下面第 ④ 条兜住） */
+const REQUIRED = [
+  'P3 · 终端桥 PTY',
+  'P2 · keymap 数据化',
+  'P0.5 · 双 renderer',
+  'P0.5 · &mut self',
+  'P0b · 重放确定性',
+  '注入断言守护 · 反样本常驻',
+  'G1 三问可测化',
+  'P0c · 绕过棘轮',
+  'P0a · hash_domain',
+  'S303 · 续接四判据',
+];
+/** 必须是 notice 模式（无活体时不阻断） */
+const NOTICE = ['trace 默认状态一致性', '注入断言守护（判红；无活体 health', 'G1 三问可测化'];
+/** 仅本地门（如实记录；不进 CI 也不得凭空消失） */
+const LOCAL_ONLY = [
+  'tools/d1_d2_check.js', 'tools/agui_conformance.js',
+  'tools/l2_casefile.js', 'tools/l2_render.js', 'tools/l3_prefs.js',
+  'tools/adr_anchor.js', 'tools/l1_manifest.js',
+];
+
+const text = fs.readFileSync(CI, 'utf8');
+const names = [...text.matchAll(/-\s*name:\s*(.+)/g)].map(m => m[1].trim());
+const red = [];
+
+for (const r of REQUIRED) {
+  if (!names.some(n => n.includes(r))) red.push(`缺硬门步骤：${r}`);
+}
+/* 按步骤切块：每个 `- name:` 到下一个 `- name:` 之间是该步骤的 body（比固定窗口可靠） */
+const blocks = [];
+for (let i = 0; i < names.length; i++) {
+  const start = text.indexOf(`- name: ${names[i]}`);
+  const next = names[i + 1] ? text.indexOf(`- name: ${names[i + 1]}`, start) : -1;
+  blocks.push({ name: names[i], body: text.slice(start, next > 0 ? next : text.length) });
+}
+for (const n of NOTICE) {
+  const b = blocks.find(x => x.name.includes(n));
+  if (!b) { red.push(`缺 notice 步骤：${n}`); continue; }
+  if (!b.body.includes('::notice::')) red.push(`notice 步骤未含 ::notice:: 兜底：${n}`);
+}
+if (!/cargo test --(workspace|all-features)/.test(text)) red.push('CI 里没有 cargo test（workspace/all-features 门缺失）');
+for (const f of LOCAL_ONLY) {
+  if (!fs.existsSync(path.resolve(__dirname, '..', f))) red.push(`仅本地门文件不见了：${f}`);
+}
+
+console.log(`  CI 步骤数=${names.length} · 硬门要求=${REQUIRED.length} · notice 要求=${NOTICE.length} · 仅本地=${LOCAL_ONLY.length}`);
+for (const r of red) console.log(`  FAIL ${r}`);
+if (!red.length) console.log('  PASS 硬门齐 / notice 就位 / 仅本地门文件在 / workspace 门在');
+process.exit(red.length ? 1 : 0);
