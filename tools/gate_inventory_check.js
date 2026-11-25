@@ -42,6 +42,13 @@ const LOCAL_ONLY = [
 const text = fs.readFileSync(CI, 'utf8');
 const names = [...text.matchAll(/-\s*name:\s*(.+)/g)].map(m => m[1].trim());
 const red = [];
+/* 格式守卫（本轮实测踩到）：`- - name:` 这种双横线会被名字正则匹配到，但 YAML 是坏的。
+ * ⇒ 步骤行必须严格是 `      - name: ...`，且不得出现 `- - name:`。 */
+if (/-\s+-\s*name:/.test(text)) red.push('存在 `- - name:` 畸形步骤行（YAML 坏，但名字正则仍会匹配到）');
+const stepLines = text.split('\n').filter(l => /-\s*name:/.test(l));
+for (const l of stepLines) {
+  if (!/^\s{6}- name: /.test(l)) red.push(`步骤行缩进/格式不合规：${l.trim().slice(0, 60)}`);
+}
 
 for (const r of REQUIRED) {
   if (!names.some(n => n.includes(r))) red.push(`缺硬门步骤：${r}`);
