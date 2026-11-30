@@ -34,6 +34,16 @@ enum Command {
         #[arg(long, default_value_t = 200, help = "ProveTrack poll window: newest N chain entries per fetch (CLI contract default)")]
         tuck_limit: usize,
     },
+    /// One-shot: fetch the Tuck audit imprint once, print JSON to stdout, exit.
+    /// Reuses the existing `GET /v1/audit` client; no TUI, no polling thread.
+    Audit {
+        #[arg(long, help = "Tuck governance gateway base (e.g. http://127.0.0.1:60052)")]
+        tuck_endpoint: String,
+        #[arg(long, default_value = "", help = "Bearer credential for /v1/audit")]
+        tuck_key: String,
+        #[arg(long, default_value_t = 200, help = "Newest N chain entries")]
+        limit: usize,
+    },
     /// Test manifest fetch (via connect)
     Manifest {
         #[arg(short, long)]
@@ -84,6 +94,15 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
+        Command::Audit { tuck_endpoint, tuck_key, limit } => {
+            // 一次性出口：复用既有客户端与既有 GET /v1/audit 边，只加 stdout 出口。
+            use cellrix_transport::tuck_audit_client::{AuditQuery, TuckAuditClient, TuckAuditFetcher};
+            let client = TuckAuditClient::new(tuck_endpoint, tuck_key);
+            let q = AuditQuery { trace_id: None, kind: None, action: None, limit: Some(limit) };
+            let got = client.fetch(&q).await
+                .map_err(|e| anyhow::anyhow!("audit fetch failed: {e:?}"))?;
+            println!("{}", serde_json::to_string(&got)?);
+        }
         Command::Run { mode, exec, socket, anaphase_endpoint, tuck_endpoint, tuck_key, tuck_limit } => {
             let transport = create_transport(mode, exec, socket, UdsRole::Server).await?;
             let mut app = App::new(transport).await?;
