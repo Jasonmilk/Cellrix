@@ -10,28 +10,31 @@
 ## Quick start
 
 ```bash
-cargo build --release --workspace      # 1. 构建一次
-cargo run -p cellrix-web --bin up      # 2. 一个入口：回车到浏览器打开（首次贴一次 Anaphase 启动命令，存 ~/.cellrix/up.toml，0600）
-cargo test --all-features              # 3. 自证：判据是否仍绿（CI 同一条命令）
+cargo build --release --workspace                      # 1. 构建一次
+cargo run -p cellrix-cli -- run --mode stdio --exec "cargo run -q -p mock-agent"   # 2. TUI（stdio 接 mock-agent；换 --mode uds --socket <path> 可接 UDS 一侧）
+cargo test --all-features                              # 3. 自证：判据是否仍绿（CI 同一条命令）
 ```
 
+**第 2 条是本仓当前唯一的 UI 入口**（`cellrix-cli run` / `audit`，见 `cli/src/main.rs:20`、`:37`）。
+旧的「一键直达浏览器」入口 **`up` 不在本仓** —— 它在 `anaphase-helix` 仓（`anaphase-helix/src/bin/up.rs`，`cargo run --bin up -- --cockpit`），前提是该仓 checkout 在侧。
+本仓 `cellrix-web`/`web/` 已不存在（`cargo run -p cellrix-web --bin up` 为 2026-09 旧文，现不可解析）。
 运行手册（首次配置 · 失败时怎么读 · 绑定配对 · 界面选择 · 重复运行）**不再复制在本文件**：
 正本 = 本文件 2026-12-03 之前的 §6 全节（`git show a506aae:README.md`，§6.1–§6.10，206 行）。
 
-## 按问题找正本（每根指针都 `git show`/`ls` 可取回）
+## 按问题找正本（单仓指针 `ls`/`git show` 可取回；兄弟仓指针需平铺 checkout，成立条件见各行）
 
 | 我要回答的问题 | 正本 |
 |---|---|
-| **判据还绿吗？怎么自证？** | `cargo test --all-features` · 三个手按入口 `docs/observations/acceptance-entrypoints.md` · `bash tools/accept_all.sh`（夹具口径见脚本头注释） |
+| **判据还绿吗？怎么自证？** | `cargo test --all-features` · 三个手按入口 `docs/observations/acceptance-entrypoints.md` · `tools/accept_all.sh`（`bash` 起跑；夹具口径见脚本头注释）· `tools/adr_anchor.js`（`node` 起跑：无参校验 / `--refresh` 重生成 lock.json） |
 | **为什么这么设计（宪法 / 哲学）？** | `docs/VISION.md`（方向）· `docs/DNA.md`（不可变原则 8 条）· `docs/spec/philosophy.md`（碳硅同构 · 美学 · 确定性 · 节能） |
 | **架构与分层？** | `docs/spec/architecture.md` · `docs/SPEC.md`（规格总卷）· `docs/spec/contract.md`（协议契约） |
 | **协议网格 / 槽位 / 资源边界？** | `docs/spec/grids.md` · `docs/dom-contract.md`（跨资产契约，冻结）· `docs/spec/positioning.md` |
 | **现在做到哪 / 下一步 / 弃用了什么？** | `docs/PLAN.md`（导航牌）· `docs/GROWTH.md`（最近 3 次健康快照）· `docs/DEPRECATE.md`（弃用与迁移） |
 | **AI 会话怎么加载本仓？** | `docs/RNA.md`（三层加载协议 + 协作铁律）· `docs/CONTRIBUTING_AI.md` |
-| **遇到怪事 / 是否已知问题？** | `../helix-mind/docs/helixECO/register/KNOWN_ISSUES.md`（**唯一**跨仓登记册，区分【待裁决】与【没人做】） |
-| **生态入口 / 跨仓状态在哪？** | `../helix-mind/docs/helixECO/handoff/HANDOFF.md`（≤40 行指针，状态不存）· `../helix-mind/docs/helixECO/ECOSYSTEM.md` |
+| **遇到怪事 / 是否已知问题？** | `../helix-mind/docs/helixECO/register/KNOWN_ISSUES.md`（**唯一**跨仓登记册，区分【待裁决】与【没人做】）〔兄弟仓：需 `helix-mind` 与本仓平铺〕 |
+| **生态入口 / 跨仓状态在哪？** | `../helix-mind/docs/helixECO/handoff/HANDOFF.md`（≤40 行指针，状态不存）· `../helix-mind/docs/helixECO/ECOSYSTEM.md`〔兄弟仓：需 `helix-mind` 平铺〕 |
 | **键位？** | 正本 = `ui/src/keymap.rs`（`cargo test -p cellrix-ui --lib keymap`）；人读表见 `git show a506aae:README.md` §5 |
-| **行预算 / 坑登记 / 豁免？** | 本仓**无** `ci/`：坑与允许量只在 `anaphase-helix` 仓（`anaphase-helix/ci/pits.toml` · `anaphase-helix/ci/baseline.toml`） |
+| **行预算 / 坑登记 / 豁免？** | 本仓**无** `ci/`：坑与允许量只在 `anaphase-helix` 仓（`anaphase-helix/ci/pits.toml` · `anaphase-helix/ci/baseline.toml`）〔兄弟仓：需 `anaphase-helix` 平铺〕 |
 
 ## 决策（ADR）
 
@@ -39,7 +42,7 @@ ADR 全在 `docs/decisions/`（文件名即标题，`状态` 在文件头；`ls 
 跨仓机器可读清单 = `docs/adr-ecosystem.lock.json`（**派生产物**，`node tools/adr_anchor.js --refresh` 重生成；`node tools/adr_anchor.js` 只校验）。
 
 CPPC 两卷：**历史愿景卷** `docs/vision/cppc-v1.1.0.md` · **现行技术方案** `docs/vision/cppc-v2.2.0.md`。
-两者的从属关系不在此复述 —— 由 `docs/decisions/ADR-0050-cppc-is-an-implementation-not-the-north-star.md` 单独承载。
+两者的从属关系不在此复述 —— 由 `docs/decisions/ADR-0050-cppc-is-an-implementation-not-the-north-star.md`（`Cellrix.ADR-0050`）单独承载。
 
 ## 状态不存这里
 
