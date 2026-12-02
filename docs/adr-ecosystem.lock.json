@@ -43,6 +43,7 @@
   ],
   "0007": [
    "Cellrix",
+   "Tuck",
    "anaphase-helix"
   ],
   "0008": [
@@ -105,10 +106,20 @@
    "anaphase-helix"
   ],
   "0047": [
-   "Cellrix"
+   "Cellrix",
+   "anaphase-helix"
   ],
   "0048": [
-   "Cellrix"
+   "Cellrix",
+   "anaphase-helix"
+  ],
+  "0049": [
+   "Cellrix",
+   "anaphase-helix"
+  ],
+  "0050": [
+   "Cellrix",
+   "anaphase-helix"
   ],
   "0100": [
    "FlowModus"
@@ -123,6 +134,9 @@
    "FlowModus"
   ],
   "0104": [
+   "FlowModus"
+  ],
+  "0105": [
    "FlowModus"
   ],
   "0011": [
@@ -189,6 +203,21 @@
   "0043": [
    "anaphase-helix",
    "helix-mind"
+  ],
+  "0051": [
+   "anaphase-helix"
+  ],
+  "0052": [
+   "anaphase-helix"
+  ],
+  "0053": [
+   "anaphase-helix"
+  ],
+  "0054": [
+   "anaphase-helix"
+  ],
+  "0055": [
+   "anaphase-helix"
   ],
   "0031": [
    "helix-mind"

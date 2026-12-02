@@ -629,7 +629,7 @@ Cellrix follows the **phyt-DNA** (Plant DNA) self-growth methodology, ensuring k
 
 ### Architecture Decision Records (ADR)
 
-> 本表由 ADR 文件头部的 `状态` 字段机械提取（共 18 份）。
+> 本表由 ADR 文件头部的 `状态` 字段机械提取：18 份为 2026-09 快照，其后新增 ADR 未逐条补入（机器可读清单见 `docs/adr-ecosystem.lock.json`）。
 > **缺号 0011–0013**（未创建；编号不回收，见 `ECOSYSTEM.md` 惯例）。
 
 | ADR | Title | Status |
@@ -637,7 +637,7 @@ Cellrix follows the **phyt-DNA** (Plant DNA) self-growth methodology, ensuring k
 | ADR-0001 | 方法论初始化 + phyt-DNA 采用 | ✅ 已采纳 |
 | ADR-0002 | CI-144 v2.0 对齐（PFP+SAP） | ✅ 已采纳 |
 | ADR-0003 | Tuck 对接架构 | ✅ 已采纳 |
-| ADR-0004 | CPPC v1.1.0 作为 Cellrix v2.0 北极星愿景 | ✅ 已采纳 |
+| ADR-0004 | CPPC v1.1.0 作为 Cellrix v2.0 北极星愿景（v2.0 历史定位，见 ADR-0050） | ✅ 已采纳 |
 | ADR-0005 | Helix-Mind 联调架构 | ✅ 已采纳 |
 | ADR-0006 | Anaphase 联调架构 | ✅ 已采纳 |
 | ADR-0007 | Tentacle 联调架构决策 | ✅ 已采纳 |
@@ -652,6 +652,7 @@ Cellrix follows the **phyt-DNA** (Plant DNA) self-growth methodology, ensuring k
 | ADR-0019 | 事件流坐标与通道身份 | 🔶 Proposed（含三个决策点） |
 | ADR-0020 | 面板的解锁（密码） | 📝 Draft · 未冻结 |
 | **ADR-0021** | **Web 面板的协议投影（Protocol Projection）** | 🔶 **Proposed** |
+| ADR-0050 | CPPC 是 VISION 之下的技术实现方案，不是"北极星" | ✅ Accepted（2026-12-03，owner 裁定） |
 
 > **ADR-0021 摘要（2026-09-17）**：Web 面板必须成为协议 `GridDefinition` / `GridSlot` 的投影。
 > 根因可证——协议早已定义 `GridDefinition`/`GridSlot`（`protocol/src/manifest.rs:36-59`）、
