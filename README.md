@@ -10,12 +10,16 @@
 ## Quick start
 
 ```bash
-cargo build --release --workspace                      # 1. 构建一次
-cargo run -p cellrix-cli -- run --mode stdio --exec "cargo run -q -p mock-agent"   # 2. TUI（stdio 接 mock-agent；换 --mode uds --socket <path> 可接 UDS 一侧）
-cargo test --all-features                              # 3. 自证：判据是否仍绿（CI 同一条命令）
+cargo build --release --workspace                                      # 1. 构建一次
+./target/release/cellrix-cli snapshot --mode stdio \
+    --exec "$PWD/target/release/mock-agent"                            # 2. 无 TTY 也能跑：握手 → 快照 → 布局（接 mock-agent）
+./target/release/cellrix-cli run --mode stdio \
+    --exec "$PWD/target/release/mock-agent"                            # 3. TUI（需真终端）
+cargo test --all-features                                              # 4. 自证：判据是否仍绿（CI 同一条命令）
 ```
 
-**第 2 条是本仓当前唯一的 UI 入口**（`cellrix-cli run` / `audit`，见 `cli/src/main.rs:20`、`:37`）。
+**`--exec` 填二进制路径，不要填 `cargo run …`** —— CLI 会自动给子进程 argv 补 `--mode stdio`，填 cargo 会把参数吞掉（实测 `Invalid handshake response`）。
+**第 3 条是本仓当前唯一的 UI 入口**（`cellrix-cli run` / `audit`，见 `cli/src/main.rs:20`、`:37`）；无 TTY 时第 2 条即为该链路的 headless 等价自检。
 旧的「一键直达浏览器」入口 **`up` 不在本仓** —— 它在 `anaphase-helix` 仓（`anaphase-helix/src/bin/up.rs`，`cargo run --bin up -- --cockpit`），前提是该仓 checkout 在侧。
 本仓 `cellrix-web`/`web/` 已不存在（`cargo run -p cellrix-web --bin up` 为 2026-09 旧文，现不可解析）。
 运行手册（首次配置 · 失败时怎么读 · 绑定配对 · 界面选择 · 重复运行）**不再复制在本文件**：
