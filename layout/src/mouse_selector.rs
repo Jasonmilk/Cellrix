@@ -147,9 +147,15 @@ impl MouseSelector {
         node_rects: &[(String, LayoutRect)],
         nodes: &[SemanticNode],
     ) -> Option<(String, String)> {
-        let (node_id, rect) = node_rects.iter().find(|(_, r)| {
-            at_x >= r.x && at_x < r.x + r.width && at_y >= r.y && at_y < r.y + r.height
-        })?;
+        // 命中策略：所有包含该点的框里取**面积最小**的那个（嵌套时即最内层）。
+        // 旧口径 `.find()` 取首个命中，父槽位排在内层之前就会误取外层。
+        // 面积用 u32 计算，避免 u16 乘法溢出；相等时 min_by_key 保留首个 ⇒ 非嵌套行为不变。
+        let (node_id, rect) = node_rects
+            .iter()
+            .filter(|(_, r)| {
+                at_x >= r.x && at_x < r.x + r.width && at_y >= r.y && at_y < r.y + r.height
+            })
+            .min_by_key(|(_, r)| (r.width as u32).saturating_mul(r.height as u32))?;
         let node = nodes.iter().find(|n| n.id() == node_id)?;
         // 只取该框自己的内容：不再按行重排、不再跨框切片
         let text = match node.content() {
@@ -160,5 +166,60 @@ impl MouseSelector {
             }
         };
         Some((node_id.clone(), text))
+    }
+}
+
+#[cfg(test)]
+mod innermost_tests {
+    use super::MouseSelector;
+    use crate::LayoutRect;
+    use cellrix_protocol::{IntentApplier, NodeType};
+
+    /// 同一 slot 内一个大框含一个小框：点在内层 ⇒ 必须返回内层，且只取内层内容。
+    #[test]
+    fn the_innermost_frame_wins_when_rects_overlap() {
+        let rects = vec![
+            ("slot".to_string(), LayoutRect { x: 0, y: 0, width: 40, height: 10 }),
+            ("inner".to_string(), LayoutRect { x: 2, y: 2, width: 8, height: 3 }),
+        ];
+        let nodes = vec![
+            IntentApplier::node(
+                "slot", NodeType::TextPanel, "slot",
+                serde_json::json!("outer-content"),
+            ),
+            IntentApplier::node(
+                "inner", NodeType::TextPanel, "inner",
+                serde_json::json!("inner-content"),
+            ),
+        ];
+        let (id, text) = MouseSelector::select_box(3, 3, &rects, &nodes)
+            .expect("点 (3,3) 同时落在两框内，必须命中其一");
+        assert_eq!(id, "inner", "嵌套时须取面积最小的内层框，不是首个命中的外层");
+        assert!(text.contains("inner-content"), "只取内层自己的内容：{text}");
+        assert!(!text.contains("outer-content"), "不得把外层内容卷进来：{text}");
+    }
+
+    /// 非嵌套（两框不相交）时行为与旧 `.find()` 逐字一致 ⇒ 保护既有形状不退化。
+    #[test]
+    fn disjoint_frames_keep_the_only_hit() {
+        let rects = vec![
+            ("left".to_string(), LayoutRect { x: 0, y: 0, width: 10, height: 5 }),
+            ("right".to_string(), LayoutRect { x: 20, y: 0, width: 10, height: 5 }),
+        ];
+        let nodes = vec![
+            IntentApplier::node(
+                "left", NodeType::TextPanel, "left",
+                serde_json::json!("left-content"),
+            ),
+            IntentApplier::node(
+                "right", NodeType::TextPanel, "right",
+                serde_json::json!("right-content"),
+            ),
+        ];
+        let (id, text) = MouseSelector::select_box(22, 2, &rects, &nodes)
+            .expect("命中 right");
+        assert_eq!(id, "right");
+        assert!(text.contains("right-content"), "{text}");
+        assert!(!text.contains("left-content"), "{text}");
     }
 }

@@ -7,6 +7,7 @@
  *   ② 债务型排除项**全部带退休日期**（无日期 ⇒ 红；`UNMEASURABLE` 记为"缺"，照样红）
  *   ③ 边界型排除项**全部写明为何永久**（空理由 ⇒ 红）
  * 变异（必须能红）：源码里新增一个未登记字段 ⇒ ① 红。
+ * 2026-12-04 枚举口径修正：私有字段同样枚举（见 fieldsOf），上面这条变异在本仓才真正可达。
  *
  * 两个契约，名字不同，不许混读：
  *   · 默认（归类完整性）：① 每字段已归类 + ③ 边界型有理由 ⇒ 这就是本脚本 rc 的判据；
@@ -44,7 +45,12 @@ function fieldsOf(structName, rel) {
   const body = src.slice(open + 1, end);
   const out = [];
   for (const line of body.split('\n')) {
-    const m = /^\s*pub\s+([a-z_][a-z0-9_]*)\s*:/.exec(line);
+    const t = line.trim();
+    // 注释 / 文档注释 / 属性 / 空行不是字段；struct body 内不会出现方法体。
+    if (!t || t.startsWith('/') || t.startsWith('*') || t.startsWith('#') || t.startsWith('[')) continue;
+    // pub 可选：Rust 私有字段同样是状态，必须受「① 每字段已归类」约束。
+    // 2026-12-04：旧口径只抓 `pub`，四个结构里三个的字段全为私有 ⇒ counted=3 是假绿。
+    const m = /^(?:pub(?:\([^)]*\))?\s+)?([a-z_][a-z0-9_]*)\s*:\s*\S/.exec(t);
     if (m) out.push(m[1]);
   }
   return out;

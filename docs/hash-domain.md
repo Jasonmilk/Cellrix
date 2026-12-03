@@ -52,7 +52,9 @@
 | AppState | chat_focused | state.rs:65 | 活状态 |
 | AppState | input_buffer | state.rs:66 | 未提交文本（提交后才成事实） |
 | AppState | pending_chat | state.rs:76 | 启动一次性标记 |
+| AppState | intent_sink | state.rs:50 | 调用方显式注入的确认落点（period_id / time 由调用方给、不读系统钟）；非快照事实、不参与 view_hash |
+| AppState | focus_user_set | state.rs:83 | 交互历史（人是否显式选过焦点），事后不可由快照派生；非事实、不进事件流、本进程内永久 |
 
 ## 4. 计数（脚本会核）
-- 域内 **17** · 债务型 **7** · 边界型 **13** = **37**
-- 债务型带真实退休日 **0/7**（全部 `UNMEASURABLE`）⇒ **P0a 判据第 2 条仍红**，不得声称 P0a 闭合。
+- 三表行数 / 债务型退休日覆盖率由 `node tools/p0a_domain_check.js --json`（含 `--strict`）现量，不在此存数。
+- P0a 能否声称闭合只看 `--strict`；默认绿不代表闭合（债务型仍无真实退休日期 ⇒ 判据第 2 条仍红）。
