@@ -18,3 +18,4 @@ serde_json = "1.0"
 shell-words = "1.1"   # exec 拆词：支持带参数的 agent 命令（如 "anaphase --stdio"）
 tokio-stream = "0.1.18"
 cellrix-ui = { version = "0.1.0", path = "../ui" }
+async-trait = "0.1"   # 为 slice 展示路径实现既有 CapTransport（进程内，不新开面）

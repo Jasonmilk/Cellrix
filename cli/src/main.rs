@@ -86,6 +86,85 @@ fn print_slice_snapshot(
     Ok(())
 }
 
+
+/// 条件 3② · **既有 TUI 渲染路径**的 slice 承载（2026-12-03 重裁授权；`CONVERGENCE:123` 登记制）。
+///
+/// 登记：`cellrix-cli` 内新增一个 `CapTransport` 实现（**进程内**，无 socket / 无端口 / 无子进程），
+/// 经既有 `Command::Run` 的 `--slice-file` 参数分支使用 ⇒ 子命令仍 5、路由 19/4 不变。
+struct SliceTransport {
+    snap: cellrix_protocol::SemanticSnapshot,
+}
+
+impl SliceTransport {
+    fn new(path: &std::path::Path) -> anyhow::Result<Self> {
+        let raw = std::fs::read_to_string(path)
+            .map_err(|e| anyhow::anyhow!("读不到 slice JSON（{}）：{e}", path.display()))?;
+        let v: serde_json::Value = serde_json::from_str(&raw)
+            .map_err(|e| anyhow::anyhow!("slice JSON 解析失败：{e}"))?;
+        let arr = v.get("periods").cloned().unwrap_or(v.clone());
+        let elems = arr
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("slice JSON 既不是数组也没有 periods[]"))?;
+
+        let mut snap = cellrix_protocol::IntentApplier::snapshot("slice");
+        let mut seen = std::collections::HashSet::new();
+        for e in elems {
+            let period_id = e.get("period_id").and_then(|x| x.as_str()).unwrap_or("");
+            if period_id.is_empty() {
+                anyhow::bail!("切片元素没有 period_id：无法在 grid 里寻址");
+            }
+            if !seen.insert(period_id.to_string()) {
+                anyhow::bail!("period_id 重复：{period_id}");
+            }
+            let job_id = e.get("job_id").and_then(|x| x.as_str()).unwrap_or("");
+            let line = format!(
+                "{} | {}..{} · {} events",
+                job_id,
+                e.get("first_ts").and_then(|x| x.as_str()).unwrap_or(""),
+                e.get("last_ts").and_then(|x| x.as_str()).unwrap_or(""),
+                e.get("count").and_then(|x| x.as_u64()).unwrap_or(0)
+            );
+            cellrix_protocol::IntentApplier::push_node(
+                &mut snap,
+                cellrix_protocol::IntentApplier::node(
+                    period_id,
+                    cellrix_protocol::NodeType::TextPanel,
+                    period_id,
+                    serde_json::Value::String(line),
+                ),
+            );
+        }
+        Ok(Self { snap })
+    }
+}
+
+#[async_trait::async_trait]
+impl CapTransport for SliceTransport {
+    async fn connect(
+        &mut self,
+    ) -> Result<(cellrix_protocol::CapabilityManifest, cellrix_transport::TransportStream), cellrix_transport::TransportError> {
+        let manifest = cellrix_protocol::CapabilityManifest {
+            agent_name: "slice".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            actions: Vec::new(),
+            layout_hints: None,
+        };
+        // 一次快照，然后挂住：TUI 的事件循环照常跑（Ctrl+C 退出）。
+        let first = vec![Ok(cellrix_protocol::AgentEvent::Snapshot(self.snap.clone()))];
+        let stream = tokio_stream::iter(first).chain(tokio_stream::pending());
+        Ok((manifest, Box::pin(stream)))
+    }
+
+    async fn send_action(
+        &mut self,
+        _request: ActionRequest,
+    ) -> Result<cellrix_protocol::ActionResponse, cellrix_transport::TransportError> {
+        Err(cellrix_transport::TransportError::NotImplemented(
+            "slice transport has no actions".into(),
+        ))
+    }
+}
+
 #[derive(Parser)]
 #[command(name = "cellrix-cli")]
 #[command(about = "Debug tool for Cellrix pipeline", long_about = None)]
@@ -110,6 +189,8 @@ enum Command {
         tuck_endpoint: Option<String>,
         #[arg(long, help = "Tuck identity credential (Bearer) for /v1/audit — never the upstream secret")]
         tuck_key: Option<String>,
+        #[arg(long, help = "Render a session slice JSON (GET /v1/sessions?root= 的产出) in this TUI instead of connecting to an agent")]
+        slice_file: Option<PathBuf>,
         #[arg(long, default_value_t = 200, help = "ProveTrack poll window: newest N chain entries per fetch (CLI contract default)")]
         tuck_limit: usize,
     },
@@ -186,8 +267,11 @@ async fn main() -> anyhow::Result<()> {
                 .map_err(|e| anyhow::anyhow!("audit fetch failed: {e:?}"))?;
             println!("{}", serde_json::to_string(&got)?);
         }
-        Command::Run { mode, exec, socket, anaphase_endpoint, tuck_endpoint, tuck_key, tuck_limit } => {
-            let transport = create_transport(mode, exec, socket, UdsRole::Server).await?;
+        Command::Run { mode, exec, socket, anaphase_endpoint, tuck_endpoint, tuck_key, tuck_limit, slice_file } => {
+            let transport: Box<dyn CapTransport> = match slice_file {
+                Some(path) => Box::new(SliceTransport::new(&path)?),
+                None => create_transport(mode, exec, socket, UdsRole::Server).await?,
+            };
             let mut app = App::new(transport).await?;
             // Candidate G: attach the cockpit poller when an endpoint is given.
             if let Some(ep) = anaphase_endpoint.as_deref().filter(|s| !s.is_empty()) {

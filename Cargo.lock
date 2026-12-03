@@ -188,6 +188,7 @@ name = "cellrix-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "cellrix-layout",
  "cellrix-protocol",
  "cellrix-transport",
