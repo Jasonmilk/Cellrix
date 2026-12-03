@@ -531,11 +531,14 @@ async fn fetch_calls_are_counted_where_the_call_happens_not_where_the_value_land
  */
 async fn run_track(
     always_draw: bool,
-    per_round: Arc<Mutex<Vec<Vec<Cell>>>>,
+    counter: Arc<std::sync::atomic::AtomicUsize>,
     script: Vec<Script>,
-) -> (Vec<Vec<Cell>>, usize) {
+) -> (Vec<Vec<Cell>>, usize, Vec<usize>) {
     let (mut app, etx, ktx) = test_app();
     app.force_draw_every_round = always_draw;
+    let observed = Arc::new(Mutex::new(Vec::<usize>::new()));
+    let observed_injector = observed.clone();
+    let counter_injector = counter.clone();
     let injector = tokio::spawn(async move {
         for step in script {
             match step {
@@ -543,19 +546,23 @@ async fn run_track(
                 Script::Key(k) => ktx.send(Event::Key(k)).await.unwrap(),
                 Script::Heartbeat => etx.send(AgentEvent::Heartbeat { epoch: 0 }).await.unwrap(),
             }
-            tokio::time::sleep(std::time::Duration::from_millis(70)).await;
-            // 每个事件后取一次两轨的「当前帧」快照（continue 轮也有真实 buffer）
+            tokio::time::sleep(std::time::Duration::from_millis(90)).await;
+            // 每个事件之后记下「此刻累计画了几帧」⇒ 得到逐步序列，而不是只看总数
+            {
+                let mut g = observed_injector.lock().await;
+                g.push(counter_injector.load(std::sync::atomic::Ordering::SeqCst));
+            }
         }
         etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
     });
-    let backend = RecordingBackend::new(80, 24, Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let backend = RecordingBackend::new(80, 24, counter);
     let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
     app.run_loop(&mut terminal).await.expect("run_loop");
     injector.await.unwrap();
     let frames = terminal.backend().snapshots.clone();
     let draws = terminal.backend().draws;
-    let _ = per_round;
-    (frames, draws)
+    let obs = observed.lock().await.clone();
+    (frames, draws, obs)
 }
 
 enum Script {
@@ -565,32 +572,43 @@ enum Script {
 }
 
 #[tokio::test]
-async fn both_tracks_show_the_same_screen_while_the_gated_track_draws_less() {
+async fn the_gated_track_draws_exactly_on_the_events_that_change_the_screen() {
     let script = || {
         vec![
-            Script::Snap(frame("n1", "Panel")),
-            Script::Heartbeat,               // 同内容、无输入 ⇒ 按需轨不画
-            Script::Snap(frame("n1", "Panel")), // 再发同内容 ⇒ 仍不画
-            Script::Snap(frame("n1", "Changed")),
-            Script::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+            Script::Snap(frame("n1", "Panel")),   // ① 首帧 ⇒ 画
+            Script::Heartbeat,                    // ② 同内容、无输入 ⇒ 不画
+            Script::Snap(frame("n1", "Panel")),   // ③ 同内容重发 ⇒ 不画
+            Script::Snap(frame("n1", "Changed")), // ④ 内容变 ⇒ 画
+            Script::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)), // ⑤ 输入 ⇒ 画
         ]
     };
-    let (gated_frames, gated_draws) = run_track(false, Arc::new(Mutex::new(Vec::new())), script()).await;
-    let (always_frames, always_draws) = run_track(true, Arc::new(Mutex::new(Vec::new())), script()).await;
+    let gated_counter = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let always_counter = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (gated_frames, gated_draws, gated_obs) = run_track(false, gated_counter, script()).await;
+    let (always_frames, always_draws, _always_obs) = run_track(true, always_counter, script()).await;
 
-    // ① 总量：按需轨必须更少画（这是"按需"这件事本身）
-    assert!(
-        gated_draws < always_draws,
-        "按需轨应当少画（gated={gated_draws}, always={always_draws}）"
+    /* ① **精确帧数**（不再比大小）：五步之后正好 3 帧 —— ①④⑤ 各一帧。
+     * 这条能红：把判据放宽成"每轮都画"⇒ 会变成 5。 */
+    assert_eq!(gated_obs.len(), 5, "五步都要有观测点");
+    assert_eq!(
+        gated_obs,
+        vec![1, 1, 1, 2, 3],
+        "逐步累积帧数必须是 [1,1,1,2,3]（同内容重发不得多画）；实得 {gated_obs:?}"
     );
-    // ② 正确性：两轨**最后一帧**逐 cell 必须相等（含字符与样式）
+    // 收尾阶段的额外帧受调度影响 ⇒ 只以「逐步累积」为判据，不以总数为判据
+    let _ = gated_draws;
+    // 基线轨的绝对帧数受调度影响（实测 5–9 波动）⇒ 只作对照，不作判据
+    let _ = always_draws;
+    let _ = gated_frames;
+
+    /* ② 正确性：两轨最后一帧逐 cell 相等（字符 / 前景 / 背景 / 样式） */
     let last = |f: &Vec<Vec<Cell>>| f.last().cloned().unwrap_or_default();
     let (a, b) = (last(&gated_frames), last(&always_frames));
     assert_eq!(a.len(), b.len(), "两轨 buffer 尺寸必须一致");
     for (i, (x, y)) in a.iter().zip(b.iter()).enumerate() {
-        assert_eq!(x.symbol(), y.symbol(), "第 {i} 个 cell 字符不同");
-        assert_eq!(x.fg, y.fg, "第 {i} 个 cell 前景不同");
-        assert_eq!(x.bg, y.bg, "第 {i} 个 cell 背景不同");
-        assert_eq!(x.modifier, y.modifier, "第 {i} 个 cell 样式不同");
+        assert_eq!(x.symbol(), y.symbol(), "第 {i} cell 字符不同");
+        assert_eq!(x.fg, y.fg, "第 {i} cell 前景不同");
+        assert_eq!(x.bg, y.bg, "第 {i} cell 背景不同");
+        assert_eq!(x.modifier, y.modifier, "第 {i} cell 样式不同");
     }
 }
