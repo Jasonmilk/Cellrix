@@ -226,6 +226,7 @@ fn apply_intent_file(
     stream: Option<&std::path::Path>,
     period: Option<&str>,
     time: Option<&str>,
+    confirm: Option<&str>,
 ) -> anyhow::Result<()> {
     let time = time.ok_or_else(|| {
         anyhow::anyhow!("--intent-time 必填：事件流的时间只能由调用方注入，CLI 不读钟")
@@ -243,7 +244,34 @@ fn apply_intent_file(
         other => vec![other.clone()],
     };
 
-    let gate = cellrix_protocol::physical_intent::AllowAll;
+    /* 确认门：CLI 调用即"人已确认"（**真人确认 UI 未做** —— 具名）。
+     * `--intent-confirm reject:<理由>` 让"门能拒"这件事在产品路径上可判定：
+     * 拒绝带 `gate:"confirm"` 与理由，且**一行都不写**。 */
+    enum CliGate<'a> {
+        Allow,
+        Reject(&'a str),
+    }
+    impl cellrix_protocol::physical_intent::ConfirmGate for CliGate<'_> {
+        fn confirm(
+            &self,
+            _i: &cellrix_protocol::physical_intent::PhysicalIntent,
+        ) -> Result<(), cellrix_protocol::physical_intent::Refusal> {
+            match self {
+                CliGate::Allow => Ok(()),
+                CliGate::Reject(why) => Err(cellrix_protocol::physical_intent::Refusal {
+                    gate: "confirm".into(),
+                    reason: (*why).into(),
+                }),
+            }
+        }
+    }
+    let gate = match confirm {
+        None | Some("allow") => CliGate::Allow,
+        Some(spec) => match spec.strip_prefix("reject:") {
+            Some(why) => CliGate::Reject(why),
+            None => anyhow::bail!("--intent-confirm 只接受 allow 或 reject:<理由>，实得：{spec:?}"),
+        },
+    };
     let mut applied = 0usize;
     let mut idempotent = 0usize;
     for item in items {
@@ -278,6 +306,68 @@ fn apply_intent_file(
         );
     }
     println!("stream={} applied={} idempotent={}", out.display(), applied, idempotent);
+    Ok(())
+}
+
+
+/// CPPC 闭环 · **展示层读 intent 事件流**（2026-12-03，沿用 `CONVERGENCE:123` 重裁注的允许项）。
+///
+/// 登记：既有子命令 `snapshot` 的**参数分支**（`--intent-stream`），面计数不变。
+///
+/// 三件事刻意不做：
+///   · **不读钟**：行里的 `time` 是调用方注入的，展示侧不补、不改（`VISION:442` 分轴）。
+///   · **不新造展示逻辑**：行投影复用库层 `project()`，格子/两 painter/hash 复用 `cellrix_ui`。
+///   · **不改库层签名**：`physical_intent.rs` 本件一个字节不动。
+fn print_intent_stream(
+    path: &std::path::Path,
+    width: u16,
+    height: u16,
+    clock: Option<u64>,
+    html_out: Option<&std::path::Path>,
+) -> anyhow::Result<()> {
+    /* 时钟**只经既有显式注入口**进来（`--slice-clock` → `project(clock)`）：
+     * 展示侧自己不读钟、不补时间；这与 `VISION:442` 的生产渲染管线是两条轴。 */
+    let core = cellrix_protocol::physical_intent::project(path, clock);
+    let h = height.max((core.len() + 1) as u16);
+    let a = paint_a(&core, width as usize, h as usize);
+    let b = paint_b(&core, width as usize, h as usize);
+    println!("=== Intent stream ===");
+    println!("Source: {}", path.display());
+    println!("Rows: {}", core.len());
+    println!("Grid: {}x{}", width, h);
+    println!("grid_hash(paint_a) = {:#018x}", grid_hash(&a));
+    println!("grid_hash(paint_b) = {:#018x}", grid_hash(&b));
+    println!("two_painters_agree = {}", a == b);
+    println!("\n=== Addressable (row) ===");
+    for (i, line) in core.iter().enumerate() {
+        let addr = line.split(' ').next().unwrap_or("");
+        println!("  row={} addr={} ok={}", i + 1, addr, a[i].iter().take(addr.chars().count()).collect::<String>() == addr);
+    }
+    if let Some(out) = html_out {
+        let esc = |t: &str| t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let mut cells = String::new();
+        for (i, row) in a.iter().enumerate() {
+            let text: String = row.iter().collect();
+            cells.push_str(&format!("<div class=\"r\"><b>{:03}</b>{}</div>\n", i + 1, esc(&text)));
+        }
+        let page = format!(
+            "<!doctype html><meta charset=utf-8><title>Cellrix · intents</title>\
+<style>body{{background:#0b0f14;color:#cfe3ff;font:12px/1.35 ui-monospace,Menlo,monospace;margin:0;padding:16px}}\
+h1{{font-size:14px;color:#7fd3ff;margin:0 0 8px}}.r{{white-space:pre}}.r b{{color:#5b6b82;margin-right:6px}}\
+.k{{color:#8ef0a8}}</style><h1>intent 事件流 → grid（展示层读事实层，未在 JS 重算）</h1>\
+<div id=g>{cells}</div><div>rows={rows} · grid={w}x{h}</div>\
+<div>grid_hash(paint_a)=<span class=k>{ha:#018x}</span> · (paint_b)=<span class=k>{hb:#018x}</span> · agree={agree}</div>",
+            rows = core.len(),
+            w = width,
+            h = h,
+            ha = grid_hash(&a),
+            hb = grid_hash(&b),
+            agree = a == b,
+            cells = cells
+        );
+        std::fs::write(out, &page).map_err(|e| anyhow::anyhow!("写 HTML 失败：{e}"))?;
+        println!("\nHTML: {} ({} B)", out.display(), page.len());
+    }
     Ok(())
 }
 
@@ -347,6 +437,8 @@ enum Command {
         slice_clock: Option<u64>,
         #[arg(long, help = "Also write a self-contained HTML page rendering the same grid (no server, no port)")]
         html: Option<PathBuf>,
+        #[arg(long, help = "Render a fact-layer intent stream (intent/applied rows) in the display path instead of a slice")]
+        intent_stream: Option<PathBuf>,
     },
     /// Test action sending (via connect then send_action)
     Action {
@@ -370,6 +462,8 @@ enum Command {
         intent_period: Option<String>,
         #[arg(long, help = "Explicit event time (RFC3339). Required: the CLI never reads the clock for the event stream")]
         intent_time: Option<String>,
+        #[arg(long, help = "Confirmation gate: `allow` (default) or `reject:<reason>` — a rejection is named and writes nothing")]
+        intent_confirm: Option<String>,
     },
 }
 
@@ -429,7 +523,11 @@ async fn main() -> anyhow::Result<()> {
             let (manifest, _stream) = transport.connect().await?;
             println!("{:#?}", manifest);
         }
-        Command::Snapshot { mode, exec, socket, width, height, slice_file, slice_clock, html } => {
+        Command::Snapshot { mode, exec, socket, width, height, slice_file, slice_clock, html, intent_stream } => {
+            if let Some(path) = intent_stream {
+                print_intent_stream(&path, width, height, slice_clock, html.as_deref())?;
+                return Ok(());
+            }
             if let Some(path) = slice_file {
                 print_slice_snapshot(&path, width, height, slice_clock, html.as_deref())?;
                 return Ok(());
@@ -479,13 +577,14 @@ async fn main() -> anyhow::Result<()> {
                 println!("\nFocus: {}", focused);
             }
         }
-        Command::Action { mode, exec, socket, action_id, params, view_hash, intent_file, intent_stream, intent_period, intent_time } => {
+        Command::Action { mode, exec, socket, action_id, params, view_hash, intent_file, intent_stream, intent_period, intent_time, intent_confirm } => {
             if let Some(path) = intent_file {
                 apply_intent_file(
                     &path,
                     intent_stream.as_deref(),
                     intent_period.as_deref(),
                     intent_time.as_deref(),
+                    intent_confirm.as_deref(),
                 )?;
                 return Ok(());
             }
