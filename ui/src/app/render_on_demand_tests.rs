@@ -68,3 +68,31 @@ fn a_resize_changes_the_identity() {
     let s = snap("Panel");
     assert_ne!(view_identity(&s, 80, 24), view_identity(&s, 100, 30), "换尺寸 ⇒ 身份变");
 }
+
+/* ═══ v3 补丁·修正 1：按事件分类，**不得把「可见但不在 rows() 里的状态」判成空闲** ═══ */
+
+#[test]
+fn a_cockpit_or_provetrack_update_redraws_even_when_the_snapshot_hash_is_unchanged() {
+    // cockpit / prove_track / error 都不在 snap 里 ⇒ 只比 hash 会漏掉它们
+    use super::should_redraw_kind;
+    assert!(
+        should_redraw_kind(None, 7, false, false, false),
+        "首帧必须画"
+    );
+    assert!(
+        !should_redraw_kind(Some(7), 7, false, false, false),
+        "仅重复 Snapshot（hash 未变）⇒ 不画"
+    );
+    assert!(
+        should_redraw_kind(Some(7), 7, true, false, false),
+        "输入事件（改 input_buffer / active_view / 焦点）⇒ 必须画"
+    );
+    assert!(
+        should_redraw_kind(Some(7), 7, false, true, false),
+        "cockpit / prove_track 新值 ⇒ 必须画"
+    );
+    assert!(
+        should_redraw_kind(Some(7), 7, false, false, true),
+        "可靠性事件（心跳超时 / StreamError / 断流）⇒ 必须画"
+    );
+}

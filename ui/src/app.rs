@@ -63,6 +63,18 @@ pub fn view_identity(snap: &cellrix_protocol::SemanticSnapshot, w: usize, h: usi
     crate::grid::grid_hash(&crate::grid::paint_a(&core, w, h))
 }
 
+/// 分类判定（v3 补丁·修正 1）：**`grid_hash` 只用来过滤重复的 Snapshot**；
+/// 输入 / cockpit(prove_track) / 可靠性 各自置位，因为它们改的状态不在 `rows()` 里。
+pub fn should_redraw_kind(
+    last: Option<u64>,
+    current: u64,
+    input_dirty: bool,
+    side_dirty: bool,
+    reliability: bool,
+) -> bool {
+    last.is_none() || last != Some(current) || input_dirty || side_dirty || reliability
+}
+
 /// 是否重画：**四类触发源之外一律不画**。
 /// - 首帧（`last.is_none()`）必画，不得白屏
 /// - 视图身份变化 ⇒ 画
@@ -188,9 +200,11 @@ impl App {
         /* 水位：**循环局部派生值**，AppState 零新增（禁令 1）。 */
         let mut last_identity: Option<u64> = None;
         let mut input_dirty = true; // 首帧必画
-        let mut reliability_dirty = false;
+        let mut cockpit_dirty = true; // 首帧必画
+        let mut reliability_dirty = true; // 首帧必画
         loop {
             if self.state.last_heartbeat().elapsed() > self.heartbeat_timeout {
+                reliability_dirty = true; // 错误必须显形：状态栏不在 snap 里，hash 看不见它
                 crate::app::writers::set_error(&mut self.state, Some("Connection lost: No heartbeat received within the timeout budget".to_string()));
             }
 
@@ -257,6 +271,7 @@ impl App {
                             crate::app::writers::set_last_heartbeat(&mut self.state, Instant::now());
                         }
                         Some(AgentEvent::StreamError(e)) => {
+                            reliability_dirty = true;
                             if e == "Transport stream closed" {
                                 crate::app::writers::set_error(&mut self.state, Some(format!("Stream error: {}", e)));
                                 break;
@@ -343,6 +358,7 @@ impl App {
             if let Some(rx) = &mut self.cockpit_rx {
                 while let Ok(snap) = rx.try_recv() {
                     self.state.set_cockpit(snap);
+                    cockpit_dirty = true; // cockpit 不在 rows() 里 ⇒ hash 看不见它
                 }
             }
 
@@ -350,6 +366,7 @@ impl App {
             if let Some(rx) = &mut self.prove_track_rx {
                 while let Ok(query) = rx.try_recv() {
                     self.state.set_prove_track(query);
+                    cockpit_dirty = true;
                 }
             }
 
@@ -361,11 +378,17 @@ impl App {
                 .snapshot()
                 .map(|s| view_identity(s, w, h))
                 .unwrap_or(0);
-            if !should_redraw(last_identity, current_identity, input_dirty, reliability_dirty) {
+            /* 分类（v3 补丁·修正 1）：`grid_hash` **只用于过滤重复的 Snapshot**；
+             * 输入 / cockpit / prove_track / 可靠性事件各自置位 —— 它们改的状态
+             * （input_buffer、chat_history、active_view、is_zen_mode、mouse_capture、
+             * cockpit、prove_track、error）**都不在 rows() 里**，hash 看不见。 */
+            let snap_dirty = last_identity != Some(current_identity);
+            if !snap_dirty && !input_dirty && !cockpit_dirty && !reliability_dirty {
                 continue;
             }
             last_identity = Some(current_identity);
             input_dirty = false;
+            cockpit_dirty = false;
             reliability_dirty = false;
             terminal.draw(|f| {
                 let size = f.size();
