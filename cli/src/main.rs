@@ -18,6 +18,7 @@ fn print_slice_snapshot(
     width: u16,
     height: u16,
     clock: Option<u64>,
+    html_out: Option<&std::path::Path>,
 ) -> anyhow::Result<()> {
     let raw = std::fs::read_to_string(path)
         .map_err(|e| anyhow::anyhow!("读不到 slice JSON（{}）：{e}", path.display()))?;
@@ -75,6 +76,51 @@ fn print_slice_snapshot(
         let poisoned = paint_a_with_clock(&core, width as usize, h as usize, stamp);
         println!("clock={stamp} grid_hash(poisoned) = {:#018x}", grid_hash(&poisoned));
         println!("clock_detected = {}", grid_hash(&poisoned) != grid_hash(&a));
+    }
+    if let Some(out) = html_out {
+        /* 可见承载（2026-12-03 授权）：**单文件静态页**，不启服务、不开端口、无 route。
+         * 页面只显示上面这份 grid 与地址表——同一份投影，不在 JS 里重算。 */
+        let esc = |t: &str| t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let mut cells = String::new();
+        for (i, row) in a.iter().enumerate() {
+            let text: String = row.iter().collect();
+            cells.push_str(&format!("<div class=\"r\"><b>{:03}</b>{}</div>\n", i + 1, esc(&text)));
+        }
+        let mut addr = String::new();
+        for (i, id) in ids.iter().enumerate() {
+            let label_len = snap.semantic_tree()[i].label().chars().count();
+            addr.push_str(&format!("<li>row {} col {} · <code>{}</code></li>\n", i + 1, 1 + label_len + 3, esc(id)));
+        }
+        let page = format!(
+            "<!doctype html><meta charset=utf-8><title>Cellrix · slice</title>\
+<style>body{{background:#0b0f14;color:#cfe3ff;font:12px/1.35 ui-monospace,Menlo,monospace;margin:0;padding:16px}}\
+h1{{font-size:14px;color:#7fd3ff;margin:0 0 8px}}.r{{white-space:pre}}.r b{{color:#5b6b82;margin-right:6px}}\
+#a{{color:#9db0c8;margin-top:14px}}.k{{color:#8ef0a8}}code{{color:#ffd48a}}</style>\
+<h1>slice → grid（同一份投影，未在 JS 重算）</h1><div id=g>{cells}</div>\
+<div id=a><div>elements={n} · rows={rows} · grid={w}x{h}</div>\
+<div>grid_hash(paint_a)=<span class=k>{ha:#018x}</span> · grid_hash(paint_b)=<span class=k>{hb:#018x}</span> · agree={agree}</div>{clockline}\
+<ol>{addr}</ol></div>",
+            n = ids.len(),
+            rows = core.len(),
+            w = width,
+            h = h,
+            ha = grid_hash(&a),
+            hb = grid_hash(&b),
+            agree = a == b,
+            cells = cells,
+            addr = addr,
+            clockline = match clock {
+                Some(stamp) => format!(
+                    "<div>clock={stamp} · grid_hash(poisoned)=<span class=k>{:#018x}</span> · clock_detected={}</div>",
+                    grid_hash(&paint_a_with_clock(&core, width as usize, h as usize, stamp)),
+                    grid_hash(&paint_a_with_clock(&core, width as usize, h as usize, stamp)) != grid_hash(&a)
+                ),
+                None => String::new(),
+            }
+        );
+        let page_len = page.len();
+        std::fs::write(out, page).map_err(|e| anyhow::anyhow!("写 HTML 失败（{}）：{e}", out.display()))?;
+        println!("\nHTML: {} ({} B, 静态单文件)", out.display(), page_len);
     }
     println!("\n=== Addressable (row, col) ===");
     for (i, id) in ids.iter().enumerate() {
@@ -229,6 +275,8 @@ enum Command {
         slice_file: Option<PathBuf>,
         #[arg(long, help = "Debug: let a clock into the painter (proves the render-purity criterion can go red)")]
         slice_clock: Option<u64>,
+        #[arg(long, help = "Also write a self-contained HTML page rendering the same grid (no server, no port)")]
+        html: Option<PathBuf>,
     },
     /// Test action sending (via connect then send_action)
     Action {
@@ -303,9 +351,9 @@ async fn main() -> anyhow::Result<()> {
             let (manifest, _stream) = transport.connect().await?;
             println!("{:#?}", manifest);
         }
-        Command::Snapshot { mode, exec, socket, width, height, slice_file, slice_clock } => {
+        Command::Snapshot { mode, exec, socket, width, height, slice_file, slice_clock, html } => {
             if let Some(path) = slice_file {
-                print_slice_snapshot(&path, width, height, slice_clock)?;
+                print_slice_snapshot(&path, width, height, slice_clock, html.as_deref())?;
                 return Ok(());
             }
             let mut transport = create_transport(mode, exec, socket, UdsRole::Client).await?;
