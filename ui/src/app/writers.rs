@@ -8,6 +8,8 @@
 
 use super::state::AppState;
 use std::collections::HashMap;
+use cellrix_protocol::{NodeType, SemanticSnapshot};
+use cellrix_layout::resolve_focus;
 
 /// 槽位 → 该槽里的节点 id 列表（由布局引擎每次算完写回）。
 pub fn set_slot_nodes(state: &mut AppState, map: HashMap<String, Vec<String>>) {
@@ -43,6 +45,8 @@ pub fn set_cockpit(state: &mut AppState, cockpit: Option<cellrix_protocol::Agent
 pub fn set_zen_mode(state: &mut AppState, v: bool) { state.set_zen_mode_inner(v); }
 pub fn set_mouse_capture(state: &mut AppState, v: bool) { state.set_mouse_capture_inner(v); }
 pub fn set_pending_chat(state: &mut AppState, v: bool) { state.set_pending_chat_inner(v); }
+/// 人是否显式动过焦点（Tab / 鼠标点击 / 槽位切换时置位）。
+pub fn set_focus_user_set(state: &mut AppState, v: bool) { state.set_focus_user_set_inner(v); }
 
 /// P0d B 批（标量二组）：唯一写入者
 pub fn set_snapshot(state: &mut AppState, v: Option<cellrix_protocol::SemanticSnapshot>) { state.set_snapshot_inner(v); }
@@ -64,6 +68,55 @@ pub fn clear_input_buffer(state: &mut AppState) { state.input_buffer_mut().clear
 pub fn push_input_str(state: &mut AppState, s: &str) { state.input_buffer_mut().push_str(s); }
 /// 会话记录（只有这里能追加）。
 pub fn push_chat_entry(state: &mut AppState, entry: super::state::ChatEntry) { state.chat_history_mut().push(entry); }
+
+/// Snapshot 到达时的**唯一焦点决议入口**（2026-12-03 · 焦点契约补缝）。
+///
+/// 收口前这里散在 `app.rs`：`rebuild(focusable_ids, current_focus)` 从不读
+/// `snap.active_focus()`，首帧遂落到 `nodes.first()`（anaphase 的
+/// `cognitive-loop` StateTree）；随后 `pending_chat` 又把焦点改成
+/// `needs_input` 按钮并置 `input_action`，Enter 被聊天框吃掉，永远到不了
+/// `handler.rs` 的确认派发。两处派生都不是 agent 声明的那个事实。
+///
+/// 现在：事实单源 = snapshot 的 `active_focus`；优先级由纯函数
+/// `cellrix_layout::resolve_focus` 一处裁决；**首帧缺省不算人的选择**。
+pub fn apply_snapshot_focus(state: &mut AppState, snap: &SemanticSnapshot) {
+    let focusable_ids: Vec<String> = snap
+        .semantic_tree()
+        .iter()
+        .filter(|n| {
+            matches!(
+                *n.node_type(),
+                NodeType::StateTree
+                    | NodeType::TextPanel
+                    | NodeType::ActionButton
+                    | NodeType::CodeDiff
+                    | NodeType::Unknown
+            )
+        })
+        .map(|n| n.id().to_string())
+        .collect();
+
+    // 可激活兜底：Enter 要能派发，落点不能是 StateTree / TextPanel。
+    let activatable_first = snap
+        .semantic_tree()
+        .iter()
+        .find(|n| *n.node_type() == NodeType::ActionButton)
+        .map(|n| n.id().to_string());
+
+    let user_focus = if state.focus_user_set() {
+        state.focus_manager().current_focus()
+    } else {
+        None
+    };
+
+    let target = resolve_focus(
+        &focusable_ids,
+        activatable_first.as_deref(),
+        user_focus.as_deref(),
+        snap.active_focus(),
+    );
+    focus_manager_mut(state).rebuild(focusable_ids, target.as_deref());
+}
 
 /// 嵌套结构的写入（焦点管理器 / ProveTrack 视图状态）：也只有这一处。
 pub fn focus_manager_mut(state: &mut AppState) -> &mut cellrix_layout::FocusManager { state.focus_manager_mut() }

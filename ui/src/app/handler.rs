@@ -266,10 +266,14 @@ impl InputHandler {
             return Ok(None);
         }
         if key == key_map.focus_next {
+            // 首帧缺省 ≠ 人的选择：只有人真的按了 Tab，后续 snapshot 的
+            // `active_focus` 推荐才不许把焦点抢回去。
+            crate::app::writers::set_focus_user_set(&mut state, true);
             crate::app::writers::focus_manager_mut(state).next();
             return Ok(None);
         }
         if key == key_map.focus_prev {
+            crate::app::writers::set_focus_user_set(&mut state, true);
             crate::app::writers::focus_manager_mut(state).prev();
             return Ok(None);
         }
@@ -457,6 +461,7 @@ impl InputHandler {
                 renderer.clear_selection();
 
                 if let Some(clicked_node_id) = renderer.hit_test(mouse.column, mouse.row) {
+                    crate::app::writers::set_focus_user_set(&mut state, true);
                     crate::app::writers::focus_manager_mut(&mut state).active_focus_id = Some(clicked_node_id);
                 }
                 if mouse.modifiers.contains(crossterm::event::KeyModifiers::ALT) {
@@ -555,6 +560,8 @@ impl InputHandler {
         // The driver explicitly chose this slot's node: keep it until the
         // driver switches again (untouched slots follow the layout default).
         crate::app::writers::insert_manual_slot_override(state, slot_id);
+        // 人显式切了槽位 ⇒ 后续 snapshot 的推荐焦点不抢回。
+        crate::app::writers::set_focus_user_set(state, true);
 
         if let Some(snap) = &state.snapshot() {
             let focusable_ids: Vec<String> = snap

@@ -247,34 +247,26 @@ impl App {
                             crate::app::writers::set_snapshot(&mut self.state, Some(snap.clone()));
                             crate::app::writers::set_error(&mut self.state, None);
 
-                            let focusable_ids: Vec<String> = snap
-                                .semantic_tree()
-                                .iter()
-                                .filter(|n| {
-                                    matches!(
-                                        *n.node_type(),
-                                        NodeType::StateTree
-                                            | NodeType::TextPanel
-                                            | NodeType::ActionButton
-                                            | NodeType::CodeDiff
-                                            | NodeType::Unknown
-                                    )
-                                })
-                                .map(|n| n.id().to_string())
-                                .collect();
+                            // 焦点契约（2026-12-03）：唯一决议入口在
+                            // `writers::apply_snapshot_focus`。收口前这里只把自身
+                            // `current_focus` 传回 `rebuild`，从不消费
+                            // `snap.active_focus()` ⇒ 首帧落到 `nodes.first()`
+                            // （anaphase 的 `cognitive-loop` StateTree）；随后
+                            // `pending_chat` 又把焦点改成 `needs_input` 按钮并置
+                            // `input_action`，Enter 被聊天框吃掉，永远到不了
+                            // `handler.rs` 的确认派发。两处派生都不是 agent 声明的事实。
+                            // 现在：事实单源 = snapshot.active_focus；优先级由纯函数
+                            // `resolve_focus` 一处裁决；首帧缺省不算人的选择。
+                            crate::app::writers::apply_snapshot_focus(&mut self.state, &snap);
 
-                            let current_focus = self.state.focus_manager().current_focus().map(|s| s.to_string());
-                            let target = current_focus.as_deref();
-                            crate::app::writers::focus_manager_mut(&mut self.state).rebuild(focusable_ids, target);
-
-                            // One-shot chat auto-open: on the first snapshot,
-                            // focus the agent-declared needs_input action
-                            // button (send_message) and open its input panel,
-                            // so the driver can type immediately. The action
-                            // id and label come from the node itself — the
-                            // UI derives, never hardcodes.
-                            if self.state.pending_chat() {
+                            // 旧 agent（未声明 active_focus）保留「打开就能打字」的
+                            // 首帧体验；agent 一旦声明推荐焦点，聊天框不再抢焦点、
+                            // 也不置 input_action ⇒ Enter 归确认按钮。
+                            let first_frame = self.state.pending_chat();
+                            if first_frame {
                                 crate::app::writers::set_pending_chat(&mut self.state, false);
+                            }
+                            if first_frame && snap.active_focus().is_none() {
                                 if let Some(node) = snap.semantic_tree().iter().find(|n| {
                                     *n.node_type() == NodeType::ActionButton
                                         && n.content().get("needs_input").and_then(|v| v.as_bool()).unwrap_or(false)

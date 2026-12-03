@@ -77,6 +77,10 @@ pub struct AppState {
     /// input panel, so the driver can type immediately without knowing the
     /// focus/Enter dance. Cleared after the first snapshot.
     pending_chat: bool,
+    /// 焦点是否由**人显式选择过**（Tab / Shift+Tab / 鼠标点击 / 槽位切换）。
+    /// 首帧缺省 = false ⇒ 自动落到的第一个节点绝不能被当成人的选择；
+    /// 置位后，后续 snapshot 的 `active_focus` 推荐不再抢回（2026-12-03 焦点契约）。
+    focus_user_set: bool,
 }
 
 impl AppState {
@@ -107,9 +111,11 @@ impl AppState {
     pub fn is_zen_mode(&self) -> bool { self.is_zen_mode }
     pub fn mouse_capture(&self) -> bool { self.mouse_capture }
     pub fn pending_chat(&self) -> bool { self.pending_chat }
+    pub fn focus_user_set(&self) -> bool { self.focus_user_set }
     pub(crate) fn set_zen_mode_inner(&mut self, v: bool) { self.is_zen_mode = v; }
     pub(crate) fn set_mouse_capture_inner(&mut self, v: bool) { self.mouse_capture = v; }
     pub(crate) fn set_pending_chat_inner(&mut self, v: bool) { self.pending_chat = v; }
+    pub(crate) fn set_focus_user_set_inner(&mut self, v: bool) { self.focus_user_set = v; }
     pub fn cockpit(&self) -> Option<&AgentSnapshot> { self.cockpit.as_ref() }
     pub fn slot_nodes(&self) -> &HashMap<String, Vec<String>> { &self.slot_nodes }
     pub fn active_slot_nodes(&self) -> &HashMap<String, String> { &self.active_slot_nodes }
@@ -164,6 +170,8 @@ impl AppState {
             // arrives (derived from the send_message ActionButton — the UI
             // never hardcodes the action id; the tree declares it).
             pending_chat: true,
+            // 首帧缺省 ≠ 人的选择。
+            focus_user_set: false,
         }
     }
 
@@ -196,6 +204,7 @@ mod tests {
         assert_eq!(state.input_action(), None);
         assert!(!state.chat_focused());
         assert!(state.pending_chat());
+        assert!(!state.focus_user_set());
         assert!(state.input_buffer().is_empty());
         assert!(state.chat_history().is_empty());
         assert_eq!(state.last_response(), None);

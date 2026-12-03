@@ -9,7 +9,7 @@ mod mouse_selector;
 
 pub use layout_engine::{LayoutEngine, LayoutRequest, LayoutOutput, LayoutConfig, DefaultSlotIds};
 pub use slot_allocator::{SlotAllocator, SlotAssignment, SlotType};
-pub use focus_manager::FocusManager;
+pub use focus_manager::{FocusManager, resolve_focus};
 pub use zen_mode::ZenMode;
 pub use coords::LayoutRect;
 pub use mouse_selector::MouseSelector;
