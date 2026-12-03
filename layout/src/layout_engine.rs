@@ -454,4 +454,56 @@ mod tests {
             .unwrap();
         assert_eq!(rect.height, LayoutConfig::default().bottom_bar_height);
     }
+
+    /* 2026-12-03 授权 · 格 2 案 (b)：**几何投影的确定性**用既有 `compute_layout` 补判据。
+     *
+     * 逐字边界：这里判的是**布局引擎的矩形**（`node_rects` / `active_node_per_slot`），
+     * **不是** CPPC 的「几何投影层」—— 后者还含材质、降级策略、帧率语义，属展示层重建（F1 冻结）。
+     * 两者不得互相顶替：本判据能红，只证明"同一份状态两次算出同样的矩形"。 */
+    fn det_req(width: u16, height: u16) -> LayoutRequest {
+        let mut snap = cellrix_protocol::IntentApplier::snapshot("det");
+        for (id, t) in [
+            ("n1", NodeType::StateTree),
+            ("n2", NodeType::TextPanel),
+            ("n3", NodeType::ActionButton),
+        ] {
+            cellrix_protocol::IntentApplier::push_node(
+                &mut snap,
+                cellrix_protocol::IntentApplier::node(id, t, id, serde_json::json!({"label": id})),
+            );
+        }
+        LayoutRequest {
+            snapshot: snap,
+            manifest: None,
+            terminal_width: width,
+            terminal_height: height,
+            zen_focus_node_id: None,
+            active_overrides: HashMap::new(),
+            config: LayoutConfig::default(),
+        }
+    }
+
+    #[test]
+    fn layout_rects_are_deterministic_for_the_same_state() {
+        let a = LayoutEngine::new().compute(&det_req(120, 40)).expect("layout");
+        let b = LayoutEngine::new().compute(&det_req(120, 40)).expect("layout");
+        let mut ra = a.node_rects.clone();
+        let mut rb = b.node_rects.clone();
+        ra.sort_by(|x, y| x.0.cmp(&y.0));
+        rb.sort_by(|x, y| x.0.cmp(&y.0));
+        assert_eq!(ra, rb, "同一份状态两次必须给出同样的矩形");
+        // 槽位选择（此前是 HashMap 序）也必须同值
+        let mut sa: Vec<_> = a.active_node_per_slot.iter().collect();
+        let mut sb: Vec<_> = b.active_node_per_slot.iter().collect();
+        sa.sort();
+        sb.sort();
+        assert_eq!(sa, sb, "active node per slot 必须确定");
+    }
+
+    #[test]
+    fn a_perturbed_state_moves_at_least_one_rect() {
+        let a = LayoutEngine::new().compute(&det_req(120, 40)).expect("layout");
+        let b = LayoutEngine::new().compute(&det_req(80, 24)).expect("layout");
+        assert_ne!(a.node_rects, b.node_rects, "换了终端的宽高，矩形必须变（判据不是恒真）");
+    }
 }

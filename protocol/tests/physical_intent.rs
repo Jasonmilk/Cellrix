@@ -261,3 +261,50 @@ fn c1_every_row_is_addressable() {
     assert_eq!(a.id, "p1#0", "回执 id 即地址");
     assert!(project(&path, None)[0].starts_with("p1#0 "), "投影行以地址开头");
 }
+
+/* ═══ T8②③④（2026-12-03 案 b：本地文件解析 + 具名降级） ═══ */
+
+#[test]
+fn t8_2_a_local_reference_resolves_to_metadata_not_bytes() {
+    use cellrix_protocol::physical_intent::{describe, resolve_image};
+    let dir = std::env::temp_dir().join(format!("t8-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let img = dir.join("dot.png");
+    std::fs::write(&img, [137u8, 80, 78, 71, 0, 1, 2]).unwrap();
+
+    let r = resolve_image(&format!("file:{}", img.display())).expect("本地引用必须可解析");
+    assert_eq!(r.len, 7, "只报字节数，不带内容");
+    assert_eq!(r.path, img, "解析出的就是那个文件");
+
+    // 裸路径同样收
+    assert!(resolve_image(img.to_str().unwrap()).is_ok());
+
+    // T8③：失效必须具名 —— 不存在的文件
+    let missing = dir.join("nope.png");
+    let e = resolve_image(missing.to_str().unwrap()).expect_err("不存在的引用必须拒");
+    assert_eq!(e.gate, "T8");
+    assert!(e.reason.contains("图像引用失效"), "{e:?}");
+
+    // 空文件也是失效（不是"空图"）
+    let empty = dir.join("empty.png");
+    std::fs::write(&empty, b"").unwrap();
+    assert!(resolve_image(empty.to_str().unwrap()).is_err());
+
+    // 远端引用：没有凭据面 ⇒ 具名拒，不假装能取
+    for remote in ["https://example.com/a.png", "blob:abc", "s3://bucket/a.png"] {
+        let e = resolve_image(remote).expect_err("远端引用必须拒");
+        assert!(e.reason.contains("无凭据面"), "{remote}: {e:?}");
+    }
+
+    // T8④：仅凭 semantic 能说清形状与位置
+    let d = describe(&shape("circle", Some("canvas")));
+    assert!(d.contains("shape=circle") && d.contains("label=canvas") && d.contains("120x40"), "{d}");
+}
+
+#[test]
+fn t8_4_describing_a_semantic_needs_no_reference_at_all() {
+    use cellrix_protocol::physical_intent::describe;
+    // 同一份 semantic，引用是否可解析都不影响描述 ⇒ 描述不依赖存储
+    let a = describe(&shape("arrow", None));
+    assert!(a.contains("shape=arrow") && a.contains("label=-"), "{a}");
+}

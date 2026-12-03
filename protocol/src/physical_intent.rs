@@ -356,3 +356,66 @@ pub fn project(path: &Path, clock: Option<u64>) -> Vec<String> {
     }
     out
 }
+
+/* ───────── T8②③④：引用解析与语义理解（2026-12-03 授权 · 案 (b)） ─────────
+ *
+ * **降级范围（逐字，必须与实现一起读）**：CPPC `:300` ② 写「按 `image_ref` 能从**存储层**拉取原图」。
+ * 本实现把「存储层」降级为**本地文件**（`file:` 前缀或裸路径），因此：
+ *   · 能判：引用指向的**本地文件不存在 / 不可读 / 为空** ⇒ 具名拒（T8③ 完整可判）；
+ *   · 不能判：远端引用（`http(s)://`、`blob:`、`s3://` 等）—— 本仓**没有凭据面**，
+ *     不假装能取，也不静默跳过：一律具名拒「无凭据面，不解析远端引用」；
+ *   · 影响：这是把「存储层」缩到「物理层自己的本地盘」，**不是**引入存储服务。
+ *     要恢复远端义项，需凭据面 + 访问控制（面计数会变）⇒ 另件、另授权。
+ */
+
+/// 图像引用的解析结果：只有元数据，**永远不返回字节**（T8① 另一侧的守门）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageRef {
+    /// 归一化后的本地路径。
+    pub path: std::path::PathBuf,
+    /// 该引用指向的字节数（只报数，不带内容）。
+    pub len: u64,
+}
+
+fn is_remote(reference: &str) -> bool {
+    ["http://", "https://", "blob:", "s3://", "gs://", "data:"]
+        .iter()
+        .any(|p| reference.starts_with(p))
+}
+
+/// T8②③：把 `image_ref` 解析成本地文件。**失效必须具名**，不得静默跳过。
+pub fn resolve_image(reference: &str) -> Result<ImageRef, Refusal> {
+    if reference.trim().is_empty() {
+        return Err(refuse("T8", "图像引用失效：image_ref 为空（不得静默跳过）"));
+    }
+    if is_remote(reference) {
+        return Err(refuse(
+            "T8",
+            format!("无凭据面，不解析远端引用：{reference}（存储层降级为本地文件，见模块注）"),
+        ));
+    }
+    let raw = reference.strip_prefix("file:").unwrap_or(reference);
+    let path = std::path::PathBuf::from(raw);
+    let meta = std::fs::metadata(&path)
+        .map_err(|e| refuse("T8", format!("图像引用失效：{}（{e}）", path.display())))?;
+    if !meta.is_file() {
+        return Err(refuse("T8", format!("图像引用失效：{} 不是文件", path.display())));
+    }
+    if meta.len() == 0 {
+        return Err(refuse("T8", format!("图像引用失效：{} 为空文件", path.display())));
+    }
+    Ok(ImageRef { path, len: meta.len() })
+}
+
+/// T8④：**仅凭 `semantic`** 说明「画了什么形状、在哪画」——不接触像素、不读引用。
+pub fn describe(semantic: &Semantic) -> String {
+    format!(
+        "shape={} label={} at=({:.0},{:.0}) size={:.0}x{:.0}",
+        semantic.shape,
+        semantic.label.as_deref().unwrap_or("-"),
+        semantic.bbox[0],
+        semantic.bbox[1],
+        semantic.bbox[2],
+        semantic.bbox[3]
+    )
+}
