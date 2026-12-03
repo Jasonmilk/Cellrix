@@ -642,6 +642,19 @@ impl App {
                     };
                     status_spans.push(ratatui::text::Span::styled(format!(" [{}] ", agent), style));
                 }
+                /* 2026-12-04 M2.4：焦点框选了谁 —— 走**既有状态栏**（每帧都渲染的可见载体），
+                 * 不新增状态、不新增面。此前 `[frame:…]` 只写进 `last_response`，
+                 * 而那只在聊天输入区聚焦时才画（`input_box.rs:110-124`）⇒ 屏上看不见。 */
+                if let Some(resp) = self.state.last_response() {
+                    if resp.starts_with("[frame:") {
+                        let head: String = resp.chars().take(28).collect();
+                        status_spans.push(ratatui::text::Span::styled(
+                            format!("  {head}"),
+                            ratatui::style::Style::default()
+                                .fg(ratatui::style::Color::Rgb(142, 240, 168)),
+                        ));
+                    }
+                }
                 let status_para = ratatui::widgets::Paragraph::new(ratatui::text::Line::from(status_spans));
                 f.render_widget(status_para, status_area);
 

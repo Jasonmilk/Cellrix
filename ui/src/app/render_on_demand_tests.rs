@@ -451,7 +451,11 @@ async fn pressing_f3_draws_a_frame_and_shows_the_selected_frame_id() {
         "F3 必须把 `[frame:<id>]` 写进既有视图输出；实得 {:?}",
         app.state.last_response()
     );
-    let _ = terminal.backend().any_frame_contains("[frame:"); // 保留探针，读数在回执里如实写
+    /* ② 屏上可见（M2.4 后应当成立）：状态栏每帧都渲染 ⇒ `[frame:…` 必须真的进 buffer。 */
+    assert!(
+        terminal.backend().any_frame_contains("[frame:"),
+        "焦点框结果必须能在屏上看到（状态栏），不能只在 last_response 里"
+    );
 }
 
 /* ═══ M1.1 按需取数：切到 cockpit 取一次；挂了轮询则不重复取 ═══ */
