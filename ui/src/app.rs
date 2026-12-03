@@ -50,6 +50,9 @@ pub struct App {
     pub heartbeat_timeout: Duration,
     /// Candidate G: cockpit projection channel (poller -> UI).
     cockpit_rx: Option<mpsc::Receiver<AgentSnapshot>>,
+    /// **按需取数**（2026-12-04 M1.1）：默认不轮询，切到 cockpit / 显式刷新时取一次。
+    /// 这是「怎么取」的句柄，不是事实 —— 事实是取回后写进 `AppState.cockpit` 的那份。
+    cockpit_client: Option<std::sync::Arc<dyn CockpitSource>>,
     /// ProveTrack: audit-query projection channel (poller -> UI).
     prove_track_rx: Option<mpsc::Receiver<cellrix_protocol::prove_track::ProveTrackQuery>>,
 }
@@ -110,6 +113,16 @@ pub fn input_event_needs_draw(ev: &crossterm::event::Event) -> bool {
     )
 }
 
+/// 取一次 cockpit 投影的最小接口（2026-12-04 M1.1）。
+///
+/// **为什么不直接用 `AnaphaseClient`**：那个 trait 有 49 个方法，假实现不可写 ⇒
+/// 按需取数的判据只能落在"没测到执行路径"的参数上（本会话刚抓过的坑）。
+/// 这里只留「取一次」这一个能力：真实现是 CLI 里的适配器，测试里是 1 个方法的假件。
+pub trait CockpitSource: Send + Sync {
+    /// 手写 boxed future：**不引新依赖**（`async-trait` 在本 crate 只是 dev-dependency）。
+    fn fetch<'a>(&'a self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<AgentSnapshot>> + Send + 'a>>;
+}
+
 impl App {
     /// 显式注入「人确认」落点（2026-12-03 件乙''·格 B）。**新增式**公开方法，
     /// 不改既有字段与签名；参数由 CLI 的参数分支提供，不经 env、不读钟。
@@ -139,6 +152,7 @@ impl App {
 
         Ok(Self {
             cockpit_rx: None,
+            cockpit_client: None,
             prove_track_rx: None,
             transport,
             renderer: Renderer::new(),
@@ -161,6 +175,26 @@ impl App {
     /// Candidate G: attach the cockpit poller. A background task refreshes
     /// the snapshot projection on a fixed interval (one HTTP fetch per tick);
     /// the UI drains the latest value before each frame.
+    /// **按需模式**（M1.1）：只登记 client，**不 spawn**；由 `fetch_cockpit_once` 显式取数。
+    pub fn set_cockpit_client(&mut self, client: std::sync::Arc<dyn CockpitSource>) {
+        self.cockpit_client = Some(client);
+    }
+
+    /// 取一次 cockpit 投影（视图切换 / 显式刷新时调用）。返回是否取到。
+    /// **不进 AppState 的新字段**：结果写既有 `cockpit`。
+    pub async fn fetch_cockpit_once(&mut self) -> bool {
+        let Some(client) = self.cockpit_client.clone() else {
+            return false;
+        };
+        match client.fetch().await {
+            Some(snap) => {
+                self.state.set_cockpit(snap);
+                true
+            }
+            None => false, // 瞬时失败：不假装取到，也不阻塞
+        }
+    }
+
     pub fn attach_cockpit(&mut self, client: Arc<dyn AnaphaseClient>, poll_interval: Duration) {
         let (tx, rx) = mpsc::channel(8);
         tokio::spawn(async move {
@@ -341,6 +375,14 @@ impl App {
                                                 crate::app::state::ActiveView::ProveTrack => crate::app::state::ActiveView::Cockpit,
                                             };
                                             writers::set_active_view(&mut self.state, next);
+                                            /* M1.1：切到 cockpit 且**没挂轮询** ⇒ 按需取一次。
+                                             * 挂了轮询（回退通道）则不重复取，避免两份来源。 */
+                                            if matches!(next, crate::app::state::ActiveView::Cockpit)
+                                                && self.cockpit_rx.is_none()
+                                                && self.cockpit_client.is_some()
+                                            {
+                                                let _ = self.fetch_cockpit_once().await;
+                                            }
                                             handled = true;
                                         }
                                         dispatch::Handled::CycleMode => {

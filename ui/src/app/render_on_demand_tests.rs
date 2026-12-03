@@ -254,6 +254,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         mode_seq: 0,
         heartbeat_timeout: std::time::Duration::from_secs(600),
         cockpit_rx: None,
+        cockpit_client: None,
         prove_track_rx: None,
     };
     (app, etx, ktx)
@@ -447,4 +448,55 @@ async fn pressing_f3_draws_a_frame_and_shows_the_selected_frame_id() {
         app.state.last_response()
     );
     let _ = terminal.backend().any_frame_contains("[frame:"); // 保留探针，读数在回执里如实写
+}
+
+/* ═══ M1.1 按需取数：切到 cockpit 取一次；挂了轮询则不重复取 ═══ */
+
+struct FakeSource {
+    calls: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl super::CockpitSource for FakeSource {
+    fn fetch<'a>(
+        &'a self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<cellrix_protocol::anaphase::AgentSnapshot>> + Send + 'a>>
+    {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async {
+            Some(cellrix_protocol::anaphase::AgentSnapshot {
+                mode: cellrix_protocol::anaphase::InteractionMode::Drive,
+                state: "probe".into(),
+                episode: None,
+                ledger: Vec::new(),
+            })
+        })
+    }
+}
+
+#[tokio::test]
+async fn switching_to_cockpit_fetches_exactly_once() {
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (mut app, etx, ktx) = test_app();
+    app.set_cockpit_client(Arc::new(FakeSource { calls: calls.clone() }));
+    // 视图初始为 Cockpit；按一次 Ctrl+E 切到 ProveTrack，再按一次切回 ⇒ 只在切回那一次取数
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        for _ in 0..2 {
+            ktx.send(Event::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)))
+                .await
+                .unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        }
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let ctr = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let _ = run_until_closed(&mut app, 80, 24, ctr).await;
+    injector.await.unwrap();
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "切回 cockpit 恰好取一次（不轮询、不重复）"
+    );
+    assert!(app.state.cockpit().is_some(), "取到的投影必须落到既有 cockpit 字段");
 }
