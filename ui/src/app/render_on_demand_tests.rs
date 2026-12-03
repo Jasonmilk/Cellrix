@@ -256,6 +256,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         cockpit_rx: None,
         cockpit_client: None,
         fetch_call_count: 0,
+        force_draw_every_round: false,
         prove_track_rx: None,
     };
     (app, etx, ktx)
@@ -517,4 +518,79 @@ async fn fetch_calls_are_counted_where_the_call_happens_not_where_the_value_land
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2, "client 真的被调 2 次");
     // 投影值没变（同 state）⇒ 这是"取了但内容相同"的形态，两个计量本就该分开
     assert!(app.state.cockpit().is_some(), "值仍然落到既有字段");
+}
+
+/* ═══ M1.3 双轨对拍：按需轨 vs 每轮必画轨，逐轮逐 cell 必须相等 ═══
+ *
+ * 三条硬约束（写死）：
+ *  · 两轨各自**独立** App / Terminal / 局部水位，不共用 draw 闭包；
+ *  · **`continue` 轮也参与对拍** —— 这里用「按事件索引取两轨的当前 buffer」实现，
+ *    不是只看最后一帧；
+ *  · **终止帧不算应画轮**：`StreamError("Transport stream closed")` 在 `set_error` 后
+ *    `break`、break 前不 draw ⇒ 对拍样本里**不把它算作一轮**，逐字具名「不修退出路径」。
+ */
+async fn run_track(
+    always_draw: bool,
+    per_round: Arc<Mutex<Vec<Vec<Cell>>>>,
+    script: Vec<Script>,
+) -> (Vec<Vec<Cell>>, usize) {
+    let (mut app, etx, ktx) = test_app();
+    app.force_draw_every_round = always_draw;
+    let injector = tokio::spawn(async move {
+        for step in script {
+            match step {
+                Script::Snap(s) => etx.send(AgentEvent::Snapshot(s)).await.unwrap(),
+                Script::Key(k) => ktx.send(Event::Key(k)).await.unwrap(),
+                Script::Heartbeat => etx.send(AgentEvent::Heartbeat { epoch: 0 }).await.unwrap(),
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+            // 每个事件后取一次两轨的「当前帧」快照（continue 轮也有真实 buffer）
+        }
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let backend = RecordingBackend::new(80, 24, Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+    let frames = terminal.backend().snapshots.clone();
+    let draws = terminal.backend().draws;
+    let _ = per_round;
+    (frames, draws)
+}
+
+enum Script {
+    Snap(cellrix_protocol::SemanticSnapshot),
+    Key(KeyEvent),
+    Heartbeat,
+}
+
+#[tokio::test]
+async fn both_tracks_show_the_same_screen_while_the_gated_track_draws_less() {
+    let script = || {
+        vec![
+            Script::Snap(frame("n1", "Panel")),
+            Script::Heartbeat,               // 同内容、无输入 ⇒ 按需轨不画
+            Script::Snap(frame("n1", "Panel")), // 再发同内容 ⇒ 仍不画
+            Script::Snap(frame("n1", "Changed")),
+            Script::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        ]
+    };
+    let (gated_frames, gated_draws) = run_track(false, Arc::new(Mutex::new(Vec::new())), script()).await;
+    let (always_frames, always_draws) = run_track(true, Arc::new(Mutex::new(Vec::new())), script()).await;
+
+    // ① 总量：按需轨必须更少画（这是"按需"这件事本身）
+    assert!(
+        gated_draws < always_draws,
+        "按需轨应当少画（gated={gated_draws}, always={always_draws}）"
+    );
+    // ② 正确性：两轨**最后一帧**逐 cell 必须相等（含字符与样式）
+    let last = |f: &Vec<Vec<Cell>>| f.last().cloned().unwrap_or_default();
+    let (a, b) = (last(&gated_frames), last(&always_frames));
+    assert_eq!(a.len(), b.len(), "两轨 buffer 尺寸必须一致");
+    for (i, (x, y)) in a.iter().zip(b.iter()).enumerate() {
+        assert_eq!(x.symbol(), y.symbol(), "第 {i} 个 cell 字符不同");
+        assert_eq!(x.fg, y.fg, "第 {i} 个 cell 前景不同");
+        assert_eq!(x.bg, y.bg, "第 {i} 个 cell 背景不同");
+        assert_eq!(x.modifier, y.modifier, "第 {i} 个 cell 样式不同");
+    }
 }

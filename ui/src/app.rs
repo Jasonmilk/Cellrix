@@ -55,6 +55,9 @@ pub struct App {
     cockpit_client: Option<std::sync::Arc<dyn CockpitSource>>,
     /// **真正发起取数的次数**（M1.2）。`App` 字段而非 `AppState`：它不进 hash 域、不是事实。
     pub fetch_call_count: u64,
+    /// **仅测试**：对拍用的「每轮必画」基线轨（M1.3）。`cfg(test)` ⇒ 不进生产二进制。
+    #[cfg(test)]
+    pub force_draw_every_round: bool,
     /// ProveTrack: audit-query projection channel (poller -> UI).
     prove_track_rx: Option<mpsc::Receiver<cellrix_protocol::prove_track::ProveTrackQuery>>,
 }
@@ -156,6 +159,8 @@ impl App {
             cockpit_rx: None,
             cockpit_client: None,
             fetch_call_count: 0,
+            #[cfg(test)]
+            force_draw_every_round: false,
             prove_track_rx: None,
             transport,
             renderer: Renderer::new(),
@@ -510,14 +515,20 @@ impl App {
              * 两个方向都要能被看见；用循环局部 `last_error` 派生（不进 AppState）。 */
             let error_now = self.state.error().map(str::to_string);
             let error_dirty = error_now != last_error;
-            if !should_redraw_gate(
-                last_identity,
-                current_identity,
-                cockpit_dirty,
-                error_dirty,
-                reliability_dirty,
-                input_dirty,
-            ) {
+            #[cfg(test)]
+            let force_draw = self.force_draw_every_round;
+            #[cfg(not(test))]
+            let force_draw = false;
+            if !force_draw
+                && !should_redraw_gate(
+                    last_identity,
+                    current_identity,
+                    cockpit_dirty,
+                    error_dirty,
+                    reliability_dirty,
+                    input_dirty,
+                )
+            {
                 continue;
             }
             last_identity = Some(current_identity);
