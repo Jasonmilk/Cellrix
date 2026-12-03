@@ -368,6 +368,46 @@ fn print_intent_stream(
     println!("grid_hash(paint_a) = {:#018x}", grid_hash(&a));
     println!("grid_hash(paint_b) = {:#018x}", grid_hash(&b));
     println!("two_painters_agree = {}", a == b);
+    /* T8④（2026-12-04 M2.2）：**仅凭 semantic 就能说清「画了什么形状、在哪画」**。
+     * 数据本就在事件行的 `data.value` 里（`apply_image` 写的是 shape/label/bbox），
+     * 这里只是把它**读出来给人看**：不改行形状、不新增字段、不碰存储层。 */
+    let mut described = 0usize;
+    if let Ok(text) = std::fs::read_to_string(path) {
+        for line in text.lines() {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+            if v.get("type").and_then(|t| t.as_str()) != Some("intent/applied") {
+                continue;
+            }
+            let data = v.get("data").cloned().unwrap_or_default();
+            if data.get("action").and_then(|a| a.as_str()) != Some("IMAGE") {
+                continue;
+            }
+            let value = data.get("value").cloned().unwrap_or_default();
+            /* 行里的 `value` 还带 `image_ref`（`Semantic` 是 `deny_unknown_fields`）⇒
+             * 只挑 semantic 的三个字段重建，不整包反序列化。 */
+            let sem = (|| {
+                let shape = value.get("shape")?.as_str()?.to_string();
+                let label = value.get("label").and_then(|v| v.as_str()).map(str::to_string);
+                let arr = value.get("bbox")?.as_array()?;
+                if arr.len() != 4 {
+                    return None;
+                }
+                let mut bbox = [0f64; 4];
+                for (i, v) in arr.iter().enumerate() {
+                    bbox[i] = v.as_f64()?;
+                }
+                Some(cellrix_protocol::physical_intent::Semantic { shape, label, bbox })
+            })();
+            if let Some(sem) = sem {
+                if described == 0 {
+                    println!("\n=== Semantic (image intent) ===");
+                }
+                println!("  {} · {}", data.get("source").and_then(|s| s.as_str()).unwrap_or("-"),
+                    cellrix_protocol::physical_intent::describe(&sem));
+                described += 1;
+            }
+        }
+    }
     println!("\n=== Addressable (row) ===");
     for (i, line) in core.iter().enumerate() {
         let addr = line.split(' ').next().unwrap_or("");

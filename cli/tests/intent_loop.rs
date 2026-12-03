@@ -161,3 +161,36 @@ fn c7_an_empty_refusal_reason_is_refused() {
         assert!(!stream.exists(), "空理由不得建流（spec={spec:?}）");
     }
 }
+
+/* ═══ M2.2：T8④「仅凭 semantic 说清形状与位置」在**产品路径**上可读 ═══ */
+#[test]
+fn the_display_path_states_what_an_image_intent_drew() {
+    let dir = std::env::temp_dir().join(format!("cli-sem-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let img = dir.join("dot.png");
+    std::fs::write(&img, [137u8, 80, 78, 71]).unwrap();
+    let stream = tmp("sem.jsonl");
+    let intent = write_intent(
+        &dir,
+        "img.json",
+        &format!(
+            r#"{{"source":"n2","image_ref":"{}","semantic":{{"shape":"circle","label":"canvas","bbox":[10,20,120,40]}}}}"#,
+            img.display()
+        ),
+    );
+    let (_, ok) = apply(&stream, &intent, "p1", None);
+    assert!(ok, "图像意图应当能写");
+
+    let out = {
+        let o = Command::new(bin())
+            .args(["snapshot", "--mode", "stdio", "--intent-stream"])
+            .arg(&stream)
+            .output()
+            .expect("run cli");
+        String::from_utf8_lossy(&o.stdout).to_string()
+    };
+    assert!(out.contains("Semantic (image intent)"), "必须有一段语义描述：{out}");
+    assert!(out.contains("shape=circle"), "{out}");
+    assert!(out.contains("label=canvas"), "{out}");
+    assert!(out.contains("at=(10,20)") && out.contains("size=120x40"), "位置与尺寸必须逐字带出：{out}");
+}
