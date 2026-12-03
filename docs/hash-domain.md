@@ -30,10 +30,6 @@
 |---|---|---|---|---|
 | SemanticSnapshot | epoch_time | snapshot.rs:7 | wall-clock 值，重放必漂 | UNMEASURABLE（owner 未定；本节不编日期） |
 | SemanticSnapshot | layout_overrides | snapshot.rs:12 | 瞬态排版（`view_hash.rs:9`「排除瞬态排版」） | UNMEASURABLE（同上） |
-| AppState | last_heartbeat | state.rs:47 | `Instant` 单调时钟，跨进程不可重放 | UNMEASURABLE（同上） |
-| AppState | slot_nodes | state.rs:48 | `HashMap` 迭代序 | UNMEASURABLE（同上） |
-| AppState | active_slot_nodes | state.rs:49 | `HashMap` 迭代序 | UNMEASURABLE（同上） |
-| AppState | manual_slot_overrides | state.rs:53 | `HashSet` 迭代序 | UNMEASURABLE（同上） |
 | AppState | chat_history | state.rs:69 | 现由 UI 累积；目标态应由事件流派生 | UNMEASURABLE（同上） |
 
 ## 3. 边界型排除（`boundary`）——写明为何永久
@@ -54,6 +50,10 @@
 | AppState | pending_chat | state.rs:76 | 启动一次性标记 |
 | AppState | intent_sink | state.rs:50 | 调用方显式注入的确认落点（period_id / time 由调用方给、不读系统钟）；**不在 `HashContext` 的三个输入里**（`protocol/src/view_hash.rs:11-16`：snapshot / slot_bindings / theme_version）⇒ 结构上进不了视图哈希；`ViewHashCompute` 仓内 **0 实现**（`:19-21` 只有 trait），故只说「不在输入内」，不说「哈希只算 snapshot」 |
 | AppState | focus_user_set | state.rs:83 | 交互历史（人是否显式选过焦点），事后不可由快照派生；非事实、不进事件流、本进程内永久 |
+| AppState | last_heartbeat | state.rs:47 | **瞬态时间戳**（`Instant`）：判据要它「可重放」等于要求不要心跳 —— 与可靠性要求冲突，故**永久排除**而非欠账 |
+| AppState | slot_nodes | state.rs:48 | **布局投影产物**（槽位→节点），几何 ≠ 事实；每次 `compute_layout` 重算，可随时丢弃 |
+| AppState | active_slot_nodes | state.rs:49 | 同上（当前槽位活跃节点，属投影选择，可由 `node_rects` 重算） |
+| AppState | manual_slot_overrides | state.rs:53 | **交互历史**（人显式切过的槽位），事后不可由快照派生；不进事件流 |
 
 ## 4. 计数（脚本会核）
 - `--json` 现量给的是：`counted`（枚举到的字段数）· `rows`（三表**合计**行数）· `unclassified` · `noRetire`（未带退休日的条目数组）· `noReason`。

@@ -150,20 +150,19 @@ impl MouseSelector {
         // 命中策略：所有包含该点的框里取**面积最小**的那个（嵌套时即最内层）。
         // 旧口径 `.find()` 取首个命中，父槽位排在内层之前就会误取外层。
         // 面积用 u32 计算，避免 u16 乘法溢出；相等时 min_by_key 保留首个 ⇒ 非嵌套行为不变。
-        let (node_id, rect) = node_rects
+        let (node_id, _rect) = node_rects
             .iter()
             .filter(|(_, r)| {
                 at_x >= r.x && at_x < r.x + r.width && at_y >= r.y && at_y < r.y + r.height
             })
             .min_by_key(|(_, r)| (r.width as u32).saturating_mul(r.height as u32))?;
         let node = nodes.iter().find(|n| n.id() == node_id)?;
-        // 只取该框自己的内容：不再按行重排、不再跨框切片
+        /* 只取该框自己的内容（2026-12-04 裁决·案②）：**不做框宽换行**。
+         * 理由：剪贴/回显是「事实的读出」，同一份语义不该随框宽变成不同文本；
+         * 视觉截断由渲染层负责，选择层只负责把内容原样交出来。 */
         let text = match node.content() {
             serde_json::Value::String(s) => s.clone(),
-            other => {
-                let raw = other.to_string();
-                Self::wrap_text(&raw, rect.width.saturating_sub(2)).join("\n")
-            }
+            other => other.to_string(),
         };
         Some((node_id.clone(), text))
     }
@@ -221,5 +220,30 @@ mod innermost_tests {
         assert_eq!(id, "right");
         assert!(text.contains("right-content"), "{text}");
         assert!(!text.contains("left-content"), "{text}");
+    }
+}
+
+#[cfg(test)]
+mod no_wrap_tests {
+    /*! 裁决·案②：框选产出**与框宽无关**（2026-12-04）。
+     * 判据：同一份 JSON 内容，在 width=20 与 width=40 的框里取出的文本**逐字相同**。 */
+    use super::MouseSelector;
+    use crate::LayoutRect;
+    use cellrix_protocol::{IntentApplier, NodeType, SemanticNode};
+
+    fn node(id: &str, content: serde_json::Value) -> SemanticNode {
+        IntentApplier::node(id, NodeType::TextPanel, id, content)
+    }
+
+    #[test]
+    fn the_same_content_out_of_a_narrow_and_a_wide_frame_is_byte_identical() {
+        let content = serde_json::json!({"text": "a longer body that exceeds the frame"});
+        let narrow = vec![("f".to_string(), LayoutRect { x: 0, y: 0, width: 20, height: 6 })];
+        let wide = vec![("f".to_string(), LayoutRect { x: 0, y: 0, width: 40, height: 6 })];
+        let nodes = vec![node("f", content)];
+        let (_, a) = MouseSelector::select_box(1, 1, &narrow, &nodes).expect("narrow");
+        let (_, b) = MouseSelector::select_box(1, 1, &wide, &nodes).expect("wide");
+        assert_eq!(a, b, "同一内容不同框宽必须逐字相同（宽度不得改变读出文本）");
+        assert!(!a.contains('\n'), "不得由选择层插入换行：{a:?}");
     }
 }
