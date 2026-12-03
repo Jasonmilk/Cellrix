@@ -710,3 +710,54 @@ async fn the_audit_panel_is_counted_even_when_the_renderer_is_bypassed() {
     assert!(app.prove_track_calls >= 1, "切到审计面板后该面板必须被重建（实得 {}）", app.prove_track_calls);
     println!("强度分项：renderer.render={} · prove_track={}", app.render_calls, app.prove_track_calls);
 }
+
+/* ═══ M1.4 固定窗口趋势：3 个连续窗口（每窗 10 个同内容心跳） ═══
+ * 判据：改后 W1 = 1（首帧）、W2 = 0、W3 = 0；改前每窗恒 10。
+ * 总量**没有下降趋势**即红（件癸 3c 硬约束）。 */
+async fn window_draws(always_draw: bool) -> (Vec<usize>, u64, u64) {
+    let counter = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed = Arc::new(Mutex::new(Vec::<(usize, usize)>::new())); // (window_idx, cumulative)
+    let (mut app, etx, _ktx) = test_app();
+    app.force_draw_every_round = always_draw;
+    let (obs, ctr) = (observed.clone(), counter.clone());
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+        for w in 0..3 {
+            for _ in 0..10 {
+                etx.send(AgentEvent::Heartbeat { epoch: 0 }).await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(55)).await;
+            }
+            let mut g = obs.lock().await;
+            g.push((w, ctr.load(std::sync::atomic::Ordering::SeqCst)));
+        }
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let backend = RecordingBackend::new(80, 24, counter);
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+    let marks = observed.lock().await.clone();
+    let mut per_window = Vec::new();
+    let mut prev = 1usize; // 首帧
+    for (_, cum) in marks {
+        per_window.push(cum.saturating_sub(prev));
+        prev = cum;
+    }
+    (per_window, app.render_calls, app.prove_track_calls)
+}
+
+#[tokio::test]
+async fn the_total_trend_falls_across_windows() {
+    let (after, render_after, _) = window_draws(false).await;
+    let (before, render_before, _) = window_draws(true).await;
+    println!(
+        "固定窗口趋势（每窗 10 个同内容心跳）\n  改前: {:?}（render {}）\n  改后: {:?}（render {}）",
+        before, render_before, after, render_after
+    );
+    assert_eq!(after, vec![0, 0, 0], "首帧之后三个窗口都不得重画；实得 {after:?}");
+    assert!(
+        before.iter().all(|&d| d >= 10),
+        "改前等价形态每窗都应画满（实得 {before:?}）"
+    );
+}
