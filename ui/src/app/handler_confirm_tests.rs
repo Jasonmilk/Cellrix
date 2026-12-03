@@ -112,3 +112,30 @@ async fn without_an_injected_sink_the_button_does_not_write() {
     // 没注入 ⇒ 不许落行；错误必须进状态（不是静默）
     assert!(state.error().is_some(), "未注入必须显形");
 }
+
+/* ═══ Q6：确认由 agent 声明（confirm: true + reason_scope），不是 UI 自建 ═══ */
+
+#[tokio::test]
+async fn a_declared_confirm_button_dispatches_without_a_magic_action_id() {
+    let p = stream("declared.jsonl");
+    let mut state = AppState::new("test".into());
+    let mut snap = IntentApplier::snapshot("t");
+    let mut btn = IntentApplier::node(
+        "000-confirm",
+        NodeType::ActionButton,
+        "Approve the pending change",
+        serde_json::json!({"action_id": "approve_change", "confirm": true, "reason_scope": "high_risk_write"}),
+    );
+    IntentApplier::set_focused(&mut btn, true);
+    IntentApplier::push_node(&mut snap, btn);
+    crate::app::writers::set_snapshot(&mut state, Some(snap));
+    crate::app::writers::focus_manager_mut(&mut state)
+        .rebuild(vec!["000-confirm".into()], Some("000-confirm"));
+    state.set_intent_sink(Some((p.clone(), "pq".into(), "2026-12-03T13:00:00Z".into(), None)));
+
+    press_enter(&mut state).await;
+    let rows = std::fs::read_to_string(&p).expect("声明式确认必须能落行");
+    assert_eq!(rows.lines().count(), 1, "{rows}");
+    assert!(rows.contains("high_risk_write"), "reason_scope 必须进事实：{rows}");
+    assert!(rows.contains("approve_change"), "来源取 agent 声明的 action_id：{rows}");
+}

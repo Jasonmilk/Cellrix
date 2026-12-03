@@ -325,7 +325,21 @@ impl InputHandler {
                                 /* 2026-12-03（件乙''·格 3①）：**真人确认**走既有派发。
                                  * 三样都由调用方显式给（流路径 / period / 时间 + 门规格），
                                  * 这里不读 env、不读钟；写的是库层唯一入口 `apply()`。 */
-                                if action_id == "confirm_intent" || action_id == "reject_intent" {
+                                /* Q6（2026-12-03）：**由 agent 声明**，不由 UI 自建 ——
+                                 * 节点内容带 `confirm: true`（可附 `reason_scope`）即走确认派发；
+                                 * `action_id == "confirm_intent"` 保留为兼容写法（既有夹具用）。 */
+                                let declared_confirm = node
+                                    .content()
+                                    .get("confirm")
+                                    .and_then(|v| v.as_bool())
+                                    .unwrap_or(false);
+                                let reason_scope = node
+                                    .content()
+                                    .get("reason_scope")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                                if declared_confirm || action_id == "confirm_intent" || action_id == "reject_intent" {
                                     let sink = state.intent_sink().cloned();
                                     match sink {
                                         None => crate::app::writers::set_error(
@@ -337,7 +351,11 @@ impl InputHandler {
                                                 direction: Some("inbound".into()),
                                                 source: action_id.clone(),
                                                 action: "ACTIVATE".into(),
-                                                value: serde_json::json!({"by": "human", "via": "tui"}),
+                                                value: serde_json::json!({
+                                                    "by": "human",
+                                                    "via": "tui",
+                                                    "reason_scope": reason_scope,
+                                                }),
                                                 intent_hint: None,
                                             };
                                             // 门：`reject:<理由>` 时具名拒；空理由不得静默（与 CLI 同判据）
