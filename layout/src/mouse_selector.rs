@@ -133,4 +133,32 @@ impl MouseSelector {
         }
         lines
     }
+
+    /// **框/容器级选择**（2026-12-03 件己续；命名避开已占用的 `lane` 语义）。
+    ///
+    /// 与 [`select_text`] 的区别是**选择域**不同：那里是「起点节点 + 逐行字符切片」
+    /// （物理同行多框会被卷进来），这里是「命中的那个框 + 只取该框自己的内容」。
+    /// 纯函数：输入投影几何与节点，输出 `(框 id, 框内文本)`；不认识的行/字符一律不取。
+    ///
+    /// 这是**选择域参数化**的落点：调用方显式选择用它，默认仍走 [`select_text`]。
+    pub fn select_box(
+        at_x: u16,
+        at_y: u16,
+        node_rects: &[(String, LayoutRect)],
+        nodes: &[SemanticNode],
+    ) -> Option<(String, String)> {
+        let (node_id, rect) = node_rects.iter().find(|(_, r)| {
+            at_x >= r.x && at_x < r.x + r.width && at_y >= r.y && at_y < r.y + r.height
+        })?;
+        let node = nodes.iter().find(|n| n.id() == node_id)?;
+        // 只取该框自己的内容：不再按行重排、不再跨框切片
+        let text = match node.content() {
+            serde_json::Value::String(s) => s.clone(),
+            other => {
+                let raw = other.to_string();
+                Self::wrap_text(&raw, rect.width.saturating_sub(2)).join("\n")
+            }
+        };
+        Some((node_id.clone(), text))
+    }
 }

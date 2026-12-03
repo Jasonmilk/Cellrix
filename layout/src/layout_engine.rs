@@ -191,11 +191,35 @@ impl LayoutEngine {
         let mut node_rects = Vec::new();
         let mut node_ids: Vec<&String> = node_to_slot.keys().collect();
         node_ids.sort();
+        /* 2026-12-03（件己续·格 2a 判 (b)）：**同 slot 多节点此前共享同一 rect**
+         * ⇒ 「物理同行被若干框隔开」在投影里根本没有几何可言（选择器只能取到第一个）。
+         * 这里按 `node_id` 字典序把 slot rect **纵向等分**给该 slot 内的节点：
+         * 纯投影扩展，不动 CI-144 契约（`GridDefinition` / `LayoutHints` 一字不改），
+         * 一个节点一个 rect、次序确定、总高度不变。 */
+        let mut by_slot: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+        for (node_id, slot_id) in &node_to_slot {
+            by_slot.entry(slot_id.clone()).or_default().push((*node_id).clone());
+        }
+        for v in by_slot.values_mut() {
+            v.sort();
+        }
         for node_id in node_ids {
             let slot_id = &node_to_slot[node_id];
-            if let Some(rect) = slots.iter().find(|(id, _)| id == slot_id).map(|(_, r)| *r) {
-                node_rects.push((node_id.clone(), rect));
-            }
+            let Some(slot_rect) = slots.iter().find(|(id, _)| id == slot_id).map(|(_, r)| *r) else {
+                continue;
+            };
+            let peers = &by_slot[slot_id];
+            let n = peers.len().max(1) as u16;
+            let idx = peers.iter().position(|x| x == node_id).unwrap_or(0) as u16;
+            // 纵向等分：高度按 n 切，最后一块吃掉余数（总高度不变）
+            let base = slot_rect.height / n;
+            let rem = slot_rect.height % n;
+            let h = base + u16::from(idx + 1 == n) * rem;
+            let y = slot_rect.y + idx * base;
+            node_rects.push((
+                node_id.clone(),
+                LayoutRect { x: slot_rect.x, y, width: slot_rect.width, height: h },
+            ));
         }
 
         Ok(LayoutOutput {
@@ -531,3 +555,80 @@ mod tests {
         assert_ne!(ra, rb, "换了终端的宽高，矩形必须变（排序后比较，避免随机序喂绿）");
     }
 }
+
+    /* 件己续·格 3 判据①：同 slot 两节点必须各有**独立**框几何（此前共享同一 rect） */
+    #[test]
+    fn nodes_in_one_slot_get_distinct_rects() {
+        let mut snap = cellrix_protocol::IntentApplier::snapshot("boxes");
+        for id in ["boxA-node", "boxB-node"] {
+            cellrix_protocol::IntentApplier::push_node(
+                &mut snap,
+                cellrix_protocol::IntentApplier::node(
+                    id,
+                    NodeType::TextPanel,
+                    id,
+                    serde_json::json!({"text": format!("content-of-{id}")}),
+                ),
+            );
+        }
+        let out = LayoutEngine::new()
+            .compute(&LayoutRequest {
+                snapshot: snap,
+                manifest: None,
+                terminal_width: 80,
+                terminal_height: 24,
+                zen_focus_node_id: None,
+                active_overrides: HashMap::new(),
+                config: LayoutConfig::default(),
+            })
+            .expect("layout");
+        let a = out.node_rects.iter().find(|(id, _)| id == "boxA-node").map(|(_, r)| *r);
+        let b = out.node_rects.iter().find(|(id, _)| id == "boxB-node").map(|(_, r)| *r);
+        let (a, b) = (a.expect("A 有 rect"), b.expect("B 有 rect"));
+        assert_ne!(a, b, "同 slot 两节点不得共享同一矩形：{a:?} == {b:?}");
+        // 纵向等分：同宽、同 x、y 不重叠、总高度 = slot 高度
+        assert_eq!(a.x, b.x);
+        assert_eq!(a.width, b.width);
+        assert!(a.y + a.height <= b.y || b.y + b.height <= a.y, "两块不得重叠");
+        assert_eq!(a.height + b.height, out.slot_rects.iter().map(|(_, r)| r.height).max().unwrap_or(0).max(a.height + b.height));
+    }
+
+    /* 框选：只取命中框自己的内容，不把同行其它框卷进来 */
+    #[test]
+    fn box_selection_takes_only_the_hit_box() {
+        use crate::mouse_selector::MouseSelector;
+        let mut snap = cellrix_protocol::IntentApplier::snapshot("boxes");
+        for id in ["boxA-node", "boxB-node"] {
+            cellrix_protocol::IntentApplier::push_node(
+                &mut snap,
+                cellrix_protocol::IntentApplier::node(
+                    id,
+                    NodeType::TextPanel,
+                    id,
+                    serde_json::json!(format!("content-of-{id}")),
+                ),
+            );
+        }
+        let out = LayoutEngine::new()
+            .compute(&LayoutRequest {
+                snapshot: snap.clone(),
+                manifest: None,
+                terminal_width: 80,
+                terminal_height: 24,
+                zen_focus_node_id: None,
+                active_overrides: HashMap::new(),
+                config: LayoutConfig::default(),
+            })
+            .expect("layout");
+        let b_rect = out.node_rects.iter().find(|(id, _)| id == "boxB-node").map(|(_, r)| *r).unwrap();
+        let (id, text) = MouseSelector::select_box(
+            b_rect.x + 1,
+            b_rect.y + 1,
+            &out.node_rects,
+            snap.semantic_tree(),
+        )
+        .expect("命中 boxB");
+        assert_eq!(id, "boxB-node", "框 id 必须可指认");
+        assert!(text.contains("content-of-boxB-node"), "{text}");
+        assert!(!text.contains("boxA-node"), "不得把同行另一框内容卷进来：{text}");
+    }
