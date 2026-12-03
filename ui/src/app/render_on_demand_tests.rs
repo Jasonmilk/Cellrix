@@ -158,3 +158,184 @@ fn keyboard_mouse_and_resize_all_need_a_frame() {
     assert!(input_event_needs_draw(&Event::Resize(120, 40)), "resize（尺寸只在 draw 里取）");
     assert!(!input_event_needs_draw(&Event::FocusGained), "其它事件不在此列");
 }
+
+
+/* ═══ 件丑·格 A：驱动**真实 run_loop**（记录型 Backend + 受控 channel；零 spawn、零新构造缝） ═══
+ *
+ * 三条硬约束：
+ *  · `ktx` 全程存活、**禁止 drop**（drop 它不会终止循环，只会每轮空转）；
+ *    终止只用 `drop(etx)` ⇒ `event_rx.recv() == None ⇒ break`。
+ *  · 记录型 Backend **只在测试模块内**，不进生产、不进 AppState。
+ *  · 断言不调用 `should_redraw*` —— 走真实主循环。
+ */
+use cellrix_protocol::AgentEvent;
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+use ratatui::backend::{Backend, TestBackend};
+use ratatui::buffer::Cell;
+use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::{mpsc, Mutex};
+
+struct NullTransport;
+#[async_trait::async_trait]
+impl cellrix_transport::CapTransport for NullTransport {
+    async fn connect(
+        &mut self,
+    ) -> Result<(cellrix_protocol::CapabilityManifest, cellrix_transport::TransportStream), cellrix_transport::TransportError>
+    {
+        Err(cellrix_transport::TransportError::NotImplemented("null".into()))
+    }
+    async fn send_action(
+        &mut self,
+        _r: cellrix_protocol::ActionRequest,
+    ) -> Result<cellrix_protocol::ActionResponse, cellrix_transport::TransportError> {
+        Err(cellrix_transport::TransportError::NotImplemented("null".into()))
+    }
+}
+
+/// 记录型 Backend：代理 `TestBackend`，每画一次存一份 buffer 快照 + 计数。
+struct RecordingBackend {
+    inner: TestBackend,
+    draws: usize,
+    /// 共享计数：让注入侧能等「画了第 N 次」再关流（`select!` 随机公平，睡固定时间不可靠）。
+    shared: Arc<std::sync::atomic::AtomicUsize>,
+    snapshots: Vec<Vec<Cell>>,
+}
+
+impl RecordingBackend {
+    fn new(w: u16, h: u16, shared: Arc<std::sync::atomic::AtomicUsize>) -> Self {
+        Self { inner: TestBackend::new(w, h), draws: 0, shared, snapshots: Vec::new() }
+    }
+}
+
+impl Backend for RecordingBackend {
+    fn draw<'a, I>(&mut self, content: I) -> std::io::Result<()>
+    where
+        I: Iterator<Item = (u16, u16, &'a Cell)>,
+    {
+        self.draws += 1;
+        self.shared.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.draw(content)?;
+        self.snapshots.push(self.inner.buffer().content().to_vec());
+        Ok(())
+    }
+    fn hide_cursor(&mut self) -> std::io::Result<()> { self.inner.hide_cursor() }
+    fn show_cursor(&mut self) -> std::io::Result<()> { self.inner.show_cursor() }
+    fn get_cursor(&mut self) -> std::io::Result<(u16, u16)> { self.inner.get_cursor() }
+    fn set_cursor(&mut self, x: u16, y: u16) -> std::io::Result<()> { self.inner.set_cursor(x, y) }
+    fn clear(&mut self) -> std::io::Result<()> { self.inner.clear() }
+    fn size(&self) -> std::io::Result<ratatui::layout::Rect> { self.inner.size() }
+    fn window_size(&mut self) -> std::io::Result<ratatui::backend::WindowSize> { self.inner.window_size() }
+    fn flush(&mut self) -> std::io::Result<()> { self.inner.flush() }
+}
+
+/// 结构体字面量构造（`app` 的私有子模块 ⇒ 可写私有字段）；**零 spawn**。
+fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
+    let (etx, erx) = mpsc::channel(32);
+    let (ktx, krx) = mpsc::channel(32);
+    let app = super::App {
+        transport: Box::new(NullTransport),
+        renderer: crate::Renderer::new(),
+        event_rx: erx,
+        key_rx: krx,
+        state: super::AppState::new("test".into()),
+        req_map: Arc::new(Mutex::new(
+            HashMap::<String, tokio::sync::oneshot::Sender<cellrix_protocol::ActionResponse>>::new(),
+        )),
+        key_map: super::KeyMap::default(),
+        keymap_data: crate::keymap::KeyMap::default_map(),
+        interaction_mode: cellrix_protocol::InteractionMode::Normal,
+        mode_events_path: None,
+        mode_seq: 0,
+        heartbeat_timeout: std::time::Duration::from_secs(600),
+        cockpit_rx: None,
+        prove_track_rx: None,
+    };
+    (app, etx, ktx)
+}
+
+async fn run_until_closed(app: &mut super::App, w: u16, h: u16) -> usize {
+    let backend = RecordingBackend::new(w, h, Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    terminal.backend().draws
+}
+
+fn frame(node_id: &str, label: &str) -> cellrix_protocol::SemanticSnapshot {
+    use cellrix_protocol::{IntentApplier, NodeType};
+    let mut s = IntentApplier::snapshot("ready");
+    IntentApplier::push_node(
+        &mut s,
+        IntentApplier::node(node_id, NodeType::TextPanel, label, serde_json::json!("body")),
+    );
+    s
+}
+
+/// 等到后台共享计数到达 `n`（带超时），再关事件流。
+async fn wait_draws(c: &Arc<std::sync::atomic::AtomicUsize>, n: usize) {
+    for _ in 0..200 {
+        if c.load(std::sync::atomic::Ordering::SeqCst) >= n {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+}
+
+/// ① 门禁：首帧 1 次；同内容重发不画；内容变画一次 ⇒ 共 2 次
+#[tokio::test]
+async fn main_loop_gate_matches_spec() {
+    let (mut app, etx, _ktx) = test_app();
+    let first = frame("n1", "Panel");
+    etx.send(AgentEvent::Snapshot(first.clone())).await.unwrap();
+    etx.send(AgentEvent::Snapshot(first.clone())).await.unwrap();
+    etx.send(AgentEvent::Snapshot(frame("n1", "Changed"))).await.unwrap();
+    drop(etx);
+    let draws = run_until_closed(&mut app, 60, 12).await;
+    assert_eq!(draws, 2, "首帧 + 内容变 = 2；同内容重发不得多画（实得 {draws}）");
+}
+
+/// ② 鼠标事件必须多画一帧（注入侧独立任务：按时间顺序投递，终态用有序 closed 事件）
+#[tokio::test]
+async fn main_loop_mouse_triggers_draw() {
+    let baseline = {
+        let (mut app, etx, _ktx) = test_app();
+        etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+        run_until_closed(&mut app, 60, 12).await
+    };
+    let (mut app, etx, ktx) = test_app();
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        ktx.send(Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: 1,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        }))
+        .await
+        .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let with_mouse = run_until_closed(&mut app, 60, 12).await;
+    injector.await.unwrap();
+    assert!(with_mouse > baseline, "鼠标必须多画（baseline={baseline}, mouse={with_mouse}）");
+}
+
+/// ③ 键盘事件必须多画一帧
+#[tokio::test]
+async fn main_loop_key_triggers_draw() {
+    let (mut app, etx, ktx) = test_app();
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        ktx.send(Event::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let draws = run_until_closed(&mut app, 60, 12).await;
+    injector.await.unwrap();
+    assert!(draws >= 2, "首帧 + 键 ≥ 2（实得 {draws}）");
+}
+

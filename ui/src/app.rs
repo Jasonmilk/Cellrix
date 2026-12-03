@@ -350,9 +350,11 @@ impl App {
                                         dispatch::Handled::Passthrough => {}
                                     }
                                 }
-                                if handled {
-                                    continue;
-                                }
+                                /* 2026-12-04 件丑·格 A：`handled` 的键（Ctrl+E 切视图 / Tab 切模式 /
+                                 * Enter 派发）**同样改了可见状态**，过去这里 `continue` 会跳过本轮的
+                                 * `draw` —— 若下一秒事件流关闭，那一帧就永远不画（真实缺口，非风格问题）。
+                                 * 现在不再 `continue`：只跳过"兜底处理"，落到本轮的画与判据。 */
+                                if !handled {
                                 if let Some(err) = InputHandler::handle_key(
                                     &mut self.state,
                                     &mut self.transport,
@@ -362,6 +364,7 @@ impl App {
                                     key.modifiers
                                 ).await? {
                                     return Err(err);
+                                }
                                 }
                             }
                         }
