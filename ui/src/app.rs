@@ -326,7 +326,10 @@ impl App {
                     match key_event {
                         Some(crossterm::event::Event::Key(key)) => {
                             if key.kind == crossterm::event::KeyEventKind::Press {
-                                // P2-2/P2-1：先按 keymap 数据解析动作；代码只认动作名。
+                                /* P2-2/P2-1：先按 keymap 数据解析动作；代码只认动作名。
+                                 * `handled` 的键（上一轮 Ctrl+E 切视图 / Tab 切模式；**本轮新增 F3 焦点框**）
+                                 * 都改可见状态（`active_view` / `interaction_mode` / `last_response`）
+                                 * ⇒ 必须落到本轮 draw，**不得 continue**（2026-12-04 件丑·格 A）。 */
                                 let mut handled = false;
                                 if let Some(action) = self.keymap_data.action_for(
                                     self.interaction_mode, &key.code, key.modifiers,

@@ -252,7 +252,7 @@ impl Renderer {
         Ok(layout_output)
     }
 
-    /// 件寅·格 C：F2 chord 的落点。以**当前焦点节点所在的框**为寻址单位，
+    /// 件寅·格 C：F3 chord 的落点。以**当前焦点节点所在的框**为寻址单位，
     /// 用框左上角点命中 ⇒ `select_box` 的最内层策略返回该框本身。
     /// 只读缓存几何，不改 `last_layout` / `last_snapshot`，不新增状态。
     pub fn select_frame_for_focus(&self, focus_id: &str) -> Option<(String, String)> {

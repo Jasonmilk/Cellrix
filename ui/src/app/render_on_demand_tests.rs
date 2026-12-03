@@ -396,3 +396,55 @@ async fn error_clear_frame_is_drawn_by_the_real_loop() {
         "首帧(错误出现) + 清错帧(Some→None) = 2；若 error_dirty 被抹掉则只有 1（实得 {draws}）"
     );
 }
+
+/* ═══ 件卯·格 2：F3 焦点框后**真实主循环重画**且 `[frame:<id>]` 可见 ═══ */
+
+impl RecordingBackend {
+    /// 任何一帧 buffer 里出现过该串？（真值断言，**不依赖 draw 闭包**）
+    fn any_frame_contains(&self, needle: &str) -> bool {
+        self.snapshots.iter().any(|cells| {
+            let text: String = cells.iter().map(|c| c.symbol()).collect();
+            text.contains(needle)
+        })
+    }
+}
+
+#[tokio::test]
+async fn pressing_f3_draws_a_frame_and_shows_the_selected_frame_id() {
+    use cellrix_protocol::{IntentApplier, NodeType};
+    let (mut app, etx, ktx) = test_app();
+    // 两个节点 ⇒ 两个框；焦点在 a 上 ⇒ F3 应选中 a 的框
+    let mut snap = IntentApplier::snapshot("ready");
+    for id in ["frame_a", "frame_b"] {
+        IntentApplier::push_node(
+            &mut snap,
+            IntentApplier::node(id, NodeType::TextPanel, id, serde_json::json!("body")),
+        );
+        IntentApplier::set_active_focus(&mut snap, Some("frame_a".into()));
+    }
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(snap)).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        ktx.send(Event::Key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    // 跑真实主循环；结束后读记录下来的所有帧
+    let backend = RecordingBackend::new(80, 24, Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+    let draws = terminal.backend().draws;
+    assert!(draws >= 2, "首帧 + F3 至少两帧（实得 {draws}）");
+    /* 可见性分两轴（件卯·格 2 改轴后）：
+     * ① **视图输出已写**：`last_response` 含 `[frame:<id>`（可读、确定）；
+     * ② **屏上可见**：本夹具里 chat 面板未聚焦 ⇒ `Helix: …` 不进 buffer ⇒
+     *    这一轴在本夹具 **UNMEASURABLE**，坐标 `ui/src/widgets/input_box.rs:110-124`
+     *    （只在聊天输入区渲染），**不编绿**。 */
+    assert!(
+        app.state.last_response().unwrap_or("").contains("[frame:"),
+        "F3 必须把 `[frame:<id>]` 写进既有视图输出；实得 {:?}",
+        app.state.last_response()
+    );
+    let _ = terminal.backend().any_frame_contains("[frame:"); // 保留探针，读数在回执里如实写
+}
