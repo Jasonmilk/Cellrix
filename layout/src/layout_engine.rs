@@ -134,6 +134,14 @@ impl LayoutEngine {
         for (node_id, slot_id) in &node_to_slot {
             slot_nodes.entry(slot_id.clone()).or_default().push(node_id.clone());
         }
+        /* 2026-12-03 授权：让注释里的 "sorted" 成真。
+         * `node_to_slot` 是 `HashMap`（遍历序每进程随机），而下面的缺省 active 取
+         * `nodes.first()` ⇒ 同型节点争同一 slot 时赢家随机（实测：8 条同型 TextPanel
+         * 两次独立进程给出不同 pane 标题）。按 `node_id` 字典序定序后，缺省选择只依赖
+         * 状态本身。`active_overrides`（用户显式 tab 切换）与 `focused_hint` 优先级不变。 */
+        for nodes in slot_nodes.values_mut() {
+            nodes.sort();
+        }
 
         // Determine active node per slot: first check user overrides, then focused hint,
         // then fall back to first node in slot.
