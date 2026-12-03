@@ -185,9 +185,14 @@ impl LayoutEngine {
             active_node_per_slot.insert(slot_id.clone(), default_active.unwrap_or_default());
         }
 
-        // Build rectangles for all nodes (each node gets its slot rectangle).
+        /* 2026-12-03 授权（同 607561f 的修法）：`node_to_slot` 是 `HashMap`，遍历序每进程随机
+         * ⇒ `node_rects` 的**次序**也跟着随机（内容不变、被调用方打印出来就漂）。
+         * 这里按 `node_id` 字典序定序：矩形内容一个字不改，只把次序变成状态的函数。 */
         let mut node_rects = Vec::new();
-        for (node_id, slot_id) in &node_to_slot {
+        let mut node_ids: Vec<&String> = node_to_slot.keys().collect();
+        node_ids.sort();
+        for node_id in node_ids {
+            let slot_id = &node_to_slot[node_id];
             if let Some(rect) = slots.iter().find(|(id, _)| id == slot_id).map(|(_, r)| *r) {
                 node_rects.push((node_id.clone(), rect));
             }
@@ -462,11 +467,16 @@ mod tests {
      * 两者不得互相顶替：本判据能红，只证明"同一份状态两次算出同样的矩形"。 */
     fn det_req(width: u16, height: u16) -> LayoutRequest {
         let mut snap = cellrix_protocol::IntentApplier::snapshot("det");
-        for (id, t) in [
-            ("n1", NodeType::StateTree),
-            ("n2", NodeType::TextPanel),
-            ("n3", NodeType::ActionButton),
-        ] {
+        /* 20 个节点（名字逆序排列）：`HashMap` 的随机序撞上"刚好有序"的概率约 1/20!，
+         * 所以次序判据在变异下会稳定红，而不是偶尔绿。 */
+        let mut ids: Vec<String> = (1..=20).map(|i| format!("n{i:02}")).collect();
+        ids.reverse();
+        for (k, id) in ids.iter().enumerate() {
+            let t = match k % 3 {
+                0 => NodeType::StateTree,
+                1 => NodeType::TextPanel,
+                _ => NodeType::ActionButton,
+            };
             cellrix_protocol::IntentApplier::push_node(
                 &mut snap,
                 cellrix_protocol::IntentApplier::node(id, t, id, serde_json::json!({"label": id})),
@@ -481,6 +491,16 @@ mod tests {
             active_overrides: HashMap::new(),
             config: LayoutConfig::default(),
         }
+    }
+
+    /* 次序轴单列：内容相等由下面两条判据管，**次序**由这一条管 —— 否则"随机序"会被排序喂绿。 */
+    #[test]
+    fn node_rects_are_ordered_by_node_id() {
+        let out = LayoutEngine::new().compute(&det_req(120, 40)).expect("layout");
+        let ids: Vec<&String> = out.node_rects.iter().map(|(id, _)| id).collect();
+        let mut sorted = ids.clone();
+        sorted.sort();
+        assert_eq!(ids, sorted, "node_rects 必须按 node_id 字典序（不再是 HashMap 遍历序）");
     }
 
     #[test]
@@ -504,6 +524,10 @@ mod tests {
     fn a_perturbed_state_moves_at_least_one_rect() {
         let a = LayoutEngine::new().compute(&det_req(120, 40)).expect("layout");
         let b = LayoutEngine::new().compute(&det_req(80, 24)).expect("layout");
-        assert_ne!(a.node_rects, b.node_rects, "换了终端的宽高，矩形必须变（判据不是恒真）");
+        let mut ra = a.node_rects.clone();
+        let mut rb = b.node_rects.clone();
+        ra.sort_by(|x, y| x.0.cmp(&y.0));
+        rb.sort_by(|x, y| x.0.cmp(&y.0));
+        assert_ne!(ra, rb, "换了终端的宽高，矩形必须变（排序后比较，避免随机序喂绿）");
     }
 }

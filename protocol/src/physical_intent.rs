@@ -230,6 +230,9 @@ pub fn apply_image(
     if intent.image_ref.trim().is_empty() {
         return Err(refuse("T8", "图像引用失效：image_ref 为空（不得静默跳过）"));
     }
+    /* 2026-12-03：T8②③ 在**产品路径**上也要可判 —— 引用必须能解析成本地文件。
+     * 不接这一步的话，"引用指向不存在的资源"只会在库层被拒，产品二进制照写不误。 */
+    resolve_image(&intent.image_ref)?;
     if !in_dict(&SHAPES, &intent.semantic.shape) {
         return Err(refuse(
             "dict",
@@ -394,7 +397,14 @@ pub fn resolve_image(reference: &str) -> Result<ImageRef, Refusal> {
             format!("无凭据面，不解析远端引用：{reference}（存储层降级为本地文件，见模块注）"),
         ));
     }
-    let raw = reference.strip_prefix("file:").unwrap_or(reference);
+    /* `file:///abs` 的规范形态：先脱 `file://`（留下 `/abs`），再脱 `file:`（留下相对路径）。
+     * 原实现只脱 `file:` ⇒ `file:///abs` 会变成 `///abs`（多两级斜杠），这里修掉。 */
+    let raw = if let Some(rest) = reference.strip_prefix("file://") {
+        rest.to_string()
+    } else {
+        reference.strip_prefix("file:").unwrap_or(reference).to_string()
+    };
+    let raw = raw.as_str();
     let path = std::path::PathBuf::from(raw);
     let meta = std::fs::metadata(&path)
         .map_err(|e| refuse("T8", format!("图像引用失效：{}（{e}）", path.display())))?;

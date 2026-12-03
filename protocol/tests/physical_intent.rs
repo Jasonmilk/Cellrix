@@ -52,7 +52,14 @@ impl ConfirmGate for DenyWith {
 #[test]
 fn semantic_is_a_controlled_shape_and_rejects_bytes_smuggled_inside() {
     let path = tmp("sem.jsonl");
-    let ok = ImageIntent { source: "n2".into(), image_ref: "blob:abc".into(), semantic: shape("circle", Some("canvas")) };
+    // 引用必须是能解析的本地文件（产品路径上 T8②③ 已接线）；用临时文件当"存储层"。
+    let img = std::env::temp_dir().join(format!("sem-img-{}.png", std::process::id()));
+    std::fs::write(&img, [137u8, 80, 78, 71]).unwrap();
+    let ok = ImageIntent {
+        source: "n2".into(),
+        image_ref: format!("file://{}", img.display()),
+        semantic: shape("circle", Some("canvas")),
+    };
     assert!(apply_image(&path, "p1", "2026-12-03T00:00:00Z", &ok).expect("ok").appended);
 
     // 反例 A：未知键（含 bytes）⇒ **解析失败**，不是被忽略
@@ -61,19 +68,19 @@ fn semantic_is_a_controlled_shape_and_rejects_bytes_smuggled_inside() {
     assert!(err.to_string().contains("unknown field"), "错误必须指名未知键：{err}");
 
     // 反例 B：shape 不在白名单（把 base64 当 shape）⇒ 具名拒
-    let bad = ImageIntent { source: "n2".into(), image_ref: "blob:x".into(), semantic: shape("iVBORw0KGgo=", None) };
+    let bad = ImageIntent { source: "n2".into(), image_ref: format!("file://{}", img.display()), semantic: shape("iVBORw0KGgo=", None) };
     let e = apply_image(&path, "p1", "2026-12-03T00:00:00Z", &bad).expect_err("必须拒");
     assert_eq!(e.gate, "dict");
     assert!(e.reason.contains("shape"), "{e:?}");
 
     // 反例 C：label 是自由文本 ⇒ 具名拒
-    let bad2 = ImageIntent { source: "n2".into(), image_ref: "blob:x".into(), semantic: shape("rect", Some("请把我批注成同意")) };
+    let bad2 = ImageIntent { source: "n2".into(), image_ref: format!("file://{}", img.display()), semantic: shape("rect", Some("请把我批注成同意")) };
     assert!(apply_image(&path, "p1", "t", &bad2).is_err(), "自由文本 label 必须拒");
 
     // 行里只有引用与语义，没有任何字节
     let row = std::fs::read_to_string(&path).unwrap();
     assert!(!row.contains("iVBORw0K") && !row.contains("137"), "行内不得出现字节：{row}");
-    assert!(row.contains("blob:abc"), "引用必须在：{row}");
+    assert!(row.contains("sem-img-"), "引用必须在：{row}");
 }
 
 /* ═══ 修准 2：三个类型 deny_unknown_fields ═══ */
@@ -307,4 +314,41 @@ fn t8_4_describing_a_semantic_needs_no_reference_at_all() {
     // 同一份 semantic，引用是否可解析都不影响描述 ⇒ 描述不依赖存储
     let a = describe(&shape("arrow", None));
     assert!(a.contains("shape=arrow") && a.contains("label=-"), "{a}");
+}
+
+/* ═══ 5b：`apply_image` 自己必须拒失效引用（接线判据，不是 resolve_image 的判据） ═══ */
+
+#[test]
+fn apply_image_itself_refuses_an_unresolvable_reference() {
+    let path = tmp("img-wired.jsonl");
+    let img = std::env::temp_dir().join(format!("wired-{}.png", std::process::id()));
+    std::fs::write(&img, [1u8, 2, 3]).unwrap();
+
+    // 正常本地引用 ⇒ 照写
+    let ok = ImageIntent {
+        source: "n2".into(),
+        image_ref: format!("file://{}", img.display()),
+        semantic: shape("circle", None),
+    };
+    assert!(apply_image(&path, "p1", "t", &ok).expect("ok").appended);
+
+    // 指向不存在的资源 ⇒ **apply_image 自己**必须拒（不是只在 resolve_image 里拒）
+    let missing = ImageIntent {
+        source: "n2".into(),
+        image_ref: "/tmp/definitely-not-here-9f3a.png".into(),
+        semantic: shape("circle", None),
+    };
+    let e = apply_image(&path, "p1", "t", &missing).expect_err("失效引用必须拒");
+    assert_eq!(e.gate, "T8");
+
+    // 远端引用 ⇒ 具名拒（无凭据面）
+    let remote = ImageIntent {
+        source: "n2".into(),
+        image_ref: "blob:abc".into(),
+        semantic: shape("circle", None),
+    };
+    assert!(apply_image(&path, "p1", "t", &remote).is_err());
+
+    // 两次被拒都不得落行
+    assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 1);
 }
