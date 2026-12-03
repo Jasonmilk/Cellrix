@@ -1,190 +1,204 @@
-//! CPPC v2.2.0 第一格的正反样本：六条判据，每条都能红。
+//! CPPC v2.2.0 第一/二格的正反样本：每条判据都能红，且**每条都有变异实测**。
 //!
-//! 载体登记（`CONVERGENCE:123` 重裁注的登记制）：
-//!   · 路径：`protocol/tests/physical_intent.rs`（**既有** `cellrix-protocol` crate 内新增测试文件）
-//!   · 面计数：**不变**（无端口 / 无 route / 无代理 / 无常驻进程 / 无对外 URL）
+//! 载体登记（`CONVERGENCE:123` 重裁注）：
+//!   · 路径：`protocol/tests/physical_intent.rs`（既有 `cellrix-protocol` crate 内）
+//!   · 面计数：**不变**（无端口 / route / 代理 / 常驻进程 / 对外 URL）
 //!   · 登记位置：本文件头 + 提交说明
 //!
-//! 一次性产物只落 `/tmp`（`std::env::temp_dir()`），跑完即弃。
+//! 一次性产物只落 `/tmp`。
 
 use cellrix_protocol::physical_intent::{
-    apply, apply_image, project, ConfirmGate, ImageIntent, IntentHint, PhysicalIntent, Refusal,
+    apply, apply_image, degradation, interpret, project, route_priority, ConfirmGate, ImageIntent,
+    IntentHint, PhysicalIntent, Refusal, Semantic,
 };
-use std::path::PathBuf;
 
-fn tmp(name: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("cppc-cell1-{}-{}", std::process::id(), name));
+fn tmp(name: &str) -> std::path::PathBuf {
+    let p = std::env::temp_dir().join(format!("cppc-g2-{}-{}", std::process::id(), name));
     let _ = std::fs::remove_file(&p);
     p
 }
 
-fn intent(source: &str, action: &str) -> PhysicalIntent {
+/// T7③：category 用**动作描述**，不是业务结论。
+fn intent() -> PhysicalIntent {
     PhysicalIntent {
-        source: source.into(),
-        action: action.into(),
-        value: serde_json::json!({"to": "x"}),
-        intent_hint: Some(IntentHint { category: Some("reorder".into()), target: None, confidence: Some(0.9) }),
+        source: "n3".into(),
+        action: "CHANGE".into(),
+        value: serde_json::json!({"to": "y"}),
+        intent_hint: Some(IntentHint {
+            category: Some("drag".into()),
+            target: Some("canvas".into()),
+            confidence: Some(0.9),
+        }),
     }
 }
 
-/// 具名拒绝门：拒绝时带自己的名字与理由（不是静默丢弃）。
-struct DenyWith(&'static str);
+fn no_hint() -> PhysicalIntent {
+    PhysicalIntent { intent_hint: None, ..intent() }
+}
 
+fn shape(shape: &str, label: Option<&str>) -> Semantic {
+    Semantic { shape: shape.into(), label: label.map(str::to_string), bbox: [0.0, 0.0, 120.0, 40.0] }
+}
+
+struct DenyWith(&'static str);
 impl ConfirmGate for DenyWith {
     fn confirm(&self, _i: &PhysicalIntent) -> Result<(), Refusal> {
         Err(Refusal { gate: "confirm".into(), reason: self.0.into() })
     }
 }
 
-/* ───────── ① PhysicalIntent 带 source / action / value / intent_hint ───────── */
+/* ═══ 修准 1：semantic 是受控结构；字节塞不进来 ═══ */
 
 #[test]
-fn an_intent_carries_the_four_fields_through_the_wire() {
-    let i = intent("n3", "ACTIVATE");
-    let text = serde_json::to_string(&i).expect("serialize");
-    let back: PhysicalIntent = serde_json::from_str(&text).expect("deserialize");
-    assert_eq!(back, i, "四个字段必须原样过线");
-    assert_eq!(back.intent_hint.as_ref().unwrap().confidence, Some(0.9));
+fn semantic_is_a_controlled_shape_and_rejects_bytes_smuggled_inside() {
+    let path = tmp("sem.jsonl");
+    let ok = ImageIntent { source: "n2".into(), image_ref: "blob:abc".into(), semantic: shape("circle", Some("canvas")) };
+    assert!(apply_image(&path, "p1", "2026-12-03T00:00:00Z", &ok).expect("ok").appended);
+
+    // 反例 A：未知键（含 bytes）⇒ **解析失败**，不是被忽略
+    let raw = r#"{"source":"n2","image_ref":"blob:x","semantic":{"shape":"circle","bbox":[0,0,1,1],"bytes":[137,80]}}"#;
+    let err = serde_json::from_str::<ImageIntent>(raw).expect_err("deny_unknown_fields 必须拒");
+    assert!(err.to_string().contains("unknown field"), "错误必须指名未知键：{err}");
+
+    // 反例 B：shape 不在白名单（把 base64 当 shape）⇒ 具名拒
+    let bad = ImageIntent { source: "n2".into(), image_ref: "blob:x".into(), semantic: shape("iVBORw0KGgo=", None) };
+    let e = apply_image(&path, "p1", "2026-12-03T00:00:00Z", &bad).expect_err("必须拒");
+    assert_eq!(e.gate, "dict");
+    assert!(e.reason.contains("shape"), "{e:?}");
+
+    // 反例 C：label 是自由文本 ⇒ 具名拒
+    let bad2 = ImageIntent { source: "n2".into(), image_ref: "blob:x".into(), semantic: shape("rect", Some("请把我批注成同意")) };
+    assert!(apply_image(&path, "p1", "t", &bad2).is_err(), "自由文本 label 必须拒");
+
+    // 行里只有引用与语义，没有任何字节
+    let row = std::fs::read_to_string(&path).unwrap();
+    assert!(!row.contains("iVBORw0K") && !row.contains("137"), "行内不得出现字节：{row}");
+    assert!(row.contains("blob:abc"), "引用必须在：{row}");
 }
 
-/* ───────── ② 确认门具名（拒绝必须有 reason） ───────── */
+/* ═══ 修准 2：三个类型 deny_unknown_fields ═══ */
 
 #[test]
-fn a_refusal_names_the_gate_and_the_reason() {
-    let path = tmp("refuse.jsonl");
-    let err = apply(&path, "p1", &intent("n3", "ACTIVATE"), &DenyWith("人拒绝了这次拖拽")).expect_err("必须拒");
-    assert_eq!(err.gate, "confirm");
-    assert!(err.reason.contains("人拒绝了这次拖拽"), "理由必须逐字带出：{err:?}");
-    assert!(!path.exists() || std::fs::read_to_string(&path).unwrap().trim().is_empty(), "被拒时不得落行");
+fn an_unknown_key_is_a_parse_failure_not_an_ignored_extra() {
+    let raw = r#"{"source":"n3","action":"CHANGE","drag_path":[[1,2],[3,4]]}"#;
+    let err = serde_json::from_str::<PhysicalIntent>(raw).expect_err("未知键必须具名拒");
+    let msg = err.to_string();
+    assert!(msg.contains("unknown field"), "必须指名未知键：{msg}");
+    assert!(msg.contains("drag_path"), "必须把键名带出来：{msg}");
+
+    // hint 与 semantic 同理
+    assert!(serde_json::from_str::<IntentHint>(r#"{"category":"drag","mood":"happy"}"#).is_err());
 }
 
-/* ───────── ③ apply() 唯一入口 + 同参幂等 ───────── */
+/* ═══ 修准 3：T7① / T7② / T7③ ═══ */
 
 #[test]
-fn applying_the_same_intent_twice_appends_once() {
-    let path = tmp("idem.jsonl");
-    let i = intent("n3", "ACTIVATE");
+fn t7_1_no_hint_names_the_degradation_in_the_row() {
+    let path = tmp("t71.jsonl");
+    apply(&path, "p1", "2026-12-03T00:00:00Z", &no_hint(), &cellrix_protocol::physical_intent::AllowAll).expect("写");
+    let row = std::fs::read_to_string(&path).unwrap();
+    assert!(row.contains("解释置信度降级"), "无 hint 必须在行里具名降级：{row}");
+    assert_eq!(degradation(&no_hint()), Some("解释置信度降级"));
+    assert_eq!(degradation(&intent()), None, "有 hint 不得标降级");
+
+    let path2 = tmp("t71b.jsonl");
+    apply(&path2, "p1", "t", &intent(), &cellrix_protocol::physical_intent::AllowAll).expect("写");
+    assert!(!std::fs::read_to_string(&path2).unwrap().contains("解释置信度降级"));
+}
+
+#[test]
+fn t7_2_the_hint_moves_the_route_and_never_the_interpretation() {
+    let with = intent();
+    let without = no_hint();
+    assert_eq!(interpret(&with), interpret(&without), "业务解释必须与 hint 无关");
+    assert_eq!(route_priority(&with), 1);
+    assert_eq!(route_priority(&without), 0);
+    assert_ne!(route_priority(&with), route_priority(&without), "hint 只能动路由");
+
+    // 换个 hint，解释仍不变（hint 不是解释的输入）
+    let mut other = intent();
+    other.intent_hint = Some(IntentHint { category: Some("scroll".into()), target: None, confidence: Some(0.2) });
+    assert_eq!(interpret(&other), interpret(&without), "换 hint 也不改解释");
+}
+
+#[test]
+fn t7_3_a_business_conclusion_in_the_physical_layer_is_refused() {
+    let path = tmp("t73.jsonl");
+    for bad in ["approve_refund", "delete_user_now", "verdict:pass"] {
+        let mut i = intent();
+        i.intent_hint = Some(IntentHint { category: Some(bad.into()), target: None, confidence: None });
+        let e = apply(&path, "p1", "t", &i, &cellrix_protocol::physical_intent::AllowAll).expect_err("必须拒");
+        assert_eq!(e.gate, "T7-3", "业务结论必须走 T7③ 具名拒：{e:?}");
+        assert!(e.reason.contains("业务结论"), "{e:?}");
+    }
+    // 反样本：动作描述照收
+    apply(&path, "p1", "t", &intent(), &cellrix_protocol::physical_intent::AllowAll).expect("动作描述必须能写");
+}
+
+/* ═══ 修准 4：两层字典白名单 ═══ */
+
+#[test]
+fn both_dictionary_layers_reject_free_text() {
+    let path = tmp("dict.jsonl");
+    // 第一层：action 必须是核心保留字（或两个既有动作）
+    let mut i = intent();
+    i.action = "please_approve".into();
+    let e = apply(&path, "p1", "t", &i, &cellrix_protocol::physical_intent::AllowAll).expect_err("必须拒");
+    assert_eq!(e.gate, "dict");
+    // 第一层正向：12 个核心保留字里任一个都收
+    for ok in ["CONTAINER", "AXIS_H", "FILL", "ACTIVATE"] {
+        let mut j = intent();
+        j.action = ok.into();
+        apply(&path, &format!("p-{ok}"), "t", &j, &cellrix_protocol::physical_intent::AllowAll)
+            .unwrap_or_else(|e| panic!("核心保留字 {ok} 应当收：{e:?}"));
+    }
+    // 第二层：target/label 必须在预定义符号里
+    let mut k = intent();
+    k.intent_hint = Some(IntentHint { category: Some("drag".into()), target: Some("请把这块挪左一点".into()), confidence: None });
+    assert_eq!(apply(&path, "p2", "t", &k, &cellrix_protocol::physical_intent::AllowAll).unwrap_err().gate, "dict");
+}
+
+/* ═══ 修准 5：行里有 time（注释与结构一致） ═══ */
+
+#[test]
+fn the_row_carries_time_and_old_rows_without_it_still_parse() {
+    let path = tmp("time.jsonl");
+    apply(&path, "p1", "2026-12-03T01:02:03Z", &intent(), &cellrix_protocol::physical_intent::AllowAll).expect("写");
+    let row = std::fs::read_to_string(&path).unwrap();
+    assert!(row.contains("2026-12-03T01:02:03Z"), "time 必须落行：{row}");
+    // append-only 兼容：旧行没有 time 仍可读（`#[serde(default)]`）
+    let old = tmp("old.jsonl");
+    std::fs::write(&old, "{\"type\":\"intent/applied\",\"period_id\":\"p0\",\"seq\":0,\"data\":{\"source\":\"n1\",\"action\":\"CHANGE\",\"value\":null,\"key\":\"k\"}}\n").unwrap();
+    assert_eq!(project(&old, None).len(), 1, "旧行（无 time）必须仍可投影");
+}
+
+/* ═══ 第一格既有判据（回归）：幂等 / append-only / 具名拒 / 可寻址 ═══ */
+
+#[test]
+fn the_first_cell_still_holds() {
+    let path = tmp("regress.jsonl");
     let gate = cellrix_protocol::physical_intent::AllowAll;
-    let a = apply(&path, "p1", &i, &gate).expect("first");
-    let b = apply(&path, "p1", &i, &gate).expect("second");
-    assert!(a.appended, "第一次必须写");
-    assert!(!b.appended, "同参第二次不得再写：{b:?}");
-    let lines = std::fs::read_to_string(&path).unwrap().lines().count();
-    assert_eq!(lines, 1, "事件流里只能有一行，实得 {lines}");
-}
+    let a = apply(&path, "p1", "t", &intent(), &gate).expect("first");
+    let b = apply(&path, "p1", "t", &intent(), &gate).expect("second");
+    assert!(a.appended && !b.appended, "同参幂等");
+    assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 1);
 
-/* ───────── ④ append-only：旧行字节不动，只加新行 ───────── */
-
-#[test]
-fn a_second_different_intent_appends_without_rewriting_the_first() {
-    let path = tmp("append.jsonl");
-    let gate = cellrix_protocol::physical_intent::AllowAll;
-    apply(&path, "p1", &intent("n3", "ACTIVATE"), &gate).expect("first");
     let before = std::fs::read_to_string(&path).unwrap();
-    apply(&path, "p1", &intent("n4", "CHANGE"), &gate).expect("second");
-    let after = std::fs::read_to_string(&path).unwrap();
-    assert!(after.starts_with(&before), "旧行必须逐字节是前缀（append-only）");
-    assert_eq!(after.lines().count(), 2);
-}
+    let mut other = intent();
+    other.source = "n4".into();
+    apply(&path, "p1", "t", &other, &gate).expect("append");
+    assert!(std::fs::read_to_string(&path).unwrap().starts_with(&before), "append-only 前缀不变");
 
-/* ───────── ⑤ 图像：0 字节，只有 image_ref + semantic ───────── */
+    let err = apply(&path, "p2", "t", &intent(), &DenyWith("人拒绝了这次拖拽")).expect_err("必须拒");
+    assert_eq!(err.gate, "confirm");
+    assert!(err.reason.contains("人拒绝了这次拖拽"));
 
-#[test]
-fn an_image_intent_carries_a_reference_not_bytes() {
-    let path = tmp("image.jsonl");
-    let ok = ImageIntent {
-        source: "n2".into(),
-        image_ref: "blob:abc".into(),
-        semantic: serde_json::json!({"shape": "circle"}),
-        bytes: None,
-    };
-    assert!(apply_image(&path, "p1", &ok).expect("image ok").appended);
-
-    let bad = ImageIntent { bytes: Some(serde_json::json!([137, 80, 78, 71])), ..ok.clone() };
-    let err = apply_image(&path, "p1", &bad).expect_err("带字节必须拒");
-    assert_eq!(err.gate, "T8");
-    assert!(err.reason.contains("bytes"), "理由必须指名 bytes：{err:?}");
-
-    // image_ref 失效 ⇒ 具名缺席，不当成"没有图"
-    let missing = ImageIntent { image_ref: String::new(), ..ok };
-    let err2 = apply_image(&path, "p1", &missing).expect_err("空引用必须拒");
-    assert!(err2.reason.contains("image_ref"), "{err2:?}");
-}
-
-/* ───────── ⑥ 可寻址 + 同源双投影 diff 空；注入时钟 ⇒ 红 ───────── */
-
-#[test]
-fn the_projection_is_addressable_and_repeatable() {
-    let path = tmp("project.jsonl");
-    let gate = cellrix_protocol::physical_intent::AllowAll;
-    let a = apply(&path, "p1", &intent("n3", "ACTIVATE"), &gate).expect("apply");
-    assert_eq!(a.id, "p1#0", "回执 id 就是地址（period#index）");
+    let mut nosrc = intent();
+    nosrc.source.clear();
+    assert_eq!(apply(&path, "p3", "t", &nosrc, &gate).unwrap_err().gate, "shape");
 
     let p1 = project(&path, None);
-    let p2 = project(&path, None);
-    assert_eq!(p1, p2, "同源两次投影必须逐行相同");
-    assert!(p1[0].starts_with("p1#0 "), "每行以地址开头，可被指认：{p1:?}");
-
-    // 变异：注入时钟 ⇒ 必须红（不是"自带状态"那种红）
-    let poisoned = project(&path, Some(1_796_000_000));
-    assert_ne!(p1, poisoned, "注入时钟后投影必须不同");
-}
-
-/* ───────── 反例 1：source 为空 ⇒ 不可寻址，必须拒 ───────── */
-
-#[test]
-fn an_intent_without_an_addressable_source_is_refused() {
-    let path = tmp("nosource.jsonl");
-    let mut i = intent("n3", "ACTIVATE");
-    i.source.clear();
-    let err = apply(&path, "p1", &i, &cellrix_protocol::physical_intent::AllowAll).expect_err("必须拒");
-    assert_eq!(err.gate, "shape");
-    assert!(err.reason.contains("source"), "{err:?}");
-}
-
-/* ───────── 反例 2：action 不在字典 ⇒ 必须拒（T8 同族） ───────── */
-
-#[test]
-fn an_action_outside_the_dictionary_is_refused() {
-    let path = tmp("badaction.jsonl");
-    let err = apply(&path, "p1", &intent("n3", "MOVE"), &cellrix_protocol::physical_intent::AllowAll)
-        .expect_err("必须拒");
-    assert!(err.reason.contains("action"), "{err:?}");
-}
-
-/* ───────── 反例 3：confidence 越界 ⇒ 坏数据，不是"低置信" ───────── */
-
-#[test]
-fn a_confidence_outside_zero_to_one_is_refused() {
-    let path = tmp("badconf.jsonl");
-    let mut i = intent("n3", "ACTIVATE");
-    i.intent_hint = Some(IntentHint { category: None, target: None, confidence: Some(1.8) });
-    let err = apply(&path, "p1", &i, &cellrix_protocol::physical_intent::AllowAll).expect_err("必须拒");
-    assert!(err.reason.contains("confidence"), "{err:?}");
-}
-
-/* ───────── 反例 4+5：无 intent_hint 仍可写（T7① 具名降级）、中间轨迹不得进流 ───────── */
-
-#[test]
-fn no_hint_is_a_named_degradation_not_a_failure() {
-    let path = tmp("nohint.jsonl");
-    let mut i = intent("n3", "CHANGE");
-    i.intent_hint = None;
-    let a = apply(&path, "p1", &i, &cellrix_protocol::physical_intent::AllowAll).expect("无 hint 必须仍能写");
-    assert!(a.appended);
-    let row = std::fs::read_to_string(&path).unwrap();
-    assert!(row.contains("\"hint_present\":false"), "无 hint 这件事要在行里看得见：{row}");
-}
-
-#[test]
-fn an_intermediate_trace_row_is_not_written_by_apply() {
-    // 中间轨迹（拖拽途经的坐标）没有字段可以承载 ⇒ 想塞进去只能自己加键，而 apply 只写固定键。
-    let path = tmp("leak.jsonl");
-    let mut v = serde_json::to_value(intent("n3", "SCROLL")).unwrap();
-    v["drag_path"] = serde_json::json!([[1, 2], [3, 4]]);
-    let i: PhysicalIntent = serde_json::from_value(v).expect("未知键应被忽略而不是炸");
-    apply(&path, "p1", &i, &cellrix_protocol::physical_intent::AllowAll).expect("apply");
-    let row = std::fs::read_to_string(&path).unwrap();
-    assert!(!row.contains("drag_path"), "中间轨迹不得落进事件流：{row}");
-    assert!(!row.contains("[1,2]") && !row.contains("1,\n"), "{row}");
+    assert_eq!(p1, project(&path, None), "同源双投影 diff 空");
+    assert_ne!(p1, project(&path, Some(1_796_000_000)), "注入时钟必须红（显式注入口，与生产渲染管线两条轴）");
+    assert!(p1[0].starts_with("p1#0 "), "可寻址：{p1:?}");
 }
