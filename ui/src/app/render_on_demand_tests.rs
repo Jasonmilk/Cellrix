@@ -3,7 +3,7 @@
 //! 载体登记（`CONVERGENCE:123` 重裁注）：既有 `cellrix-ui` crate 内新增测试文件；面计数不变。
 //! 不需要静默对端、不启动 mock-agent、不新端口/进程。
 
-use super::{input_event_needs_draw, should_redraw, should_redraw_kind, view_identity};
+use super::{input_event_needs_draw, should_redraw, should_redraw_gate, view_identity};
 use cellrix_protocol::{IntentApplier, NodeType, SemanticSnapshot};
 
 fn snap(label: &str) -> SemanticSnapshot {
@@ -74,25 +74,25 @@ fn a_resize_changes_the_identity() {
 #[test]
 fn a_cockpit_or_provetrack_update_redraws_even_when_the_snapshot_hash_is_unchanged() {
     // cockpit / prove_track / error 都不在 snap 里 ⇒ 只比 hash 会漏掉它们
-    use super::should_redraw_kind;
+    use super::should_redraw_gate;
     assert!(
-        should_redraw_kind(None, 7, false, false, false),
+        should_redraw_gate(None, 7, false, false, false, false),
         "首帧必须画"
     );
     assert!(
-        !should_redraw_kind(Some(7), 7, false, false, false),
+        !should_redraw_gate(Some(7), 7, false, false, false, false),
         "仅重复 Snapshot（hash 未变）⇒ 不画"
     );
     assert!(
-        should_redraw_kind(Some(7), 7, true, false, false),
+        should_redraw_gate(Some(7), 7, false, false, false, true),
         "输入事件（改 input_buffer / active_view / 焦点）⇒ 必须画"
     );
     assert!(
-        should_redraw_kind(Some(7), 7, false, true, false),
+        should_redraw_gate(Some(7), 7, true, false, false, false),
         "cockpit / prove_track 新值 ⇒ 必须画"
     );
     assert!(
-        should_redraw_kind(Some(7), 7, false, false, true),
+        should_redraw_gate(Some(7), 7, false, false, true, false),
         "可靠性事件（心跳超时 / StreamError / 断流）⇒ 必须画"
     );
 }
@@ -107,7 +107,7 @@ fn an_error_reaching_the_state_bar_forces_a_frame() {
     assert!(edge(Some("Connection lost"), None), "有→无 也必须被判为边沿（清错要画一次）");
     assert!(!edge(Some("x"), Some("x")), "同一个 error 不重复触发（否则超时后每轮重画）");
     assert!(
-        should_redraw_kind(Some(7), 7, false, false, edge(None, Some("e"))),
+        should_redraw_gate(Some(7), 7, false, edge(None, Some("e")), false, false),
         "错误出现的那一次必须画"
     );
 }

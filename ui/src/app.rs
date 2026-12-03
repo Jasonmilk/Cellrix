@@ -80,14 +80,23 @@ pub fn view_identity(snap: &cellrix_protocol::SemanticSnapshot, w: usize, h: usi
 
 /// 分类判定（v3 补丁·修正 1）：**`grid_hash` 只用来过滤重复的 Snapshot**；
 /// 输入 / cockpit(prove_track) / 可靠性 各自置位，因为它们改的状态不在 `rows()` 里。
-pub fn should_redraw_kind(
+/// **唯一重画判据**（2026-12-04 件癸·①）。主循环只调它，不再手写五项布尔与。
+///
+/// 六参各自对应一类触发源，缺一即「本该画却没画」：
+///   `last`/`current` — 视图身份（`grid_hash ⊕ 有序 node_id`）；`None` = 首帧
+///   `side_dirty`     — cockpit / prove_track 投影值**变化**（不是 rx 非空）
+///   `error_*`        — 状态栏错误双沿（None↔Some 都要画）
+///   `reliability`    — 心跳超时 / StreamError / 断流
+///   `input`          — 键 / 鼠标 / resize
+pub fn should_redraw_gate(
     last: Option<u64>,
     current: u64,
-    input_dirty: bool,
     side_dirty: bool,
+    error_dirty: bool,
     reliability: bool,
+    input: bool,
 ) -> bool {
-    last.is_none() || last != Some(current) || input_dirty || side_dirty || reliability
+    last.is_none() || last != Some(current) || side_dirty || error_dirty || reliability || input
 }
 
 /// 输入事件是否与「画面」相关（件辛·格 1）：Key / Mouse / Resize 都会改可见状态
@@ -101,7 +110,8 @@ pub fn input_event_needs_draw(ev: &crossterm::event::Event) -> bool {
     )
 }
 
-/// 是否重画：**四类触发源之外一律不画**。
+/// **遗留判据（四参，无 error 双沿）**：主循环已改用 [`should_redraw_gate`]（六参）。
+/// 保留仅为历史测试引用，新代码不得再调它。
 /// - 首帧（`last.is_none()`）必画，不得白屏
 /// - 视图身份变化 ⇒ 画
 /// - 输入事件（key/mouse/resize）⇒ 画（体验完整性不得牺牲）
@@ -409,8 +419,14 @@ impl App {
              * 两个方向都要能被看见；用循环局部 `last_error` 派生（不进 AppState）。 */
             let error_now = self.state.error().map(str::to_string);
             let error_dirty = error_now != last_error;
-            let snap_dirty = last_identity != Some(current_identity);
-            if !snap_dirty && !input_dirty && !cockpit_dirty && !reliability_dirty && !error_dirty {
+            if !should_redraw_gate(
+                last_identity,
+                current_identity,
+                cockpit_dirty,
+                error_dirty,
+                reliability_dirty,
+                input_dirty,
+            ) {
                 continue;
             }
             last_identity = Some(current_identity);
