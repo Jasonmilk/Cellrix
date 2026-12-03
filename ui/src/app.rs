@@ -60,7 +60,22 @@ pub struct App {
 /// ⇒ `epoch_time` **不参与**视图身份：对端推帧但内容没变时 hash 不变。
 pub fn view_identity(snap: &cellrix_protocol::SemanticSnapshot, w: usize, h: usize) -> u64 {
     let core = crate::grid::rows(snap);
-    crate::grid::grid_hash(&crate::grid::paint_a(&core, w, h))
+    let grid = crate::grid::grid_hash(&crate::grid::paint_a(&core, w, h));
+    /* **node_id 也是渲染输入**（`layout_engine.rs:192-197` 用它排序生成 `node_rects`，
+     * `app.rs` 用 `n.id()` 建 focusable 链），而 `rows()` 不含 id（`grid.rs:19-23`）
+     * ⇒ 只比 grid hash 会在「改名但不改内容」时误判空闲。这里把有序 id 表并进来。 */
+    let mut ids: Vec<&str> = snap.semantic_tree().iter().map(|n| n.id()).collect();
+    ids.sort_unstable();
+    let mut acc: u64 = grid ^ 0xcbf29ce484222325;
+    for id in ids {
+        for b in id.as_bytes() {
+            acc ^= *b as u64;
+            acc = acc.wrapping_mul(0x100000001b3);
+        }
+        acc ^= 0xff; // 分隔符：避免 "ab"+"c" 与 "a"+"bc" 撞
+        acc = acc.wrapping_mul(0x100000001b3);
+    }
+    acc
 }
 
 /// 分类判定（v3 补丁·修正 1）：**`grid_hash` 只用来过滤重复的 Snapshot**；
@@ -73,6 +88,17 @@ pub fn should_redraw_kind(
     reliability: bool,
 ) -> bool {
     last.is_none() || last != Some(current) || input_dirty || side_dirty || reliability
+}
+
+/// 输入事件是否与「画面」相关（件辛·格 1）：Key / Mouse / Resize 都会改可见状态
+/// 或改 draw 用的尺寸 ⇒ 一律触发重画；其它事件（Focus/Paste 等）不在此列。
+pub fn input_event_needs_draw(ev: &crossterm::event::Event) -> bool {
+    matches!(
+        ev,
+        crossterm::event::Event::Key(_)
+            | crossterm::event::Event::Mouse(_)
+            | crossterm::event::Event::Resize(_, _)
+    )
 }
 
 /// 是否重画：**四类触发源之外一律不画**。
@@ -202,9 +228,9 @@ impl App {
         let mut input_dirty = true; // 首帧必画
         let mut cockpit_dirty = true; // 首帧必画
         let mut reliability_dirty = true; // 首帧必画
+        let mut last_error: Option<String> = None;
         loop {
             if self.state.last_heartbeat().elapsed() > self.heartbeat_timeout {
-                reliability_dirty = true; // 错误必须显形：状态栏不在 snap 里，hash 看不见它
                 crate::app::writers::set_error(&mut self.state, Some("Connection lost: No heartbeat received within the timeout budget".to_string()));
             }
 
@@ -345,9 +371,14 @@ impl App {
                             }
                         }
                         Some(crossterm::event::Event::Mouse(mouse)) => {
+                            input_dirty = input_event_needs_draw(&crossterm::event::Event::Mouse(mouse));
                             if self.state.mouse_capture() {
                                 InputHandler::handle_mouse(&mut self.state, &mut self.renderer, mouse).await;
                             }
+                        }
+                        Some(crossterm::event::Event::Resize(_, _)) => {
+                            /* 以前落进 `_ => {}` 被吞：尺寸只在 draw 里取 ⇒ 必须置位 */
+                            input_dirty = input_event_needs_draw(&crossterm::event::Event::Resize(0, 0));
                         }
                         _ => {}
                     }
@@ -382,14 +413,19 @@ impl App {
              * 输入 / cockpit / prove_track / 可靠性事件各自置位 —— 它们改的状态
              * （input_buffer、chat_history、active_view、is_zen_mode、mouse_capture、
              * cockpit、prove_track、error）**都不在 rows() 里**，hash 看不见。 */
+            /* error 双沿（件辛补丁·硬更正 1）：`Snapshot` 每帧把 error 清成 None，
+             * 两个方向都要能被看见；用循环局部 `last_error` 派生（不进 AppState）。 */
+            let error_now = self.state.error().map(str::to_string);
+            let error_dirty = error_now != last_error;
             let snap_dirty = last_identity != Some(current_identity);
-            if !snap_dirty && !input_dirty && !cockpit_dirty && !reliability_dirty {
+            if !snap_dirty && !input_dirty && !cockpit_dirty && !reliability_dirty && !error_dirty {
                 continue;
             }
             last_identity = Some(current_identity);
             input_dirty = false;
             cockpit_dirty = false;
             reliability_dirty = false;
+            last_error = error_now;
             terminal.draw(|f| {
                 let size = f.size();
                 

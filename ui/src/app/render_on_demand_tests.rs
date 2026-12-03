@@ -3,7 +3,7 @@
 //! 载体登记（`CONVERGENCE:123` 重裁注）：既有 `cellrix-ui` crate 内新增测试文件；面计数不变。
 //! 不需要静默对端、不启动 mock-agent、不新端口/进程。
 
-use super::{should_redraw, view_identity};
+use super::{input_event_needs_draw, should_redraw, should_redraw_kind, view_identity};
 use cellrix_protocol::{IntentApplier, NodeType, SemanticSnapshot};
 
 fn snap(label: &str) -> SemanticSnapshot {
@@ -95,4 +95,66 @@ fn a_cockpit_or_provetrack_update_redraws_even_when_the_snapshot_hash_is_unchang
         should_redraw_kind(Some(7), 7, false, false, true),
         "可靠性事件（心跳超时 / StreamError / 断流）⇒ 必须画"
     );
+}
+
+/* ═══ 件辛·格 1：错误双沿（None↔Some 都要能被看见） ═══ */
+
+#[test]
+fn an_error_reaching_the_state_bar_forces_a_frame() {
+    // 纯函数口径：判断「error 是否发生边沿」与「边沿是否触画」是两件事
+    let edge = |prev: Option<&str>, now: Option<&str>| prev != now;
+    assert!(edge(None, Some("Connection lost")), "无→有 必须被判为边沿（错误要显形）");
+    assert!(edge(Some("Connection lost"), None), "有→无 也必须被判为边沿（清错要画一次）");
+    assert!(!edge(Some("x"), Some("x")), "同一个 error 不重复触发（否则超时后每轮重画）");
+    assert!(
+        should_redraw_kind(Some(7), 7, false, false, edge(None, Some("e"))),
+        "错误出现的那一次必须画"
+    );
+}
+
+/* ═══ 件辛·格 1b：node id 是渲染输入（id 变、hash 不变时也要画） ═══ */
+
+#[test]
+fn renaming_a_node_changes_the_render_identity() {
+    use cellrix_protocol::{IntentApplier, NodeType, SemanticSnapshot};
+    let mk = |id: &str| {
+        let mut s: SemanticSnapshot = IntentApplier::snapshot("ready");
+        IntentApplier::push_node(
+            &mut s,
+            IntentApplier::node(id, NodeType::TextPanel, "Panel", serde_json::json!("body")),
+        );
+        s
+    };
+    let a = mk("n1");
+    let b = mk("n2");
+    // rows() 不含 id ⇒ 旧 identity 相同；并入 id 后必须不同
+    assert_eq!(
+        crate::grid::rows(&a),
+        crate::grid::rows(&b),
+        "夹具前提：rows() 确实看不见 id"
+    );
+    assert_ne!(
+        super::view_identity(&a, 80, 24),
+        super::view_identity(&b, 80, 24),
+        "id 也是渲染输入 ⇒ identity 必须区分"
+    );
+}
+
+/* ═══ 件辛·格 1：输入事件的分类判据（Key / Mouse / Resize 都要画） ═══ */
+
+#[test]
+fn keyboard_mouse_and_resize_all_need_a_frame() {
+    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
+    assert!(input_event_needs_draw(&Event::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE))), "键");
+    assert!(
+        input_event_needs_draw(&Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: 1,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        })),
+        "鼠标（框选/拖拽走这条）"
+    );
+    assert!(input_event_needs_draw(&Event::Resize(120, 40)), "resize（尺寸只在 draw 里取）");
+    assert!(!input_event_needs_draw(&Event::FocusGained), "其它事件不在此列");
 }
