@@ -259,7 +259,10 @@ impl Renderer {
         let layout = self.last_layout.as_ref()?;
         let snap = self.last_snapshot.as_ref()?;
         let (_, rect) = layout.node_rects.iter().find(|(id, _)| id == focus_id)?;
-        self.selection.extract_box(rect.x, rect.y, &layout.node_rects, snap)
+        /* 同左上角嵌套时，光凭左上角那个点会选到更小的内层框 —— 而 `F3` 的语义是
+         * 「**焦点节点所在的框**」⇒ 用节点 id 作优先，避免焦点被内层框顶掉。 */
+        self.selection
+            .extract_box_preferring(rect.x, rect.y, &layout.node_rects, snap, Some(focus_id))
     }
 
     pub fn handle_mouse_event(&mut self, event: crossterm::event::MouseEvent) -> Option<String> {

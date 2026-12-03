@@ -52,7 +52,7 @@
 | AppState | chat_focused | state.rs:65 | 活状态 |
 | AppState | input_buffer | state.rs:66 | 未提交文本（提交后才成事实） |
 | AppState | pending_chat | state.rs:76 | 启动一次性标记 |
-| AppState | intent_sink | state.rs:50 | 调用方显式注入的确认落点（period_id / time 由调用方给、不读系统钟）；非快照事实、不参与 view_hash |
+| AppState | intent_sink | state.rs:50 | 调用方显式注入的确认落点（period_id / time 由调用方给、不读系统钟）；**不在 `HashContext` 的三个输入里**（`protocol/src/view_hash.rs:11-16`：snapshot / slot_bindings / theme_version）⇒ 结构上进不了视图哈希；`ViewHashCompute` 仓内 **0 实现**（`:19-21` 只有 trait），故只说「不在输入内」，不说「哈希只算 snapshot」 |
 | AppState | focus_user_set | state.rs:83 | 交互历史（人是否显式选过焦点），事后不可由快照派生；非事实、不进事件流、本进程内永久 |
 
 ## 4. 计数（脚本会核）

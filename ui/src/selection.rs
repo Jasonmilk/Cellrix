@@ -94,6 +94,37 @@ impl SelectionManager {
         node_rects: &[(String, LayoutRect)],
         snapshot: &SemanticSnapshot,
     ) -> Option<(String, String)> {
+        self.extract_box_preferring(at_x, at_y, node_rects, snapshot, None)
+    }
+
+    /// 带**优先框**的框选（2026-12-04 件卯·M5.4）。
+    ///
+    /// 鼠标拖拽要「最内层」；但 `F3` 是按**焦点节点的 id** 选框 —— 若内外两框共用左上角，
+    /// 光凭一个点会选到更小的那个，**不是人聚焦的那个**。所以这里给一个优先 id：
+    /// 点落在它的矩形内就选它，否则退回「最内层」。
+    pub fn extract_box_preferring(
+        &self,
+        at_x: u16,
+        at_y: u16,
+        node_rects: &[(String, LayoutRect)],
+        snapshot: &SemanticSnapshot,
+        prefer: Option<&str>,
+    ) -> Option<(String, String)> {
+        if let Some(id) = prefer {
+            let hit = node_rects.iter().find(|(nid, r)| {
+                nid == id
+                    && at_x >= r.x
+                    && at_x < r.x + r.width
+                    && at_y >= r.y
+                    && at_y < r.y + r.height
+            });
+            if let Some((nid, rect)) = hit {
+                return MouseSelector::select_box(rect.x, rect.y, &[(nid.clone(), *rect)], snapshot.semantic_tree())
+                    .or_else(|| {
+                        MouseSelector::select_box(at_x, at_y, node_rects, snapshot.semantic_tree())
+                    });
+            }
+        }
         MouseSelector::select_box(at_x, at_y, node_rects, snapshot.semantic_tree())
     }
 }
@@ -169,5 +200,57 @@ mod frame_tests {
             r.x, r.y, r.x + r.width - 1, r.y + r.height - 1, &rects, snap.semantic_tree(),
         ).unwrap_or_default();
         assert_eq!(via_manager, direct, "extract_text 仍逐字委托 select_text");
+    }
+}
+
+#[cfg(test)]
+mod nested_corner_tests {
+    /* 件卯·M5.4：**同左上角的嵌套框**。两个框共用 `(x,y)`、内层更小。
+     * 这是最容易被"取最内层"规则顶掉焦点的形态。 */
+    use super::SelectionManager;
+    use cellrix_layout::{LayoutRect, MouseSelector};
+    use cellrix_protocol::{IntentApplier, NodeType, SemanticSnapshot};
+
+    fn snap() -> SemanticSnapshot {
+        let mut s = IntentApplier::snapshot("ready");
+        for id in ["outer", "inner"] {
+            IntentApplier::push_node(
+                &mut s,
+                IntentApplier::node(id, NodeType::TextPanel, id, serde_json::json!({ "text": format!("content-{id}") })),
+            );
+        }
+        s
+    }
+
+    fn rects() -> Vec<(String, LayoutRect)> {
+        vec![
+            ("outer".into(), LayoutRect { x: 0, y: 0, width: 40, height: 10 }),
+            ("inner".into(), LayoutRect { x: 0, y: 0, width: 10, height: 4 }),
+        ]
+    }
+
+    #[test]
+    fn mouse_still_takes_the_innermost_frame() {
+        // 鼠标拖拽的语义是「点在哪层就选哪层」⇒ 仍取最内层
+        let (id, _) = MouseSelector::select_box(1, 1, &rects(), snap().semantic_tree()).expect("hit");
+        assert_eq!(id, "inner", "鼠标路径必须仍取最内层");
+    }
+
+    #[test]
+    fn focus_prefers_the_frame_it_was_told_about() {
+        // F3 的语义是「焦点节点所在的框」⇒ 不能被更小的内层框顶掉
+        let sel = SelectionManager::new();
+        let (id, text) =
+            sel.extract_box_preferring(0, 0, &rects(), &snap(), Some("outer")).expect("hit");
+        assert_eq!(id, "outer", "焦点框必须按 id 优先，实得 {id}");
+        assert!(text.contains("content-outer"), "{text}");
+    }
+
+    #[test]
+    fn focus_preference_does_not_leak_to_a_frame_the_point_is_not_in() {
+        let sel = SelectionManager::new();
+        // 点在 (20,8)：只在 outer 里 ⇒ 仍返回 outer（优先项不存在时退回常规规则）
+        let (id, _) = sel.extract_box_preferring(20, 8, &rects(), &snap(), Some("inner")).expect("hit");
+        assert_eq!(id, "outer", "优先项不含该点 ⇒ 必须退回常规规则");
     }
 }
