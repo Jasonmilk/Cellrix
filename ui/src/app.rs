@@ -54,6 +54,24 @@ pub struct App {
     prove_track_rx: Option<mpsc::Receiver<cellrix_protocol::prove_track::ProveTrackQuery>>,
 }
 
+/// **视图身份**（2026-12-04 件庚 v3·修正 1）：用既有 `rows + paint_a + grid_hash`
+/// 作为唯一内容变更判据。`grid.rs:8-10` 明写「no clock, no randomness, no IO ⇒
+/// same state ⇒ same grid」，`rows()` 只读 status/label/content/focused（`grid.rs:19-23`）
+/// ⇒ `epoch_time` **不参与**视图身份：对端推帧但内容没变时 hash 不变。
+pub fn view_identity(snap: &cellrix_protocol::SemanticSnapshot, w: usize, h: usize) -> u64 {
+    let core = crate::grid::rows(snap);
+    crate::grid::grid_hash(&crate::grid::paint_a(&core, w, h))
+}
+
+/// 是否重画：**四类触发源之外一律不画**。
+/// - 首帧（`last.is_none()`）必画，不得白屏
+/// - 视图身份变化 ⇒ 画
+/// - 输入事件（key/mouse/resize）⇒ 画（体验完整性不得牺牲）
+/// - 可靠性事件（心跳超时 / StreamError / 断流）⇒ 画（错误必须显形）
+pub fn should_redraw(last: Option<u64>, current: u64, input_dirty: bool, reliability: bool) -> bool {
+    last.is_none() || last != Some(current) || input_dirty || reliability
+}
+
 impl App {
     /// 显式注入「人确认」落点（2026-12-03 件乙''·格 B）。**新增式**公开方法，
     /// 不改既有字段与签名；参数由 CLI 的参数分支提供，不经 env、不读钟。
@@ -167,6 +185,10 @@ impl App {
         &mut self,
         terminal: &mut Terminal<ratatui::backend::CrosstermBackend<std::io::Stdout>>,
     ) -> Result<(), UiError> {
+        /* 水位：**循环局部派生值**，AppState 零新增（禁令 1）。 */
+        let mut last_identity: Option<u64> = None;
+        let mut input_dirty = true; // 首帧必画
+        let mut reliability_dirty = false;
         loop {
             if self.state.last_heartbeat().elapsed() > self.heartbeat_timeout {
                 crate::app::writers::set_error(&mut self.state, Some("Connection lost: No heartbeat received within the timeout budget".to_string()));
@@ -260,6 +282,7 @@ impl App {
                 }
 
                 key_event = self.key_rx.recv() => {
+                    input_dirty = true;
                     match key_event {
                         Some(crossterm::event::Event::Key(key)) => {
                             if key.kind == crossterm::event::KeyEventKind::Press {
@@ -330,6 +353,20 @@ impl App {
                 }
             }
 
+            /* 按需渲染：**以视图身份（grid hash）为唯一内容判据**，不看 `epoch_time`
+             * 裸值（那会制造假变化）。首帧必画；输入与可靠性事件强制全画。 */
+            let (w, h) = terminal.size().map(|r| (r.width as usize, r.height as usize)).unwrap_or((80, 24));
+            let current_identity = self
+                .state
+                .snapshot()
+                .map(|s| view_identity(s, w, h))
+                .unwrap_or(0);
+            if !should_redraw(last_identity, current_identity, input_dirty, reliability_dirty) {
+                continue;
+            }
+            last_identity = Some(current_identity);
+            input_dirty = false;
+            reliability_dirty = false;
             terminal.draw(|f| {
                 let size = f.size();
                 
@@ -427,3 +464,7 @@ impl App {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "app/render_on_demand_tests.rs"]
+mod render_on_demand_tests;
