@@ -288,11 +288,11 @@ fn apply_intent_file(
     let mut applied = 0usize;
     let mut idempotent = 0usize;
     for item in items {
-        /* 4① 域标签（`cppc:273`）：带 `kind` 的载荷先按域判定 —— `outbound` 是逻辑侧下发，
+        /* Q1（2026-12-03）：域字段名为 `direction`（`kind` 已指事件类型）。带 `direction` 的载荷先按域判定 —— `outbound` 是逻辑侧下发，
          * 走上行入口一律具名拒（库层同判据）。缺省 = 未声明，按旧行为继续。
          * 域解决的是**方向**，类型（物理意图 / 图像意图）仍按 `image_ref` 是否存在区分；
          * 两型同名反向的风险由此被域挡住，这一步的残留已在回执里具名。 */
-        if let Some(k) = item.get("kind").and_then(|v| v.as_str()) {
+        if let Some(k) = item.get("direction").and_then(|v| v.as_str()) {
             if k == "outbound" {
                 anyhow::bail!("拒绝[domain]: 上行入口只收 inbound：outbound 是逻辑侧下发，不经本入口");
             }

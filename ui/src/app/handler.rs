@@ -334,7 +334,7 @@ impl InputHandler {
                                         ),
                                         Some((path, period, time, gate_spec)) => {
                                             let intent = cellrix_protocol::physical_intent::PhysicalIntent {
-                                                kind: Some("inbound".into()),
+                                                direction: Some("inbound".into()),
                                                 source: action_id.clone(),
                                                 action: "ACTIVATE".into(),
                                                 value: serde_json::json!({"by": "human", "via": "tui"}),

@@ -21,7 +21,7 @@ fn tmp(name: &str) -> std::path::PathBuf {
 /// T7③：category 用**动作描述**，不是业务结论。
 fn intent() -> PhysicalIntent {
     PhysicalIntent {
-        kind: None,
+        direction: None,
         source: "n3".into(),
         action: "CHANGE".into(),
         value: serde_json::json!({"to": "y"}),
@@ -57,7 +57,7 @@ fn semantic_is_a_controlled_shape_and_rejects_bytes_smuggled_inside() {
     let img = std::env::temp_dir().join(format!("sem-img-{}.png", std::process::id()));
     std::fs::write(&img, [137u8, 80, 78, 71]).unwrap();
     let ok = ImageIntent {
-        kind: None,
+        direction: None,
         source: "n2".into(),
         image_ref: format!("file://{}", img.display()),
         semantic: shape("circle", Some("canvas")),
@@ -70,13 +70,13 @@ fn semantic_is_a_controlled_shape_and_rejects_bytes_smuggled_inside() {
     assert!(err.to_string().contains("unknown field"), "错误必须指名未知键：{err}");
 
     // 反例 B：shape 不在白名单（把 base64 当 shape）⇒ 具名拒
-    let bad = ImageIntent { kind: None, source: "n2".into(), image_ref: format!("file://{}", img.display()), semantic: shape("iVBORw0KGgo=", None) };
+    let bad = ImageIntent { direction: None, source: "n2".into(), image_ref: format!("file://{}", img.display()), semantic: shape("iVBORw0KGgo=", None) };
     let e = apply_image(&path, "p1", "2026-12-03T00:00:00Z", &bad).expect_err("必须拒");
     assert_eq!(e.gate, "dict");
     assert!(e.reason.contains("shape"), "{e:?}");
 
     // 反例 C：label 是自由文本 ⇒ 具名拒
-    let bad2 = ImageIntent { kind: None, source: "n2".into(), image_ref: format!("file://{}", img.display()), semantic: shape("rect", Some("请把我批注成同意")) };
+    let bad2 = ImageIntent { direction: None, source: "n2".into(), image_ref: format!("file://{}", img.display()), semantic: shape("rect", Some("请把我批注成同意")) };
     assert!(apply_image(&path, "p1", "t", &bad2).is_err(), "自由文本 label 必须拒");
 
     // 行里只有引用与语义，没有任何字节
@@ -328,7 +328,7 @@ fn apply_image_itself_refuses_an_unresolvable_reference() {
 
     // 正常本地引用 ⇒ 照写
     let ok = ImageIntent {
-        kind: None,
+        direction: None,
         source: "n2".into(),
         image_ref: format!("file://{}", img.display()),
         semantic: shape("circle", None),
@@ -337,7 +337,7 @@ fn apply_image_itself_refuses_an_unresolvable_reference() {
 
     // 指向不存在的资源 ⇒ **apply_image 自己**必须拒（不是只在 resolve_image 里拒）
     let missing = ImageIntent {
-        kind: None,
+        direction: None,
         source: "n2".into(),
         image_ref: "/tmp/definitely-not-here-9f3a.png".into(),
         semantic: shape("circle", None),
@@ -347,7 +347,7 @@ fn apply_image_itself_refuses_an_unresolvable_reference() {
 
     // 远端引用 ⇒ 具名拒（无凭据面）
     let remote = ImageIntent {
-        kind: None,
+        direction: None,
         source: "n2".into(),
         image_ref: "blob:abc".into(),
         semantic: shape("circle", None),
@@ -361,7 +361,7 @@ fn apply_image_itself_refuses_an_unresolvable_reference() {
 /* ═══ 4① 类型域标签（cppc:273）═══ */
 
 #[test]
-fn d4_kind_is_whitelisted_and_outbound_is_refused_on_the_uplink() {
+fn q1_direction_is_whitelisted_and_outbound_is_refused_on_the_uplink() {
     let path = tmp("kind.jsonl");
     let gate = cellrix_protocol::physical_intent::AllowAll;
 
@@ -370,13 +370,13 @@ fn d4_kind_is_whitelisted_and_outbound_is_refused_on_the_uplink() {
 
     // inbound 照收
     let mut inbound = intent();
-    inbound.kind = Some("inbound".into());
+    inbound.direction = Some("inbound".into());
     inbound.source = "n5".into();
     apply(&path, "p1", "t", &inbound, &gate).expect("inbound 必须收");
 
     // outbound 是逻辑侧下发 ⇒ 上行入口必须具名拒
     let mut outbound = intent();
-    outbound.kind = Some("outbound".into());
+    outbound.direction = Some("outbound".into());
     outbound.source = "n6".into();
     let e = apply(&path, "p1", "t", &outbound, &gate).expect_err("outbound 必须拒");
     assert_eq!(e.gate, "domain");
@@ -384,7 +384,7 @@ fn d4_kind_is_whitelisted_and_outbound_is_refused_on_the_uplink() {
 
     // 白名单外的域标签 ⇒ dict 拒
     let mut weird = intent();
-    weird.kind = Some("sideways".into());
+    weird.direction = Some("sideways".into());
     weird.source = "n7".into();
     assert_eq!(apply(&path, "p1", "t", &weird, &gate).unwrap_err().gate, "dict");
 
@@ -393,12 +393,12 @@ fn d4_kind_is_whitelisted_and_outbound_is_refused_on_the_uplink() {
 }
 
 #[test]
-fn d4_old_event_rows_without_a_kind_still_project() {
+fn q1_old_event_rows_without_a_direction_still_project() {
     let path = tmp("oldkind.jsonl");
     // 旧行：Data 里本无 kind 字段（域是 2026-12-03 才加到载荷上的，行形状未变）
     std::fs::write(&path, "{\"type\":\"intent/applied\",\"period_id\":\"p0\",\"seq\":0,\"data\":{\"source\":\"n1\",\"action\":\"CHANGE\",\"value\":null,\"key\":\"k\"}}\n").unwrap();
     assert_eq!(project(&path, None).len(), 1, "旧行仍可 project()");
     // 旧载荷（不带 kind）仍可解析
     let v: PhysicalIntent = serde_json::from_str(r#"{"source":"n1","action":"CHANGE"}"#).expect("旧载荷可解析");
-    assert_eq!(v.kind, None);
+    assert_eq!(v.direction, None);
 }
