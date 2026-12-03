@@ -61,6 +61,10 @@ pub struct App {
     /// **仅测试**：强度分项之一 —— `renderer.render` 被调用几次（M1.4）。
     #[cfg(test)]
     pub render_calls: u64,
+    /// **仅测试**：ProveTrack 面板重建次数 —— 它**绕过 `renderer.render`**，
+    /// 所以必须单列，否则会出现「draw 涨、render 强度 0」的假读数（M1.4）。
+    #[cfg(test)]
+    pub prove_track_calls: u64,
     /// ProveTrack: audit-query projection channel (poller -> UI).
     prove_track_rx: Option<mpsc::Receiver<cellrix_protocol::prove_track::ProveTrackQuery>>,
 }
@@ -166,6 +170,8 @@ impl App {
             force_draw_every_round: false,
             #[cfg(test)]
             render_calls: 0,
+            #[cfg(test)]
+            prove_track_calls: 0,
             prove_track_rx: None,
             transport,
             renderer: Renderer::new(),
@@ -565,6 +571,10 @@ impl App {
                 // area (its own grid by proportion); the snapshot-driven
                 // renderer is bypassed entirely.
                 if self.state.active_view() == ActiveView::ProveTrack {
+                    #[cfg(test)]
+                    {
+                        self.prove_track_calls += 1;
+                    }
                     // The audit imprint panel owns the whole main area (its
                     // own grid by proportion); the snapshot-driven renderer
                     // is bypassed. Status bar + chat box still render below.

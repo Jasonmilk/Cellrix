@@ -258,6 +258,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         fetch_call_count: 0,
         force_draw_every_round: false,
         render_calls: 0,
+        prove_track_calls: 0,
         prove_track_rx: None,
     };
     (app, etx, ktx)
@@ -649,23 +650,63 @@ async fn report_for(always_draw: bool, script: Vec<Script>) -> TrackReport {
 
 #[tokio::test]
 async fn dual_report_idle_heartbeats_do_not_draw() {
-    // 脚本：1 个首帧 + 9 个同内容 Heartbeat ⇒ 改前（每轮必画）= 10 帧；改后（按需）= 1 帧
-    let script = || {
-        let mut v = vec![Script::Snap(frame("n1", "Panel"))];
-        for _ in 0..9 {
-            v.push(Script::Heartbeat);
+    /* 判据用**逐步累积**（每个心跳之后累计画了几帧），不用收尾总数 ——
+     * 收尾（`StreamError("closed")` 前的 set_error）会掺进 0–3 帧，实测有过 1/2/4 的波动。 */
+    let counter = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed = Arc::new(Mutex::new(Vec::<usize>::new()));
+    let (mut app, etx, _ktx) = test_app();
+    let (obs, ctr) = (observed.clone(), counter.clone());
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        {
+            let mut g = obs.lock().await;
+            g.push(ctr.load(std::sync::atomic::Ordering::SeqCst)); // 首帧后
         }
-        v
-    };
-    let after = report_for(false, script()).await; // 改后：按需
-    let before = report_for(true, script()).await; // 改前等价：每轮无条件画
-    println!(
-        "双报告（1 首帧 + 9 同内容心跳）\n  改前(无条件画): draw={} render={}\n  改后(按需)   : draw={} render={}",
-        before.draws, before.render_calls, after.draws, after.render_calls
+        for _ in 0..9 {
+            etx.send(AgentEvent::Heartbeat { epoch: 0 }).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+            let mut g = obs.lock().await;
+            g.push(ctr.load(std::sync::atomic::Ordering::SeqCst)); // 每个心跳后
+        }
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let backend = RecordingBackend::new(80, 24, counter);
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+
+    let seq = observed.lock().await.clone();
+    println!("双报告（逐步累积帧数，10 个观测点）: {seq:?}");
+    println!("  强度：renderer.render = {}（ProveTrack 面板 = {}）",
+        app.render_calls, app.prove_track_calls);
+    assert_eq!(seq.len(), 10, "10 个观测点");
+    assert!(
+        seq.iter().all(|&d| d == 1),
+        "首帧之后 9 个同内容心跳都不得重画（逐步累积应恒为 1）；实得 {seq:?}"
     );
-    // **空闲窗口 draw=0**：改后除首帧外不得再画
-    assert_eq!(after.draws, 1, "空闲窗口：1 首帧后 9 个同内容心跳不得重画（实得 {}）", after.draws);
-    assert_eq!(after.render_calls, 1, "强度同轴：render 也只该 1 次（实得 {}）", after.render_calls);
-    // 对照：改前等价形态确实每轮都画
-    assert!(before.draws > after.draws, "改前必须更多（before={} after={}）", before.draws, after.draws);
+    assert_eq!(app.prove_track_calls, 0, "本轮视图不是 ProveTrack ⇒ 该面板不得重建");
+}
+
+/* ═══ M1.4 强度分项：ProveTrack 面板**绕过 renderer**，必须单列 ═══
+ * 否则会出现「draw 涨、renderer 强度 0」的假读数（件癸 3c 明确禁的那条）。
+ */
+#[tokio::test]
+async fn the_audit_panel_is_counted_even_when_the_renderer_is_bypassed() {
+    let (mut app, etx, ktx) = test_app();
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+        // 切到 ProveTrack 视图（Ctrl+E 一次）
+        ktx.send(Event::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)))
+            .await
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(90)).await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let ctr = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let _ = run_until_closed(&mut app, 80, 24, ctr).await;
+    injector.await.unwrap();
+    assert!(app.prove_track_calls >= 1, "切到审计面板后该面板必须被重建（实得 {}）", app.prove_track_calls);
+    println!("强度分项：renderer.render={} · prove_track={}", app.render_calls, app.prove_track_calls);
 }
