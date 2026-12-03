@@ -139,3 +139,18 @@ async fn a_declared_confirm_button_dispatches_without_a_magic_action_id() {
     assert!(rows.contains("high_risk_write"), "reason_scope 必须进事实：{rows}");
     assert!(rows.contains("approve_change"), "来源取 agent 声明的 action_id：{rows}");
 }
+
+/* ═══ 件丙 C 硬要求：三态 `accept | reject | cancel`，且 cancel 与 reject 可区分 ═══ */
+
+#[tokio::test]
+async fn the_third_state_cancel_writes_nothing_and_is_distinguishable_from_reject() {
+    let p = stream("cancel.jsonl");
+    let mut state = state_with_confirm_button();
+    state.set_intent_sink(Some((p.clone(), "pc".into(), "t".into(), Some("cancel".into()))));
+    press_enter(&mut state).await;
+    assert!(!p.exists(), "cancel 不得落行");
+    let err = state.error().unwrap_or_default();
+    assert!(err.contains("拒绝[cancel]"), "必须是 cancel 这一态：{err}");
+    assert!(err.contains("已取消"), "理由必须说清是撤回：{err}");
+    assert!(!err.contains("拒绝[confirm]"), "cancel 不得冒充 reject：{err}");
+}

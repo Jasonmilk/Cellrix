@@ -359,11 +359,19 @@ impl InputHandler {
                                                 intent_hint: None,
                                             };
                                             // 门：`reject:<理由>` 时具名拒；空理由不得静默（与 CLI 同判据）
+                                            /* 三态（件丙 C）：`cancel` 是**第三态**，与 reject 可区分 ——
+                                             * 不落行，但 `gate:"cancel"`、理由「已取消」；不复用空理由判据。 */
+                                            let cancelled = gate_spec.as_deref() == Some("cancel");
                                             let reject_reason = gate_spec
                                                 .as_deref()
                                                 .and_then(|g| g.strip_prefix("reject:"))
                                                 .map(|r| r.trim().to_string());
-                                            let result = match &reject_reason {
+                                            let result = if cancelled {
+                                                Err(cellrix_protocol::physical_intent::Refusal {
+                                                    gate: "cancel".into(),
+                                                    reason: "已取消（cancel）：人撤回，未落行".into(),
+                                                })
+                                            } else { match &reject_reason {
                                                 Some(r) if r.is_empty() => Err(
                                                     cellrix_protocol::physical_intent::Refusal {
                                                         gate: "confirm".into(),
@@ -380,7 +388,7 @@ impl InputHandler {
                                                         &path, &period, &time, &intent, &gate,
                                                     )
                                                 }
-                                            };
+                                            }};
                                             match result {
                                                 Ok(a) => crate::app::writers::set_error(
                                                     &mut state,

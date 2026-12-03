@@ -256,9 +256,13 @@ fn apply_intent_file(
     /* 确认门：CLI 调用即"人已确认"（**真人确认 UI 未做** —— 具名）。
      * `--intent-confirm reject:<理由>` 让"门能拒"这件事在产品路径上可判定：
      * 拒绝带 `gate:"confirm"` 与理由，且**一行都不写**。 */
+    /* 三态（件丙 C 硬要求）：`accept`（默认 allow）· `reject:<理由>` · **`cancel`**。
+     * cancel 与 reject **必须可区分**：前者是"人改主意了"，后者是"门拒了这次意图"；
+     * 两者都不落行，但退回的 `gate` 不同（`cancel` vs `confirm`），不得混用空理由判据。 */
     enum CliGate<'a> {
         Allow,
         Reject(&'a str),
+        Cancel,
     }
     impl cellrix_protocol::physical_intent::ConfirmGate for CliGate<'_> {
         fn confirm(
@@ -267,6 +271,10 @@ fn apply_intent_file(
         ) -> Result<(), cellrix_protocol::physical_intent::Refusal> {
             match self {
                 CliGate::Allow => Ok(()),
+                CliGate::Cancel => Err(cellrix_protocol::physical_intent::Refusal {
+                    gate: "cancel".into(),
+                    reason: "已取消（cancel）：人撤回，未落行".into(),
+                }),
                 CliGate::Reject(why) => Err(cellrix_protocol::physical_intent::Refusal {
                     gate: "confirm".into(),
                     reason: (*why).into(),
@@ -276,13 +284,14 @@ fn apply_intent_file(
     }
     let gate = match confirm {
         None | Some("allow") => CliGate::Allow,
+        Some("cancel") => CliGate::Cancel,
         Some(spec) => match spec.strip_prefix("reject:") {
             // 空理由 = 静默丢弃的同义词（库层头注同句）⇒ 必须具名拒，不许写空 reason。
             Some(why) if why.trim().is_empty() => anyhow::bail!(
                 "--intent-confirm reject: 的理由不得为空（空理由的拒绝与静默丢弃同义）：{spec:?}"
             ),
             Some(why) => CliGate::Reject(why),
-            None => anyhow::bail!("--intent-confirm 只接受 allow 或 reject:<理由>，实得：{spec:?}"),
+            None => anyhow::bail!("--intent-confirm 只接受 allow / cancel / reject:<理由>，实得：{spec:?}"),
         },
     };
     let mut applied = 0usize;
@@ -424,7 +433,7 @@ enum Command {
         intent_period: Option<String>,
         #[arg(long, help = "TUI 确认落点：显式时间（必填，CLI 不读钟）")]
         intent_time: Option<String>,
-        #[arg(long, help = "TUI 确认门：allow（默认）或 reject:<理由>")]
+        #[arg(long, help = "TUI 确认门：allow（默认）/ cancel / reject:<理由>")]
         intent_confirm: Option<String>,
         #[arg(long, default_value_t = 200, help = "ProveTrack poll window: newest N chain entries per fetch (CLI contract default)")]
         tuck_limit: usize,
