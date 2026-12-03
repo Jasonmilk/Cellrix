@@ -765,3 +765,60 @@ async fn the_total_trend_falls_across_windows() {
         "改前等价形态每窗都应画满（实得 {before:?}）"
     );
 }
+
+/* ═══ M5.3（只读读数，不改行为）：把焦点契约的**现行为**钉成读数 ═══
+ *
+ * 两条实测（下面各一条断言）：
+ *  ① `Tab` 在数据 keymap 里绑的是 `cycle_interaction_mode` ⇒ **不移动焦点**、也**不置**
+ *     `focus_user_set`（旧的 `key_map.focus_next` 分支被 `handled` 短路跳过）。
+ *  ② 推荐焦点只在**首帧**（当前焦点为空）时生效；一旦当前焦点有效，`rebuild` 会保留它
+ *     ⇒ agent 后续改推荐**不会**移动焦点（与 `focus_user_set` 无关）。
+ */
+#[tokio::test]
+async fn tab_cycles_mode_and_does_not_touch_the_focus_latch() {
+    let (mut app, etx, ktx) = test_app();
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+        ktx.send(Event::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let ctr = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mode_before = app.interaction_mode;
+    let _ = run_until_closed(&mut app, 80, 24, ctr).await;
+    injector.await.unwrap();
+    println!(
+        "M5.3 读数①：Tab 后 interaction_mode {} → {} · focus_user_set={}",
+        mode_before.as_str(), app.interaction_mode.as_str(), app.state.focus_user_set()
+    );
+    assert_ne!(app.interaction_mode, mode_before, "Tab 必须切模式（数据 keymap 的实际绑定）");
+    assert!(!app.state.focus_user_set(), "Tab **不**置焦点闩（置位点只在鼠标/切槽/旧键路径）");
+}
+
+#[tokio::test]
+async fn the_recommendation_only_applies_on_the_first_frame() {
+    use cellrix_protocol::{IntentApplier as IA, NodeType};
+    let mk = |first_focus: &str| {
+        let mut s = IA::snapshot("ready");
+        for id in ["a", "b"] {
+            IA::push_node(&mut s, IA::node(id, NodeType::TextPanel, id, serde_json::json!("body")));
+        }
+        IA::set_active_focus(&mut s, Some(first_focus.into()));
+        s
+    };
+    let (mut app, etx, _ktx) = test_app();
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(mk("a"))).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+        etx.send(AgentEvent::Snapshot(mk("b"))).await.unwrap(); // 改推荐
+        tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let ctr = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let _ = run_until_closed(&mut app, 80, 24, ctr).await;
+    injector.await.unwrap();
+    let focused = app.state.focus_manager().current_focus().map(|s| s.to_string());
+    println!("M5.3 读数②：首帧推荐 a、后续推荐 b ⇒ 实际焦点 = {focused:?}");
+    assert_eq!(focused.as_deref(), Some("a"), "有效焦点会被保留；推荐只在首帧生效");
+}
