@@ -3,9 +3,88 @@ use std::collections::HashMap;
 use cellrix_protocol::{ActionRequest, ViewHash};
 use cellrix_layout::{LayoutEngine, LayoutRequest, FocusManager, LayoutConfig};
 use cellrix_transport::{CapTransport, StdioTransport, UdsTransport, UdsRole, AgentEvent};
-use cellrix_ui::App;
+use cellrix_ui::{grid_hash, paint_a, paint_a_with_clock, paint_b, rows, App};
 use std::path::PathBuf;
 use tokio_stream::StreamExt;
+
+
+/// 条件 3② · **产品展示运行路径**消费 slice（2026-12-03 重裁授权；`CONVERGENCE:123` 登记制）。
+///
+/// 登记：既有子命令 `snapshot` 的**参数分支**（未新增子命令 / 端口 / route / 常驻进程 ⇒ 面计数不变）。
+/// 输入 = `anaphase GET /v1/sessions?root=<id>` 的产出（`slice_of`/`slice_from`，`convergence.rs:627`/`:704`）。
+/// 输出 = 展示层 `rows()` 的核心投影 + 两个 painter 的 hash（同源双投影 diff 空）+ 每个元素的 (行, 列) 地址。
+fn print_slice_snapshot(
+    path: &std::path::Path,
+    width: u16,
+    height: u16,
+    clock: Option<u64>,
+) -> anyhow::Result<()> {
+    let raw = std::fs::read_to_string(path)
+        .map_err(|e| anyhow::anyhow!("读不到 slice JSON（{}）：{e}", path.display()))?;
+    let v: serde_json::Value = serde_json::from_str(&raw).map_err(|e| anyhow::anyhow!("slice JSON 解析失败：{e}"))?;
+    let arr = v.get("periods").cloned().unwrap_or(v.clone());
+    let elems = arr.as_array().ok_or_else(|| anyhow::anyhow!("slice JSON 既不是数组也没有 periods[]"))?;
+
+    // 判据①的反面：无 id / 重复 id 必须被拒（拒绝要具名，不静默）
+    let mut seen = std::collections::HashSet::new();
+    let mut snap = cellrix_protocol::IntentApplier::snapshot("slice");
+    let mut ids: Vec<String> = Vec::new();
+    for e in elems {
+        let period_id = e.get("period_id").and_then(|x| x.as_str()).unwrap_or("");
+        if period_id.is_empty() {
+            anyhow::bail!("切片元素没有 period_id：无法在 grid 里寻址");
+        }
+        if !seen.insert(period_id.to_string()) {
+            anyhow::bail!("period_id 重复：{period_id}");
+        }
+        let job_id = e.get("job_id").and_then(|x| x.as_str()).unwrap_or("");
+        let line = format!(
+            "{} -> {} | {}..{} · {} events",
+            period_id,
+            job_id,
+            e.get("first_ts").and_then(|x| x.as_str()).unwrap_or(""),
+            e.get("last_ts").and_then(|x| x.as_str()).unwrap_or(""),
+            e.get("count").and_then(|x| x.as_u64()).unwrap_or(0)
+        );
+        cellrix_protocol::IntentApplier::push_node(
+            &mut snap,
+            cellrix_protocol::IntentApplier::node(
+                period_id,
+                cellrix_protocol::NodeType::TextPanel,
+                job_id,
+                serde_json::Value::String(line),
+            ),
+        );
+        ids.push(period_id.to_string());
+    }
+
+    let core = rows(&snap);
+    let h = height.max((core.len() + 1) as u16);
+    let a = paint_a(&core, width as usize, h as usize);
+    let b = paint_b(&core, width as usize, h as usize);
+    println!("=== Slice ===");
+    println!("Source: {}", path.display());
+    println!("Elements: {}", ids.len());
+    println!("Nodes: {}", snap.semantic_tree().len());
+    println!("Rows: {} (status 1 + elements {})", core.len(), ids.len());
+    println!("Grid: {}x{}", width, h);
+    println!("grid_hash(paint_a) = {:#018x}", grid_hash(&a));
+    println!("grid_hash(paint_b) = {:#018x}", grid_hash(&b));
+    println!("two_painters_agree = {}", a == b);
+    if let Some(stamp) = clock {
+        let poisoned = paint_a_with_clock(&core, width as usize, h as usize, stamp);
+        println!("clock={stamp} grid_hash(poisoned) = {:#018x}", grid_hash(&poisoned));
+        println!("clock_detected = {}", grid_hash(&poisoned) != grid_hash(&a));
+    }
+    println!("\n=== Addressable (row, col) ===");
+    for (i, id) in ids.iter().enumerate() {
+        let label_len = snap.semantic_tree()[i].label().chars().count();
+        let col = 1 + label_len + 3;
+        let got: String = a[i + 1].iter().skip(col).take(id.chars().count()).collect();
+        println!("  row={} col={} id={} ok={}", i + 1, col, id, got == *id);
+    }
+    Ok(())
+}
 
 #[derive(Parser)]
 #[command(name = "cellrix-cli")]
@@ -65,6 +144,10 @@ enum Command {
         width: u16,
         #[arg(long, default_value = "24", help = "Terminal height for layout")]
         height: u16,
+        #[arg(long, help = "Read a session slice JSON (GET /v1/sessions?root= 的产出) instead of connecting; renders it through the display projection")]
+        slice_file: Option<PathBuf>,
+        #[arg(long, help = "Debug: let a clock into the painter (proves the render-purity criterion can go red)")]
+        slice_clock: Option<u64>,
     },
     /// Test action sending (via connect then send_action)
     Action {
@@ -136,7 +219,11 @@ async fn main() -> anyhow::Result<()> {
             let (manifest, _stream) = transport.connect().await?;
             println!("{:#?}", manifest);
         }
-        Command::Snapshot { mode, exec, socket, width, height } => {
+        Command::Snapshot { mode, exec, socket, width, height, slice_file, slice_clock } => {
+            if let Some(path) = slice_file {
+                print_slice_snapshot(&path, width, height, slice_clock)?;
+                return Ok(());
+            }
             let mut transport = create_transport(mode, exec, socket, UdsRole::Client).await?;
             let (_manifest, mut stream) = transport.connect().await?;
 
