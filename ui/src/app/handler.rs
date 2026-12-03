@@ -322,6 +322,62 @@ impl InputHandler {
                                     .unwrap_or("unknown")
                                     .to_string();
 
+                                /* 2026-12-03（件乙''·格 3①）：**真人确认**走既有派发。
+                                 * 三样都由调用方显式给（流路径 / period / 时间 + 门规格），
+                                 * 这里不读 env、不读钟；写的是库层唯一入口 `apply()`。 */
+                                if action_id == "confirm_intent" || action_id == "reject_intent" {
+                                    let sink = state.intent_sink().cloned();
+                                    match sink {
+                                        None => crate::app::writers::set_error(
+                                            &mut state,
+                                            Some("未注入 intent 流：确认按钮不落行（--intent-stream/--intent-period/--intent-time）".into()),
+                                        ),
+                                        Some((path, period, time, gate_spec)) => {
+                                            let intent = cellrix_protocol::physical_intent::PhysicalIntent {
+                                                kind: Some("inbound".into()),
+                                                source: action_id.clone(),
+                                                action: "ACTIVATE".into(),
+                                                value: serde_json::json!({"by": "human", "via": "tui"}),
+                                                intent_hint: None,
+                                            };
+                                            // 门：`reject:<理由>` 时具名拒；空理由不得静默（与 CLI 同判据）
+                                            let reject_reason = gate_spec
+                                                .as_deref()
+                                                .and_then(|g| g.strip_prefix("reject:"))
+                                                .map(|r| r.trim().to_string());
+                                            let result = match &reject_reason {
+                                                Some(r) if r.is_empty() => Err(
+                                                    cellrix_protocol::physical_intent::Refusal {
+                                                        gate: "confirm".into(),
+                                                        reason: "空理由的拒绝与静默丢弃同义".into(),
+                                                    },
+                                                ),
+                                                Some(r) => Err(cellrix_protocol::physical_intent::Refusal {
+                                                    gate: "confirm".into(),
+                                                    reason: r.clone(),
+                                                }),
+                                                None => {
+                                                    let gate = cellrix_protocol::physical_intent::AllowAll;
+                                                    cellrix_protocol::physical_intent::apply(
+                                                        &path, &period, &time, &intent, &gate,
+                                                    )
+                                                }
+                                            };
+                                            match result {
+                                                Ok(a) => crate::app::writers::set_error(
+                                                    &mut state,
+                                                    Some(format!("confirmed {} (appended={})", a.id, a.appended)),
+                                                ),
+                                                Err(e) => crate::app::writers::set_error(
+                                                    &mut state,
+                                                    Some(format!("拒绝[{}]: {}", e.gate, e.reason)),
+                                                ),
+                                            }
+                                        }
+                                    }
+                                    return Ok(None);
+                                }
+
                                 let needs_input = node.content()
                                     .get("needs_input")
                                     .and_then(|v| v.as_bool())
@@ -578,3 +634,7 @@ mod tests {
         assert_eq!(*sent.lock().unwrap(), vec!["ping"]);
     }
 }
+
+#[cfg(test)]
+#[path = "handler_confirm_tests.rs"]
+mod confirm_intent_tests;

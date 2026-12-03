@@ -55,6 +55,15 @@ pub struct App {
 }
 
 impl App {
+    /// 显式注入「人确认」落点（2026-12-03 件乙''·格 B）。**新增式**公开方法，
+    /// 不改既有字段与签名；参数由 CLI 的参数分支提供，不经 env、不读钟。
+    pub fn set_intent_sink(
+        &mut self,
+        v: Option<(std::path::PathBuf, String, String, Option<String>)>,
+    ) {
+        self.state.set_intent_sink(v);
+    }
+
     pub async fn new(mut transport: Box<dyn CapTransport>) -> Result<Self, UiError> {
         let (manifest, raw_stream) = transport.connect().await?;
 

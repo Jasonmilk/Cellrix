@@ -153,6 +153,15 @@ impl SliceTransport {
             .ok_or_else(|| anyhow::anyhow!("slice JSON 既不是数组也没有 periods[]"))?;
 
         let mut snap = cellrix_protocol::IntentApplier::snapshot("slice");
+        /* 格 A：**可寻址确认节点**放在最前 —— 它是首个 focusable，TUI 启动即聚焦，
+         * pty 里按一次 Enter 就命中（不靠猜焦点顺序）。 */
+        let confirm = cellrix_protocol::IntentApplier::node(
+            "000-confirm-intent",
+            cellrix_protocol::NodeType::ActionButton,
+            "确认这次操作",
+            serde_json::json!({"action_id": "confirm_intent"}),
+        );
+        cellrix_protocol::IntentApplier::push_node(&mut snap, confirm);
         let mut seen = std::collections::HashSet::new();
         for e in elems {
             let period_id = e.get("period_id").and_then(|x| x.as_str()).unwrap_or("");
@@ -409,6 +418,14 @@ enum Command {
         tuck_key: Option<String>,
         #[arg(long, help = "Render a session slice JSON (GET /v1/sessions?root= 的产出) in this TUI instead of connecting to an agent")]
         slice_file: Option<PathBuf>,
+        #[arg(long, help = "TUI 确认落点：事件流路径（与 --intent-period/--intent-time 同时给才生效）")]
+        intent_stream: Option<PathBuf>,
+        #[arg(long, help = "TUI 确认落点：period id（行地址前缀）")]
+        intent_period: Option<String>,
+        #[arg(long, help = "TUI 确认落点：显式时间（必填，CLI 不读钟）")]
+        intent_time: Option<String>,
+        #[arg(long, help = "TUI 确认门：allow（默认）或 reject:<理由>")]
+        intent_confirm: Option<String>,
         #[arg(long, default_value_t = 200, help = "ProveTrack poll window: newest N chain entries per fetch (CLI contract default)")]
         tuck_limit: usize,
     },
@@ -499,12 +516,21 @@ async fn main() -> anyhow::Result<()> {
                 .map_err(|e| anyhow::anyhow!("audit fetch failed: {e:?}"))?;
             println!("{}", serde_json::to_string(&got)?);
         }
-        Command::Run { mode, exec, socket, anaphase_endpoint, tuck_endpoint, tuck_key, tuck_limit, slice_file } => {
+        Command::Run { mode, exec, socket, anaphase_endpoint, tuck_endpoint, tuck_key, tuck_limit, slice_file, intent_stream, intent_period, intent_time, intent_confirm } => {
             let transport: Box<dyn CapTransport> = match slice_file {
                 Some(path) => Box::new(SliceTransport::new(&path)?),
                 None => create_transport(mode, exec, socket, UdsRole::Server).await?,
             };
             let mut app = App::new(transport).await?;
+            /* 格 B：确认落点**显式注入**（不读 env、不读钟）。三件必须同时给；
+             * 缺一就报错而不是悄悄不落行 —— 静默不落行与"确认了"无法区分。 */
+            if let Some(stream) = intent_stream {
+                let period = intent_period.ok_or_else(|| anyhow::anyhow!("--intent-period 与 --intent-stream 必须同时给"))?;
+                let time = intent_time.ok_or_else(|| anyhow::anyhow!("--intent-time 必填：事件流的时间只能由调用方注入，TUI 不读钟"))?;
+                app.set_intent_sink(Some((stream, period, time, intent_confirm)));
+            } else if intent_period.is_some() || intent_time.is_some() {
+                anyhow::bail!("--intent-period / --intent-time 必须与 --intent-stream 一起给");
+            }
             // Candidate G: attach the cockpit poller when an endpoint is given.
             if let Some(ep) = anaphase_endpoint.as_deref().filter(|s| !s.is_empty()) {
                 app.attach_cockpit(

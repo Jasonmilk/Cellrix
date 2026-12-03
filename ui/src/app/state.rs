@@ -45,6 +45,9 @@ pub struct AppState {
     error: Option<String>,
     focus_manager: FocusManager,
     last_heartbeat: Instant,
+    /// 人确认落点（2026-12-03）：`(stream_path, period_id, time, gate_spec)`。
+    /// **只由调用方显式注入**（CLI `--intent-*`），不从 env 隐式取、不读钟（`VISION:442`）。
+    intent_sink: Option<(std::path::PathBuf, String, String, Option<String>)>,
     slot_nodes: HashMap<String, Vec<String>>,
     active_slot_nodes: HashMap<String, String>,
     /// Slots the driver explicitly switched with Tab. Their cached active
@@ -122,6 +125,15 @@ impl AppState {
 
 impl AppState {
     /// Creates a new AppState initialized with the bootstrap agent.
+    /// 显式注入确认落点（CLI 传给 App，不经 env）。
+    pub fn set_intent_sink(&mut self, v: Option<(std::path::PathBuf, String, String, Option<String>)>) {
+        self.intent_sink = v;
+    }
+    /// 只读访问（handler 用）。
+    pub fn intent_sink(&self) -> Option<&(std::path::PathBuf, String, String, Option<String>)> {
+        self.intent_sink.as_ref()
+    }
+
     pub fn new(bootstrap_agent: String) -> Self {
         let mut active_agents = Vec::new();
         let current_agent = Some(bootstrap_agent.clone());
@@ -135,6 +147,7 @@ impl AppState {
             error: None,
             focus_manager: FocusManager::new(),
             last_heartbeat: Instant::now(),
+            intent_sink: None,
             slot_nodes: HashMap::new(),
             active_slot_nodes: HashMap::new(),
             manual_slot_overrides: std::collections::HashSet::new(),
