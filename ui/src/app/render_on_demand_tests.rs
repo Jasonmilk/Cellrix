@@ -3,7 +3,7 @@
 //! 载体登记（`CONVERGENCE:123` 重裁注）：既有 `cellrix-ui` crate 内新增测试文件；面计数不变。
 //! 不需要静默对端、不启动 mock-agent、不新端口/进程。
 
-use super::{input_event_needs_draw, should_redraw, should_redraw_gate, view_identity};
+use super::{input_event_needs_draw, should_redraw_gate, view_identity};
 use cellrix_protocol::{IntentApplier, NodeType, SemanticSnapshot};
 
 fn snap(label: &str) -> SemanticSnapshot {
@@ -29,7 +29,7 @@ fn the_same_content_under_a_new_epoch_does_not_redraw() {
     let h1 = view_identity(&a, 80, 24);
     let h2 = view_identity(&b, 80, 24);
     assert_eq!(h1, h2, "同内容不同 epoch ⇒ 视图身份必须相同");
-    assert!(!should_redraw(Some(h1), h2, false, false), "无触发 ⇒ 不得重画");
+    assert!(!should_redraw_gate(Some(h1), h2, false, false, false, false), "无触发 ⇒ 不得重画");
 }
 
 /* 反样本：内容变 ⇒ 必须重画 */
@@ -38,28 +38,28 @@ fn changed_content_does_redraw() {
     let h1 = view_identity(&snap("Panel"), 80, 24);
     let h2 = view_identity(&snap("Panel changed"), 80, 24);
     assert_ne!(h1, h2, "内容变 ⇒ 身份必须变");
-    assert!(should_redraw(Some(h1), h2, false, false), "内容变 ⇒ 必须重画");
+    assert!(should_redraw_gate(Some(h1), h2, false, false, false, false), "内容变 ⇒ 必须重画");
 }
 
 /* ② 首帧必画（不得白屏） */
 #[test]
 fn the_first_frame_always_draws() {
     let h = view_identity(&snap("Panel"), 80, 24);
-    assert!(should_redraw(None, h, false, false), "首帧必须画");
+    assert!(should_redraw_gate(None, h, false, false, false, false), "首帧必须画");
 }
 
 /* ③ 输入事件 ⇒ 必须重画（体验完整性不得牺牲） */
 #[test]
 fn an_input_event_redraws_even_when_content_is_unchanged() {
     let h = view_identity(&snap("Panel"), 80, 24);
-    assert!(should_redraw(Some(h), h, true, false), "输入事件必须重画");
+    assert!(should_redraw_gate(Some(h), h, false, false, false, true), "输入事件必须重画");
 }
 
 /* ④ 可靠性事件（心跳超时 / StreamError / 断流）⇒ 必须重画，错误要显形 */
 #[test]
 fn a_reliability_event_redraws() {
     let h = view_identity(&snap("Panel"), 80, 24);
-    assert!(should_redraw(Some(h), h, false, true), "可靠性事件必须重画");
+    assert!(should_redraw_gate(Some(h), h, false, false, true, false), "可靠性事件必须重画");
 }
 
 /* ⑤ 尺寸变化改变视图身份（resize 也必须画） */

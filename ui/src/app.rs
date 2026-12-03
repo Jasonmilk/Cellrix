@@ -110,16 +110,6 @@ pub fn input_event_needs_draw(ev: &crossterm::event::Event) -> bool {
     )
 }
 
-/// **遗留判据（四参，无 error 双沿）**：主循环已改用 [`should_redraw_gate`]（六参）。
-/// 保留仅为历史测试引用，新代码不得再调它。
-/// - 首帧（`last.is_none()`）必画，不得白屏
-/// - 视图身份变化 ⇒ 画
-/// - 输入事件（key/mouse/resize）⇒ 画（体验完整性不得牺牲）
-/// - 可靠性事件（心跳超时 / StreamError / 断流）⇒ 画（错误必须显形）
-pub fn should_redraw(last: Option<u64>, current: u64, input_dirty: bool, reliability: bool) -> bool {
-    last.is_none() || last != Some(current) || input_dirty || reliability
-}
-
 impl App {
     /// 显式注入「人确认」落点（2026-12-03 件乙''·格 B）。**新增式**公开方法，
     /// 不改既有字段与签名；参数由 CLI 的参数分支提供，不经 env、不读钟。
@@ -229,9 +219,12 @@ impl App {
         result
     }
 
-    async fn run_loop(
+    /// 主循环：**对 backend 泛型**（2026-12-04 件子·2b）。类型参数不是状态 ——
+    /// `AppState` 一个字段都没加；生产路径仍由 `run()` 传入 `CrosstermBackend<Stdout>`，
+    /// 逐字不变；测试可注入 `Terminal<TestBackend>` 驱动**真实循环**。
+    pub(crate) async fn run_loop<B: ratatui::backend::Backend>(
         &mut self,
-        terminal: &mut Terminal<ratatui::backend::CrosstermBackend<std::io::Stdout>>,
+        terminal: &mut Terminal<B>,
     ) -> Result<(), UiError> {
         /* 水位：**循环局部派生值**，AppState 零新增（禁令 1）。 */
         let mut last_identity: Option<u64> = None;
