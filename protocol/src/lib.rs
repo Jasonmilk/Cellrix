@@ -23,6 +23,8 @@ mod bypass;
 mod intent;
 mod interaction_mode;
 pub mod mode_event;
+/// CPPC v2.2.0 接口 1 的第一格（PhysicalIntent + apply() 唯一入口）。
+pub mod physical_intent;
 mod bypass_macro;
 mod view_hash;
 mod parser;
