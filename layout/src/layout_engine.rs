@@ -211,14 +211,16 @@ impl LayoutEngine {
             let peers = &by_slot[slot_id];
             let n = peers.len().max(1) as u16;
             let idx = peers.iter().position(|x| x == node_id).unwrap_or(0) as u16;
-            // 纵向等分：高度按 n 切，最后一块吃掉余数（总高度不变）
-            let base = slot_rect.height / n;
-            let rem = slot_rect.height % n;
-            let h = base + u16::from(idx + 1 == n) * rem;
-            let y = slot_rect.y + idx * base;
+            /* **横向**等分（2026-12-04 件庚·格 1 纠偏）：owner 的「物理上同行、被框隔开」是
+             * 同一 y 行、左右并排（不同 x、同 y、同 height）。上一版切的是高度（上下堆叠），
+             * 方向反了 —— 夹具自证同行必须 `y` 相等。宽度按 n 切，最后一块吃余数，总宽不变。 */
+            let base_w = slot_rect.width / n;
+            let rem_w = slot_rect.width % n;
+            let w = base_w + u16::from(idx + 1 == n) * rem_w;
+            let x = slot_rect.x + idx * base_w;
             node_rects.push((
                 node_id.clone(),
-                LayoutRect { x: slot_rect.x, y, width: slot_rect.width, height: h },
+                LayoutRect { x, y: slot_rect.y, width: w, height: slot_rect.height },
             ));
         }
 
@@ -575,7 +577,7 @@ mod tests {
             .compute(&LayoutRequest {
                 snapshot: snap,
                 manifest: None,
-                terminal_width: 80,
+                terminal_width: 81,
                 terminal_height: 24,
                 zen_focus_node_id: None,
                 active_overrides: HashMap::new(),
@@ -586,11 +588,20 @@ mod tests {
         let b = out.node_rects.iter().find(|(id, _)| id == "boxB-node").map(|(_, r)| *r);
         let (a, b) = (a.expect("A 有 rect"), b.expect("B 有 rect"));
         assert_ne!(a, b, "同 slot 两节点不得共享同一矩形：{a:?} == {b:?}");
-        // 纵向等分：同宽、同 x、y 不重叠、总高度 = slot 高度
-        assert_eq!(a.x, b.x);
-        assert_eq!(a.width, b.width);
-        assert!(a.y + a.height <= b.y || b.y + b.height <= a.y, "两块不得重叠");
-        assert_eq!(a.height + b.height, out.slot_rects.iter().map(|(_, r)| r.height).max().unwrap_or(0).max(a.height + b.height));
+        /* 同行并排（件庚纠偏后的真判据）：同 y、同 height、x 不同且不重叠、宽度守恒。
+         * 这里刻意不写任何含「左边等于自身」的表达式 —— 那种等式恒真、测不到东西。 */
+        assert_eq!(a.y, b.y, "必须真的同行（同 y）：{a:?} vs {b:?}");
+        assert_eq!(a.height, b.height, "同行必须同高：{a:?} vs {b:?}");
+        assert_ne!(a.x, b.x, "左右并排 ⇒ x 必须不同");
+        assert!(a.x + a.width <= b.x, "两块不得重叠：{a:?} vs {b:?}");
+        let slot = out
+            .slot_rects
+            .iter()
+            .find(|(_, r)| r.y == a.y && r.x == a.x)
+            .map(|(_, r)| *r)
+            .expect("必须能找回它所属的 slot rect");
+        assert_eq!(a.x, slot.x, "首块左边界 == slot 左边界");
+        assert_eq!(b.x + b.width, slot.x + slot.width, "末块右边界 == slot 右边界（宽度守恒）");
     }
 
     /* 框选：只取命中框自己的内容，不把同行其它框卷进来 */
