@@ -268,6 +268,10 @@ fn apply_intent_file(
     let gate = match confirm {
         None | Some("allow") => CliGate::Allow,
         Some(spec) => match spec.strip_prefix("reject:") {
+            // 空理由 = 静默丢弃的同义词（库层头注同句）⇒ 必须具名拒，不许写空 reason。
+            Some(why) if why.trim().is_empty() => anyhow::bail!(
+                "--intent-confirm reject: 的理由不得为空（空理由的拒绝与静默丢弃同义）：{spec:?}"
+            ),
             Some(why) => CliGate::Reject(why),
             None => anyhow::bail!("--intent-confirm 只接受 allow 或 reject:<理由>，实得：{spec:?}"),
         },
