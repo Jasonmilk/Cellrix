@@ -62,6 +62,10 @@ pub struct Applied {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PhysicalIntent {
+    /// 方向域（`cppc-v2.2.0.md:273`）：`inbound`（上行：物理层 → 逻辑层）/ `outbound`（下行）。
+    /// 缺省 = 未声明（旧载荷不带此键，`deny_unknown_fields` 下必须显式列出来才能收）。
+    #[serde(default)]
+    pub kind: Option<String>,
     pub source: String,
     pub action: String,
     #[serde(default)]
@@ -85,6 +89,9 @@ pub struct IntentHint {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImageIntent {
+    /// 同 `PhysicalIntent::kind`（`cppc:273` 的域前缀）。
+    #[serde(default)]
+    pub kind: Option<String>,
     pub source: String,
     pub image_ref: String,
     pub semantic: Semantic,
@@ -140,7 +147,25 @@ pub fn degradation(intent: &PhysicalIntent) -> Option<&'static str> {
     }
 }
 
+const KINDS: [&str; 2] = ["inbound", "outbound"];
+
+fn check_kind(kind: Option<&str>) -> Result<(), Refusal> {
+    if let Some(k) = kind {
+        if !in_dict(&KINDS, k) {
+            return Err(refuse("dict", format!("kind 不在域白名单 {:?}：{k:?}", KINDS)));
+        }
+        if k == "outbound" {
+            return Err(refuse(
+                "domain",
+                "上行入口只收 inbound：outbound 是逻辑侧下发，不经本入口",
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn check_symbols(intent: &PhysicalIntent) -> Result<(), Refusal> {
+    check_kind(intent.kind.as_deref())?;
     if intent.source.trim().is_empty() {
         return Err(refuse("shape", "source 为空：无法在 grid 里寻址"));
     }
@@ -227,6 +252,7 @@ pub fn apply_image(
     time: &str,
     intent: &ImageIntent,
 ) -> Result<Applied, Refusal> {
+    check_kind(intent.kind.as_deref())?;
     if intent.image_ref.trim().is_empty() {
         return Err(refuse("T8", "图像引用失效：image_ref 为空（不得静默跳过）"));
     }

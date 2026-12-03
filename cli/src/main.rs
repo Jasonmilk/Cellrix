@@ -279,7 +279,15 @@ fn apply_intent_file(
     let mut applied = 0usize;
     let mut idempotent = 0usize;
     for item in items {
-        /* 按内容认：带 `image_ref` 的条目走图像上行（T8①：只收引用 + 受控语义）。 */
+        /* 4① 域标签（`cppc:273`）：带 `kind` 的载荷先按域判定 —— `outbound` 是逻辑侧下发，
+         * 走上行入口一律具名拒（库层同判据）。缺省 = 未声明，按旧行为继续。
+         * 域解决的是**方向**，类型（物理意图 / 图像意图）仍按 `image_ref` 是否存在区分；
+         * 两型同名反向的风险由此被域挡住，这一步的残留已在回执里具名。 */
+        if let Some(k) = item.get("kind").and_then(|v| v.as_str()) {
+            if k == "outbound" {
+                anyhow::bail!("拒绝[domain]: 上行入口只收 inbound：outbound 是逻辑侧下发，不经本入口");
+            }
+        }
         if item.get("image_ref").is_some() {
             let img: cellrix_protocol::physical_intent::ImageIntent = serde_json::from_value(item)
                 .map_err(|e| anyhow::anyhow!("image intent 解析失败（未知键或不合法字段 ⇒ 具名拒绝）：{e}"))?;
