@@ -163,8 +163,13 @@ fn keyboard_mouse_and_resize_all_need_a_frame() {
 /* ═══ 件丑·格 A：驱动**真实 run_loop**（记录型 Backend + 受控 channel；零 spawn、零新构造缝） ═══
  *
  * 三条硬约束：
- *  · `ktx` 全程存活、**禁止 drop**（drop 它不会终止循环，只会每轮空转）；
- *    终止只用 `drop(etx)` ⇒ `event_rx.recv() == None ⇒ break`。
+ *  · `ktx` 全程存活、**禁止 drop**：`drop(ktx)` 只让 `key_rx.recv()` 返回 None，
+ *    被 `app.rs:381` 的 `_ => {}` 吞掉 ⇒ 循环空转不退出（app.rs:320-321 先置 dirty）。
+ *  · 终止分两种：gate / error 测试无 key 事件 ⇒ `drop(etx)` 安全
+ *    （`app.rs:313-315` ⇒ `set_error(Some)` + `break`）；键鼠测试用**同一事件流上的
+ *    有序终止事件** `AgentEvent::StreamError("Transport stream closed")`
+ *    （`app.rs:294-298`），避免 `drop(etx)` 与 key 在 `select!` 里抢跑。
+ *  · 两种终止都在 `break` **之前**不画那一帧 ⇒ 不得把终止事件算成「应画的一轮」。
  *  · 记录型 Backend **只在测试模块内**，不进生产、不进 AppState。
  *  · 断言不调用 `should_redraw*` —— 走真实主循环。
  */
@@ -254,11 +259,21 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
     (app, etx, ktx)
 }
 
-async fn run_until_closed(app: &mut super::App, w: u16, h: u16) -> usize {
-    let backend = RecordingBackend::new(w, h, Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+async fn run_until_closed(
+    app: &mut super::App,
+    w: u16,
+    h: u16,
+    shared: Arc<std::sync::atomic::AtomicUsize>,
+) -> usize {
+    // shared 由注入侧持有（不再内部新建）：wait_draws 才有判别力，无需按时间睡眠。
+    let backend = RecordingBackend::new(w, h, shared);
     let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
     app.run_loop(&mut terminal).await.expect("run_loop");
     terminal.backend().draws
+}
+
+fn shared_counter() -> Arc<std::sync::atomic::AtomicUsize> {
+    Arc::new(std::sync::atomic::AtomicUsize::new(0))
 }
 
 fn frame(node_id: &str, label: &str) -> cellrix_protocol::SemanticSnapshot {
@@ -290,7 +305,7 @@ async fn main_loop_gate_matches_spec() {
     etx.send(AgentEvent::Snapshot(first.clone())).await.unwrap();
     etx.send(AgentEvent::Snapshot(frame("n1", "Changed"))).await.unwrap();
     drop(etx);
-    let draws = run_until_closed(&mut app, 60, 12).await;
+    let draws = run_until_closed(&mut app, 60, 12, shared_counter()).await;
     assert_eq!(draws, 2, "首帧 + 内容变 = 2；同内容重发不得多画（实得 {draws}）");
 }
 
@@ -301,12 +316,14 @@ async fn main_loop_mouse_triggers_draw() {
         let (mut app, etx, _ktx) = test_app();
         etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
         etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
-        run_until_closed(&mut app, 60, 12).await
+        run_until_closed(&mut app, 60, 12, shared_counter()).await
     };
     let (mut app, etx, ktx) = test_app();
+    let shared = shared_counter();
+    let shared_inj = shared.clone();
     let injector = tokio::spawn(async move {
         etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        wait_draws(&shared_inj, 1).await;                       // 首帧已画，再投鼠标
         ktx.send(Event::Mouse(MouseEvent {
             kind: MouseEventKind::Down(crossterm::event::MouseButton::Left),
             column: 1,
@@ -315,10 +332,10 @@ async fn main_loop_mouse_triggers_draw() {
         }))
         .await
         .unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        wait_draws(&shared_inj, 2).await;                       // 鼠标那一帧已画，再终止
         etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
     });
-    let with_mouse = run_until_closed(&mut app, 60, 12).await;
+    let with_mouse = run_until_closed(&mut app, 60, 12, shared).await;
     injector.await.unwrap();
     assert!(with_mouse > baseline, "鼠标必须多画（baseline={baseline}, mouse={with_mouse}）");
 }
@@ -327,15 +344,55 @@ async fn main_loop_mouse_triggers_draw() {
 #[tokio::test]
 async fn main_loop_key_triggers_draw() {
     let (mut app, etx, ktx) = test_app();
+    let shared = shared_counter();
+    let shared_inj = shared.clone();
     let injector = tokio::spawn(async move {
         etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        wait_draws(&shared_inj, 1).await;                       // 首帧已画，再投键
         ktx.send(Event::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE))).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        wait_draws(&shared_inj, 2).await;                       // 键那一帧已画，再终止
         etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
     });
-    let draws = run_until_closed(&mut app, 60, 12).await;
+    let draws = run_until_closed(&mut app, 60, 12, shared).await;
     injector.await.unwrap();
     assert!(draws >= 2, "首帧 + 键 ≥ 2（实得 {draws}）");
 }
 
+/* ═══ 件寅·A'3：error 双沿在**真实主循环**里必须能红 ═══
+ *
+ * 序列勘误（2026-12-04，真读 app.rs 后定）：件寅原骨架断言「buffer 含/不含
+ * PROBE_ERR_MARKER」不成立 —— app.rs:497 的 Error block 是 `else if let Some(err)`
+ * 分支，**只在 snapshot == None 时渲染**；预置了 snapshot 时 marker 根本不进 buffer
+ * （断言恒真）；而「snapshot None → Snapshot Some」会让 current_identity 0→非 0
+ * 独立触发画，error_dirty 变异也红不了。
+ * ⇒ 真值断言落在 RecordingBackend 的 **draw 计数**（在 draw 调用处累加，独立于
+ *   draw 闭包）：同内容 Snapshot 只改 error（不碰 identity），清错必须画第 2 帧；
+ *   变异把 error_dirty 传 false ⇒ 第二轮所有 dirty 全 false ⇒ 不画 ⇒ FAILED。
+ * 不用时钟、不用 StreamError、不用 Layout render Err、不用心跳超时。
+ */
+#[tokio::test]
+async fn error_clear_frame_is_drawn_by_the_real_loop() {
+    let (mut app, etx, _ktx) = test_app();
+    let first = frame("n1", "Panel");
+    super::writers::set_snapshot(&mut app.state, Some(first.clone()));
+    super::writers::set_error(&mut app.state, Some("PROBE_ERR_MARKER".into()));
+
+    let shared = shared_counter();
+    let shared_inj = shared.clone();
+    let injector = tokio::spawn(async move {
+        // 主循环每轮先 select! 等事件才走到 gate ⇒ 必须有一个事件驱动首帧。
+        // Heartbeat 只写 last_heartbeat（app.rs:291-292），不碰 error / snapshot。
+        etx.send(AgentEvent::Heartbeat { epoch: 0 }).await.unwrap();
+        wait_draws(&shared_inj, 1).await;                       // 首帧：None→Some 已画
+        // 同内容 Snapshot ⇒ app.rs:251 把 error 清成 None；identity 不变。
+        etx.send(AgentEvent::Snapshot(first)).await.unwrap();
+        wait_draws(&shared_inj, 2).await;                       // 清错那一帧已画
+        drop(etx);                                             // 无 key 事件 ⇒ 安全
+    });
+    let draws = run_until_closed(&mut app, 60, 12, shared).await;
+    injector.await.unwrap();
+    assert_eq!(
+        draws, 2,
+        "首帧(错误出现) + 清错帧(Some→None) = 2；若 error_dirty 被抹掉则只有 1（实得 {draws}）"
+    );
+}

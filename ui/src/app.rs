@@ -232,6 +232,10 @@ impl App {
         let mut cockpit_dirty = true; // 首帧必画
         let mut reliability_dirty = true; // 首帧必画
         let mut last_error: Option<String> = None;
+        /* 格 B：执行次数为**循环局部**，不进 AppState、不建状态文件。
+         * 固定窗口读数与空闲窗口 0 属格 D（本轮不做，不编绿）。 */
+        let mut draw_count: u64 = 0;
+        let mut fetch_count: u64 = 0;
         loop {
             if self.state.last_heartbeat().elapsed() > self.heartbeat_timeout {
                 crate::app::writers::set_error(&mut self.state, Some("Connection lost: No heartbeat received within the timeout budget".to_string()));
@@ -348,23 +352,47 @@ impl App {
                                             handled = true;
                                         }
                                         dispatch::Handled::Passthrough => {}
+                                        dispatch::Handled::SelectFrame => {
+                                            // 结果只作视图输出：写既有 last_response，
+                                            // 不写 intent/applied 或 interaction/mode、不落盘。
+                                            let fid = self
+                                                .state
+                                                .focus_manager()
+                                                .current_focus()
+                                                .map(|s| s.to_string());
+                                            if let Some(fid) = fid {
+                                                if let Some((id, text)) =
+                                                    self.renderer.select_frame_for_focus(&fid)
+                                                {
+                                                    writers::set_last_response(
+                                                        &mut self.state,
+                                                        Some(format!("[frame:{id}] {text}")),
+                                                    );
+                                                }
+                                            }
+                                            handled = true;
+                                        }
                                     }
                                 }
-                                /* 2026-12-04 件丑·格 A：`handled` 的键（Ctrl+E 切视图 / Tab 切模式 /
-                                 * Enter 派发）**同样改了可见状态**，过去这里 `continue` 会跳过本轮的
+                                /* 2026-12-04 件丑·格 A：`handled` 的键只有 Ctrl+E 切视图与
+                                 * Tab 切模式（`dispatch::route` 的两个非 Passthrough 分支），
+                                 * 它们**改了可见状态**；过去这里 `continue` 会跳过本轮的
                                  * `draw` —— 若下一秒事件流关闭，那一帧就永远不画（真实缺口，非风格问题）。
+                                 * Enter 是 `execute_focused` ⇒ `dispatch.rs:24` 的 Passthrough，
+                                 * 从来不置 `handled`、从来不 `continue`，仍走 `handle_key` 派发；
+                                 * 件丁 17cfda0 的 Enter 真链路不受本次改动影响。
                                  * 现在不再 `continue`：只跳过"兜底处理"，落到本轮的画与判据。 */
                                 if !handled {
-                                if let Some(err) = InputHandler::handle_key(
-                                    &mut self.state,
-                                    &mut self.transport,
-                                    &self.req_map,
-                                    &self.key_map,
-                                    key.code,
-                                    key.modifiers
-                                ).await? {
-                                    return Err(err);
-                                }
+                                    if let Some(err) = InputHandler::handle_key(
+                                        &mut self.state,
+                                        &mut self.transport,
+                                        &self.req_map,
+                                        &self.key_map,
+                                        key.code,
+                                        key.modifiers
+                                    ).await? {
+                                        return Err(err);
+                                    }
                                 }
                             }
                         }
@@ -386,16 +414,30 @@ impl App {
             // Candidate G: drain the latest cockpit projection before drawing.
             if let Some(rx) = &mut self.cockpit_rx {
                 while let Ok(snap) = rx.try_recv() {
-                    self.state.set_cockpit(snap);
-                    cockpit_dirty = true; // cockpit 不在 rows() 里 ⇒ hash 看不见它
+                    // 格 B：值去重 —— 投影值 PartialEq 未变就不置 dirty（不是 rx 非空即画）。
+                    let changed = projection_changed(self.state.cockpit(), &snap);
+                    if changed {
+                        self.state.set_cockpit(snap);
+                        cockpit_dirty = true; // cockpit 不在 rows() 里 ⇒ hash 看不见它
+                    }
+                    fetch_count += 1;
                 }
             }
 
             // ProveTrack: drain the latest audit projection before drawing.
             if let Some(rx) = &mut self.prove_track_rx {
                 while let Ok(query) = rx.try_recv() {
-                    self.state.set_prove_track(query);
-                    cockpit_dirty = true;
+                    // query 是 ProveTrackQuery、state 里是 ProveTrackViewState ⇒
+                    // 不能直接 !=；比投影三字段（引用比较，不 move query）。
+                    let changed = &self.state.prove_track().entries != &query.entries
+                        || &self.state.prove_track().queried_by != &query.queried_by
+                        || self.state.prove_track().error.is_some()
+                        || self.state.prove_track().loading;
+                    if changed {
+                        self.state.set_prove_track(query);
+                        cockpit_dirty = true;
+                    }
+                    fetch_count += 1;
                 }
             }
 
@@ -430,6 +472,7 @@ impl App {
             cockpit_dirty = false;
             reliability_dirty = false;
             last_error = error_now;
+            draw_count += 1;
             terminal.draw(|f| {
                 let size = f.size();
                 
@@ -522,6 +565,7 @@ impl App {
             })?;
         }
         
+        let _ = (draw_count, fetch_count);
         // 完美修复：在 loop 外侧补全 Ok(()) 彻底根治 E0308 类型不匹配！
         #[allow(unreachable_code)]
         Ok(())
@@ -531,3 +575,29 @@ impl App {
 #[cfg(test)]
 #[path = "app/render_on_demand_tests.rs"]
 mod render_on_demand_tests;
+
+/// 格 B：投影值没变 ⇒ 不置 dirty。判据是「值」，不是「rx 非空」。
+/// 泛型 + `PartialEq` ⇒ in-crate 可直接给反样本，不依赖真实主循环。
+pub(crate) fn projection_changed<T: PartialEq>(prev: Option<&T>, next: &T) -> bool {
+    prev != Some(next)
+}
+
+#[cfg(test)]
+mod load_axis_tests {
+    use super::projection_changed;
+
+    #[test]
+    fn a_new_projection_is_a_change_but_an_equal_one_is_not() {
+        assert!(projection_changed(None, &7), "首值必须算变化");
+        assert!(!projection_changed(Some(&7), &7), "同值重发不得置 dirty");
+        assert!(projection_changed(Some(&7), &8), "值变了必须置 dirty");
+    }
+
+    /// 反样本：把判据改成「非空即 dirty」（旧行为）⇒ 同值重发那条必须 FAILED。
+    #[test]
+    fn the_old_always_dirty_behaviour_would_be_wrong() {
+        fn always_dirty<T>(_prev: Option<&T>, _next: &T) -> bool { true }
+        assert!(!projection_changed(Some(&7), &7), "正本：同值不画");
+        assert!(always_dirty(Some(&7), &7), "旧行为：同值也画 ⇒ 与正本相反（红样本）");
+    }
+}

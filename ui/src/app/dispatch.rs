@@ -12,6 +12,8 @@ pub enum Handled {
     SwitchView,
     /// 交互模式循环一格（同时把模式写进事件流）。
     CycleMode,
+    /// 框/容器选择域：以当前焦点所在的框为寻址单位（命名避开 lane，ADR-0048）。
+    SelectFrame,
     /// 其它动作：本模块不接管，交回默认处理器。
     Passthrough,
 }
@@ -21,6 +23,7 @@ pub fn route(action: &str) -> Handled {
     match action {
         "switch_view" => Handled::SwitchView,
         "cycle_interaction_mode" => Handled::CycleMode,
+        "select_frame" => Handled::SelectFrame,
         _ => Handled::Passthrough,
     }
 }
@@ -38,6 +41,7 @@ mod tests {
     fn known_actions_are_routed_and_unknown_ones_pass_through() {
         assert_eq!(route("switch_view"), Handled::SwitchView);
         assert_eq!(route("cycle_interaction_mode"), Handled::CycleMode);
+        assert_eq!(route("select_frame"), Handled::SelectFrame);
         assert_eq!(route("execute_focused"), Handled::Passthrough);
         assert_eq!(route(""), Handled::Passthrough, "空动作名不得被当默认动作");
     }

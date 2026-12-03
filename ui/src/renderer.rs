@@ -252,6 +252,16 @@ impl Renderer {
         Ok(layout_output)
     }
 
+    /// 件寅·格 C：F2 chord 的落点。以**当前焦点节点所在的框**为寻址单位，
+    /// 用框左上角点命中 ⇒ `select_box` 的最内层策略返回该框本身。
+    /// 只读缓存几何，不改 `last_layout` / `last_snapshot`，不新增状态。
+    pub fn select_frame_for_focus(&self, focus_id: &str) -> Option<(String, String)> {
+        let layout = self.last_layout.as_ref()?;
+        let snap = self.last_snapshot.as_ref()?;
+        let (_, rect) = layout.node_rects.iter().find(|(id, _)| id == focus_id)?;
+        self.selection.extract_box(rect.x, rect.y, &layout.node_rects, snap)
+    }
+
     pub fn handle_mouse_event(&mut self, event: crossterm::event::MouseEvent) -> Option<String> {
         match event.kind {
             crossterm::event::MouseEventKind::Down(button) if button == crossterm::event::MouseButton::Left => {

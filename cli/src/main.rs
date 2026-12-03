@@ -409,6 +409,11 @@ struct Cli {
     command: Command,
 }
 
+/* 格 B（件寅）：轮询周期外置为常量，禁魔法值；两条 poller **默认关**，
+ * 只有显式 `--enable-pollers` 才 spawn（回退开启 ⇒ 仍能取到一次）。 */
+const COCKPIT_POLL_SECS: u64 = 2;
+const PROVE_TRACK_POLL_SECS: u64 = 3;
+
 #[derive(Subcommand)]
 enum Command {
     /// Run the full interactive Terminal UI (TUI) with Agent loop
@@ -437,6 +442,8 @@ enum Command {
         intent_confirm: Option<String>,
         #[arg(long, default_value_t = 200, help = "ProveTrack poll window: newest N chain entries per fetch (CLI contract default)")]
         tuck_limit: usize,
+        #[arg(long, default_value_t = false, help = "Spawn the two background pollers (default OFF; --anaphase-endpoint / --tuck-endpoint alone no longer start tasks)")]
+        enable_pollers: bool,
     },
     /// One-shot: fetch the Tuck audit imprint once, print JSON to stdout, exit.
     /// Reuses the existing `GET /v1/audit` client; no TUI, no polling thread.
@@ -525,7 +532,7 @@ async fn main() -> anyhow::Result<()> {
                 .map_err(|e| anyhow::anyhow!("audit fetch failed: {e:?}"))?;
             println!("{}", serde_json::to_string(&got)?);
         }
-        Command::Run { mode, exec, socket, anaphase_endpoint, tuck_endpoint, tuck_key, tuck_limit, slice_file, intent_stream, intent_period, intent_time, intent_confirm } => {
+        Command::Run { mode, exec, socket, anaphase_endpoint, tuck_endpoint, tuck_key, tuck_limit, enable_pollers, slice_file, intent_stream, intent_period, intent_time, intent_confirm } => {
             let transport: Box<dyn CapTransport> = match slice_file {
                 Some(path) => Box::new(SliceTransport::new(&path)?),
                 None => create_transport(mode, exec, socket, UdsRole::Server).await?,
@@ -540,22 +547,25 @@ async fn main() -> anyhow::Result<()> {
             } else if intent_period.is_some() || intent_time.is_some() {
                 anyhow::bail!("--intent-period / --intent-time 必须与 --intent-stream 一起给");
             }
-            // Candidate G: attach the cockpit poller when an endpoint is given.
-            if let Some(ep) = anaphase_endpoint.as_deref().filter(|s| !s.is_empty()) {
-                app.attach_cockpit(
-                    std::sync::Arc::new(cellrix_transport::anaphase_client::HttpAnaphaseClient::new(ep)),
-                    std::time::Duration::from_secs(2),
-                );
-            }
-            // ProveTrack: attach the audit poller when the gateway is given.
-            // The key has no default — the gateway is fail-closed; without
-            // a credential the panel simply shows the gateway error.
-            if let Some(ep) = tuck_endpoint.as_deref().filter(|s| !s.is_empty()) {
-                let key = tuck_key.clone().unwrap_or_default();
-                let client = std::sync::Arc::new(
-                    cellrix_transport::tuck_audit_client::TuckAuditClient::new(ep, key),
-                );
-                app.attach_prove_track(client, std::time::Duration::from_secs(3), tuck_limit);
+            // 格 B：默认 0 个后台任务；`--enable-pollers` 才回退到旧的两条 interval。
+            if enable_pollers {
+                // Candidate G: attach the cockpit poller when an endpoint is given.
+                if let Some(ep) = anaphase_endpoint.as_deref().filter(|s| !s.is_empty()) {
+                    app.attach_cockpit(
+                        std::sync::Arc::new(cellrix_transport::anaphase_client::HttpAnaphaseClient::new(ep)),
+                        std::time::Duration::from_secs(COCKPIT_POLL_SECS),
+                    );
+                }
+                // ProveTrack: attach the audit poller when the gateway is given.
+                // The key has no default — the gateway is fail-closed; without
+                // a credential the panel simply shows the gateway error.
+                if let Some(ep) = tuck_endpoint.as_deref().filter(|s| !s.is_empty()) {
+                    let key = tuck_key.clone().unwrap_or_default();
+                    let client = std::sync::Arc::new(
+                        cellrix_transport::tuck_audit_client::TuckAuditClient::new(ep, key),
+                    );
+                    app.attach_prove_track(client, std::time::Duration::from_secs(PROVE_TRACK_POLL_SECS), tuck_limit);
+                }
             }
             if let Err(e) = app.run().await {
                 match e {

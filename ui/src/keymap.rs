@@ -127,6 +127,24 @@ mod tests {
     }
 
     #[test]
+    fn f3_chord_resolves_to_the_frame_selection_action() {
+        use cellrix_protocol::InteractionMode;
+        // 不用 f2：既有两条判据把 f2 保留给「自定义数据才有」的默认不退化断言
+        // (`swapping_the_data_changes_the_keys` / `the_same_key_follows_the_data_file`)。
+        let m = KeyMap::default_map();
+        assert_eq!(
+            m.action_for(InteractionMode::Normal, &crossterm::event::KeyCode::F(3), crossterm::event::KeyModifiers::NONE),
+            Some("select_frame"),
+            "chord 必须由数据解析出来，不写死在代码里"
+        );
+        // 默认逐行/字符入口一条不退化：Enter 仍是 execute_focused。
+        assert_eq!(
+            m.action_for(InteractionMode::Normal, &crossterm::event::KeyCode::Enter, crossterm::event::KeyModifiers::NONE),
+            Some("execute_focused")
+        );
+    }
+
+    #[test]
     fn hints_follow_the_data() {
         let a = KeyMap::default_map();
         let b = KeyMap::from_json(SWAPPED).unwrap();
