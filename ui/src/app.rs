@@ -58,6 +58,9 @@ pub struct App {
     /// **仅测试**：对拍用的「每轮必画」基线轨（M1.3）。`cfg(test)` ⇒ 不进生产二进制。
     #[cfg(test)]
     pub force_draw_every_round: bool,
+    /// **仅测试**：强度分项之一 —— `renderer.render` 被调用几次（M1.4）。
+    #[cfg(test)]
+    pub render_calls: u64,
     /// ProveTrack: audit-query projection channel (poller -> UI).
     prove_track_rx: Option<mpsc::Receiver<cellrix_protocol::prove_track::ProveTrackQuery>>,
 }
@@ -161,6 +164,8 @@ impl App {
             fetch_call_count: 0,
             #[cfg(test)]
             force_draw_every_round: false,
+            #[cfg(test)]
+            render_calls: 0,
             prove_track_rx: None,
             transport,
             renderer: Renderer::new(),
@@ -577,6 +582,10 @@ impl App {
                         last_response: self.state.last_response(),
                         input_active: self.state.chat_focused(),
                     };
+                    #[cfg(test)]
+                    {
+                        self.render_calls += 1; // 强度分项：每调用一次 render 计一次
+                    }
                     match self.renderer.render(
                         f, snap, None, (main_area.width, main_area.height), &self.state.focus_manager(),
                         self.state.active_slot_nodes().clone(), zen_node_id.as_deref(),

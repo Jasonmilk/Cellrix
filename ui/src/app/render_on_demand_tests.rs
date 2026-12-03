@@ -257,6 +257,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         cockpit_client: None,
         fetch_call_count: 0,
         force_draw_every_round: false,
+        render_calls: 0,
         prove_track_rx: None,
     };
     (app, etx, ktx)
@@ -611,4 +612,60 @@ async fn the_gated_track_draws_exactly_on_the_events_that_change_the_screen() {
         assert_eq!(x.bg, y.bg, "第 {i} cell 背景不同");
         assert_eq!(x.modifier, y.modifier, "第 {i} cell 样式不同");
     }
+}
+
+/* ═══ M1.4 双报告：强度分项 + 总量（同脚本两轨对照） ═══
+ *
+ * 口径写死：
+ *  · **强度分项**：`renderer.render` 次数（`App.render_calls`，仅测试计数）+ `terminal.draw` 次数（后端计）
+ *  · **总量**：固定窗口 draw 数；**空闲窗口**（只有同内容 Heartbeat）draw 必须为 0
+ *  · **无效重画**：画了但视图身份没变（本脚本里 = Tab 那一帧：内容没变、只是输入）
+ */
+struct TrackReport {
+    draws: usize,
+    render_calls: u64,
+}
+
+async fn report_for(always_draw: bool, script: Vec<Script>) -> TrackReport {
+    let (mut app, etx, ktx) = test_app();
+    app.force_draw_every_round = always_draw;
+    let injector = tokio::spawn(async move {
+        for step in script {
+            match step {
+                Script::Snap(s) => etx.send(AgentEvent::Snapshot(s)).await.unwrap(),
+                Script::Key(k) => ktx.send(Event::Key(k)).await.unwrap(),
+                Script::Heartbeat => etx.send(AgentEvent::Heartbeat { epoch: 0 }).await.unwrap(),
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        }
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let backend = RecordingBackend::new(80, 24, Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+    TrackReport { draws: terminal.backend().draws, render_calls: app.render_calls }
+}
+
+#[tokio::test]
+async fn dual_report_idle_heartbeats_do_not_draw() {
+    // 脚本：1 个首帧 + 9 个同内容 Heartbeat ⇒ 改前（每轮必画）= 10 帧；改后（按需）= 1 帧
+    let script = || {
+        let mut v = vec![Script::Snap(frame("n1", "Panel"))];
+        for _ in 0..9 {
+            v.push(Script::Heartbeat);
+        }
+        v
+    };
+    let after = report_for(false, script()).await; // 改后：按需
+    let before = report_for(true, script()).await; // 改前等价：每轮无条件画
+    println!(
+        "双报告（1 首帧 + 9 同内容心跳）\n  改前(无条件画): draw={} render={}\n  改后(按需)   : draw={} render={}",
+        before.draws, before.render_calls, after.draws, after.render_calls
+    );
+    // **空闲窗口 draw=0**：改后除首帧外不得再画
+    assert_eq!(after.draws, 1, "空闲窗口：1 首帧后 9 个同内容心跳不得重画（实得 {}）", after.draws);
+    assert_eq!(after.render_calls, 1, "强度同轴：render 也只该 1 次（实得 {}）", after.render_calls);
+    // 对照：改前等价形态确实每轮都画
+    assert!(before.draws > after.draws, "改前必须更多（before={} after={}）", before.draws, after.draws);
 }
