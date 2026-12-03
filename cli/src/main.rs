@@ -211,6 +211,76 @@ impl CapTransport for SliceTransport {
     }
 }
 
+
+/// CPPC v2.2.0 接口 1 · **产品二进制**上行入口（2026-12-03 授权）。
+///
+/// 登记：既有子命令 `action` 的**参数分支**（未新增子命令 / 端口 / route / 常驻进程 ⇒ 面计数不变）。
+///
+/// 《调用契约》：
+///   · 输入：一个 JSON（`PhysicalIntent` 单条或数组）；`deny_unknown_fields` ⇒ 未知键即解析失败。
+///   · 时间：**必须由调用方给**（`--intent-time`）；本函数**从不读钟**（`VISION:442` 注入时钟纪律）。
+///   · 写入：只在确认门放行后 append 一行；同参重复不写第二行（幂等）。
+///   · 输出：每条的 `id`（`period#seq`）、`appended`、`route_priority`、`interpretation`、`degradation`。
+fn apply_intent_file(
+    path: &std::path::Path,
+    stream: Option<&std::path::Path>,
+    period: Option<&str>,
+    time: Option<&str>,
+) -> anyhow::Result<()> {
+    let time = time.ok_or_else(|| {
+        anyhow::anyhow!("--intent-time 必填：事件流的时间只能由调用方注入，CLI 不读钟")
+    })?;
+    let period = period.ok_or_else(|| anyhow::anyhow!("--intent-period 必填：行地址以 period 开头"))?;
+    let out = stream
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| std::env::temp_dir().join("cellrix-intents.jsonl"));
+
+    let raw = std::fs::read_to_string(path)
+        .map_err(|e| anyhow::anyhow!("读不到 intent JSON（{}）：{e}", path.display()))?;
+    let v: serde_json::Value = serde_json::from_str(&raw)?;
+    let items = match &v {
+        serde_json::Value::Array(a) => a.clone(),
+        other => vec![other.clone()],
+    };
+
+    let gate = cellrix_protocol::physical_intent::AllowAll;
+    let mut applied = 0usize;
+    let mut idempotent = 0usize;
+    for item in items {
+        /* 按内容认：带 `image_ref` 的条目走图像上行（T8①：只收引用 + 受控语义）。 */
+        if item.get("image_ref").is_some() {
+            let img: cellrix_protocol::physical_intent::ImageIntent = serde_json::from_value(item)
+                .map_err(|e| anyhow::anyhow!("image intent 解析失败（未知键或不合法字段 ⇒ 具名拒绝）：{e}"))?;
+            let r = cellrix_protocol::physical_intent::apply_image(&out, period, time, &img)
+                .map_err(|e| anyhow::anyhow!("拒绝[{}]: {}", e.gate, e.reason))?;
+            if r.appended { applied += 1 } else { idempotent += 1 }
+            println!("id={} appended={} interpretation={}", r.id, r.appended, r.interpretation);
+            continue;
+        }
+        let intent: cellrix_protocol::physical_intent::PhysicalIntent = serde_json::from_value(item)
+            .map_err(|e| {
+                anyhow::anyhow!("intent 解析失败（未知键或不合法字段 ⇒ 具名拒绝）：{e}")
+            })?;
+        let r = cellrix_protocol::physical_intent::apply(&out, period, time, &intent, &gate)
+            .map_err(|e| anyhow::anyhow!("拒绝[{}]: {}", e.gate, e.reason))?;
+        if r.appended {
+            applied += 1;
+        } else {
+            idempotent += 1;
+        }
+        println!(
+            "id={} appended={} route_priority={} interpretation={} degradation={}",
+            r.id,
+            r.appended,
+            r.route_priority,
+            r.interpretation,
+            cellrix_protocol::physical_intent::degradation(&intent).unwrap_or("-")
+        );
+    }
+    println!("stream={} applied={} idempotent={}", out.display(), applied, idempotent);
+    Ok(())
+}
+
 #[derive(Parser)]
 #[command(name = "cellrix-cli")]
 #[command(about = "Debug tool for Cellrix pipeline", long_about = None)]
@@ -286,12 +356,20 @@ enum Command {
         exec: Option<String>,
         #[arg(long, help = "UDS socket path")]
         socket: Option<PathBuf>,
-        #[arg(long, help = "Action ID")]
-        action_id: String,
-        #[arg(long, help = "Parameters as JSON string")]
-        params: String,
+        #[arg(long, help = "Action ID (required unless --intent-file is used)")]
+        action_id: Option<String>,
+        #[arg(long, help = "Parameters as JSON string (required unless --intent-file is used)")]
+        params: Option<String>,
         #[arg(long, help = "Optional view hash (hex)")]
         view_hash: Option<String>,
+        #[arg(long, help = "Append a PhysicalIntent JSON file to the fact-layer event stream instead of connecting (CPPC interface 1)")]
+        intent_file: Option<PathBuf>,
+        #[arg(long, help = "Event-stream path for --intent-file (append-only)")]
+        intent_stream: Option<PathBuf>,
+        #[arg(long, help = "Period id for --intent-file (the address prefix)")]
+        intent_period: Option<String>,
+        #[arg(long, help = "Explicit event time (RFC3339). Required: the CLI never reads the clock for the event stream")]
+        intent_time: Option<String>,
     },
 }
 
@@ -401,7 +479,18 @@ async fn main() -> anyhow::Result<()> {
                 println!("\nFocus: {}", focused);
             }
         }
-        Command::Action { mode, exec, socket, action_id, params, view_hash } => {
+        Command::Action { mode, exec, socket, action_id, params, view_hash, intent_file, intent_stream, intent_period, intent_time } => {
+            if let Some(path) = intent_file {
+                apply_intent_file(
+                    &path,
+                    intent_stream.as_deref(),
+                    intent_period.as_deref(),
+                    intent_time.as_deref(),
+                )?;
+                return Ok(());
+            }
+            let action_id = action_id.ok_or_else(|| anyhow::anyhow!("--action-id 必填（未使用 --intent-file）"))?;
+            let params = params.ok_or_else(|| anyhow::anyhow!("--params 必填（未使用 --intent-file）"))?;
             let mut transport = create_transport(mode, exec, socket, UdsRole::Client).await?;
             let (_manifest, _stream) = transport.connect().await?;
 

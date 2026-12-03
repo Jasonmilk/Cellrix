@@ -172,33 +172,92 @@ fn the_row_carries_time_and_old_rows_without_it_still_parse() {
     assert_eq!(project(&old, None).len(), 1, "旧行（无 time）必须仍可投影");
 }
 
-/* ═══ 第一格既有判据（回归）：幂等 / append-only / 具名拒 / 可寻址 ═══ */
+/* ═══ 收准 1：confidence 越界（独立判据，不混在别的测试里） ═══ */
 
 #[test]
-fn the_first_cell_still_holds() {
-    let path = tmp("regress.jsonl");
+fn a_confidence_outside_zero_to_one_is_refused() {
+    let path = tmp("conf.jsonl");
+    for bad in [1.8_f64, -0.1] {
+        let mut i = intent();
+        i.intent_hint = Some(IntentHint { category: None, target: None, confidence: Some(bad) });
+        let e = apply(&path, "p1", "t", &i, &cellrix_protocol::physical_intent::AllowAll)
+            .expect_err("越界必须拒");
+        assert_eq!(e.gate, "shape");
+        assert!(e.reason.contains("confidence"), "{e:?}");
+    }
+    // 反样本：边界值内必须收（0 与 1 都是合法置信度）
+    for ok in [0.0_f64, 1.0] {
+        let mut j = intent();
+        j.intent_hint = Some(IntentHint { category: None, target: None, confidence: Some(ok) });
+        apply(&path, &format!("p-{ok}"), "t", &j, &cellrix_protocol::physical_intent::AllowAll)
+            .unwrap_or_else(|e| panic!("边界值 {ok} 应当收：{e:?}"));
+    }
+}
+
+/* ═══ 收准 2：第一格判据拆回独立 #[test]（断言一条不少） ═══ */
+
+#[test]
+fn c1_applying_the_same_intent_twice_appends_once() {
+    let path = tmp("c1-idem.jsonl");
     let gate = cellrix_protocol::physical_intent::AllowAll;
     let a = apply(&path, "p1", "t", &intent(), &gate).expect("first");
     let b = apply(&path, "p1", "t", &intent(), &gate).expect("second");
-    assert!(a.appended && !b.appended, "同参幂等");
+    assert!(a.appended, "第一次必须写");
+    assert!(!b.appended, "同参第二次不得再写：{b:?}");
     assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 1);
+}
 
+#[test]
+fn c1_append_only_keeps_the_old_bytes_as_a_prefix() {
+    let path = tmp("c1-append.jsonl");
+    let gate = cellrix_protocol::physical_intent::AllowAll;
+    apply(&path, "p1", "t", &intent(), &gate).expect("first");
     let before = std::fs::read_to_string(&path).unwrap();
     let mut other = intent();
     other.source = "n4".into();
-    apply(&path, "p1", "t", &other, &gate).expect("append");
-    assert!(std::fs::read_to_string(&path).unwrap().starts_with(&before), "append-only 前缀不变");
+    apply(&path, "p1", "t", &other, &gate).expect("second");
+    let after = std::fs::read_to_string(&path).unwrap();
+    assert!(after.starts_with(&before), "旧行必须逐字节是前缀");
+    assert_eq!(after.lines().count(), 2);
+}
 
-    let err = apply(&path, "p2", "t", &intent(), &DenyWith("人拒绝了这次拖拽")).expect_err("必须拒");
+#[test]
+fn c1_a_refusal_names_gate_and_reason_and_writes_nothing() {
+    let path = tmp("c1-refuse.jsonl");
+    let err = apply(&path, "p1", "t", &intent(), &DenyWith("人拒绝了这次拖拽")).expect_err("必须拒");
     assert_eq!(err.gate, "confirm");
     assert!(err.reason.contains("人拒绝了这次拖拽"));
+    assert!(!path.exists() || std::fs::read_to_string(&path).unwrap().trim().is_empty());
+}
 
-    let mut nosrc = intent();
-    nosrc.source.clear();
-    assert_eq!(apply(&path, "p3", "t", &nosrc, &gate).unwrap_err().gate, "shape");
+#[test]
+fn c1_an_empty_source_is_refused() {
+    let path = tmp("c1-nosrc.jsonl");
+    let mut i = intent();
+    i.source.clear();
+    let e = apply(&path, "p1", "t", &i, &cellrix_protocol::physical_intent::AllowAll).expect_err("必须拒");
+    assert_eq!(e.gate, "shape");
+    assert!(e.reason.contains("source"));
+}
 
-    let p1 = project(&path, None);
-    assert_eq!(p1, project(&path, None), "同源双投影 diff 空");
-    assert_ne!(p1, project(&path, Some(1_796_000_000)), "注入时钟必须红（显式注入口，与生产渲染管线两条轴）");
-    assert!(p1[0].starts_with("p1#0 "), "可寻址：{p1:?}");
+#[test]
+fn c1_the_projection_is_identical_twice() {
+    let path = tmp("c1-proj.jsonl");
+    apply(&path, "p1", "t", &intent(), &cellrix_protocol::physical_intent::AllowAll).expect("写");
+    assert_eq!(project(&path, None), project(&path, None), "同源双投影 diff 空");
+}
+
+#[test]
+fn c1_an_injected_clock_turns_the_projection_red() {
+    let path = tmp("c1-clock.jsonl");
+    apply(&path, "p1", "t", &intent(), &cellrix_protocol::physical_intent::AllowAll).expect("写");
+    assert_ne!(project(&path, None), project(&path, Some(1_796_000_000)), "注入时钟必须红");
+}
+
+#[test]
+fn c1_every_row_is_addressable() {
+    let path = tmp("c1-addr.jsonl");
+    let a = apply(&path, "p1", "t", &intent(), &cellrix_protocol::physical_intent::AllowAll).expect("写");
+    assert_eq!(a.id, "p1#0", "回执 id 即地址");
+    assert!(project(&path, None)[0].starts_with("p1#0 "), "投影行以地址开头");
 }
