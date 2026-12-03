@@ -53,6 +53,8 @@ pub struct App {
     /// **按需取数**（2026-12-04 M1.1）：默认不轮询，切到 cockpit / 显式刷新时取一次。
     /// 这是「怎么取」的句柄，不是事实 —— 事实是取回后写进 `AppState.cockpit` 的那份。
     cockpit_client: Option<std::sync::Arc<dyn CockpitSource>>,
+    /// **真正发起取数的次数**（M1.2）。`App` 字段而非 `AppState`：它不进 hash 域、不是事实。
+    pub fetch_call_count: u64,
     /// ProveTrack: audit-query projection channel (poller -> UI).
     prove_track_rx: Option<mpsc::Receiver<cellrix_protocol::prove_track::ProveTrackQuery>>,
 }
@@ -153,6 +155,7 @@ impl App {
         Ok(Self {
             cockpit_rx: None,
             cockpit_client: None,
+            fetch_call_count: 0,
             prove_track_rx: None,
             transport,
             renderer: Renderer::new(),
@@ -186,6 +189,7 @@ impl App {
         let Some(client) = self.cockpit_client.clone() else {
             return false;
         };
+        self.fetch_call_count += 1;
         match client.fetch().await {
             Some(snap) => {
                 self.state.set_cockpit(snap);
@@ -269,7 +273,11 @@ impl App {
         /* 格 B：执行次数为**循环局部**，不进 AppState、不建状态文件。
          * 固定窗口读数与空闲窗口 0 属格 D（本轮不做，不编绿）。 */
         let mut draw_count: u64 = 0;
-        let mut fetch_count: u64 = 0;
+        /* 两个**不同**计量（M1.2）：
+         *   `drain_count`      = 从通道里**收到**的投影消息数（下游，已去重）
+         *   `fetch_call_count` = 真正**发起取数**的次数（上游，包含回退轮询的无条件取数）
+         * 混成一个数就会把「没变化被丢弃」读成「没取数」。 */
+        let mut drain_count: u64 = 0;
         loop {
             if self.state.last_heartbeat().elapsed() > self.heartbeat_timeout {
                 crate::app::writers::set_error(&mut self.state, Some("Connection lost: No heartbeat received within the timeout budget".to_string()));
@@ -465,7 +473,7 @@ impl App {
                         self.state.set_cockpit(snap);
                         cockpit_dirty = true; // cockpit 不在 rows() 里 ⇒ hash 看不见它
                     }
-                    fetch_count += 1;
+                    drain_count += 1;
                 }
             }
 
@@ -482,7 +490,7 @@ impl App {
                         self.state.set_prove_track(query);
                         cockpit_dirty = true;
                     }
-                    fetch_count += 1;
+                    drain_count += 1;
                 }
             }
 
@@ -610,7 +618,7 @@ impl App {
             })?;
         }
         
-        let _ = (draw_count, fetch_count);
+        let _ = (draw_count, drain_count, self.fetch_call_count);
         // 完美修复：在 loop 外侧补全 Ok(()) 彻底根治 E0308 类型不匹配！
         #[allow(unreachable_code)]
         Ok(())

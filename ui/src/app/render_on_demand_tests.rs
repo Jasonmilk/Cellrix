@@ -255,6 +255,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         heartbeat_timeout: std::time::Duration::from_secs(600),
         cockpit_rx: None,
         cockpit_client: None,
+        fetch_call_count: 0,
         prove_track_rx: None,
     };
     (app, etx, ktx)
@@ -499,4 +500,21 @@ async fn switching_to_cockpit_fetches_exactly_once() {
         "切回 cockpit 恰好取一次（不轮询、不重复）"
     );
     assert!(app.state.cockpit().is_some(), "取到的投影必须落到既有 cockpit 字段");
+}
+
+/* ═══ M1.2 两个计量分列：取数次数 ≠ 通道收到次数 ═══ */
+
+#[tokio::test]
+async fn fetch_calls_are_counted_where_the_call_happens_not_where_the_value_lands() {
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (mut app, _etx, _ktx) = test_app();
+    app.set_cockpit_client(Arc::new(FakeSource { calls: calls.clone() }));
+
+    // 连取两次同一份投影：取数计 2；而「通道收到」一个都没有（没挂 rx）
+    assert!(app.fetch_cockpit_once().await);
+    assert!(app.fetch_cockpit_once().await);
+    assert_eq!(app.fetch_call_count, 2, "取数调用必须计 2 次");
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2, "client 真的被调 2 次");
+    // 投影值没变（同 state）⇒ 这是"取了但内容相同"的形态，两个计量本就该分开
+    assert!(app.state.cockpit().is_some(), "值仍然落到既有字段");
 }
