@@ -160,8 +160,17 @@ impl MouseSelector {
         /* 只取该框自己的内容（2026-12-04 裁决·案②）：**不做框宽换行**。
          * 理由：剪贴/回显是「事实的读出」，同一份语义不该随框宽变成不同文本；
          * 视觉截断由渲染层负责，选择层只负责把内容原样交出来。 */
+        /* 取「**该框的正文**」，不是「该框的原始载荷」：
+         * 协议里文本节点的正文在 `content["text"]`（`TextPanel` 同一个契约），
+         * 直接把整个对象 `to_string()` 交给剪贴板，人拿到的是 `{"text":"# Hello…"}` 这种**包装泄漏**
+         * （2026-12-04 真 pty 读数：F3 后状态栏就是 `[frame:text_1] {"text":"# He…`）。
+         * 有 `text` 就交正文；没有才退回原始载荷 —— 结构不同但不藏。 */
         let text = match node.content() {
             serde_json::Value::String(s) => s.clone(),
+            serde_json::Value::Object(map) => match map.get("text").and_then(|v| v.as_str()) {
+                Some(body) => body.to_string(),
+                None => node.content().to_string(),
+            },
             other => other.to_string(),
         };
         Some((node_id.clone(), text))
@@ -246,4 +255,31 @@ mod no_wrap_tests {
         assert_eq!(a, b, "同一内容不同框宽必须逐字相同（宽度不得改变读出文本）");
         assert!(!a.contains('\n'), "不得由选择层插入换行：{a:?}");
     }
+    /// **框选交出来的是正文，不是载荷包装**（2026-12-04 真 pty 读数促成的修正）：
+    /// `content["text"]` 有值就交那段字符串；没有 `text` 的节点仍交原始 JSON（不藏）。
+    #[test]
+    fn a_frame_gives_up_its_body_not_its_payload_wrapper() {
+        let rect = LayoutRect { x: 0, y: 0, width: 40, height: 6 };
+        let rects = vec![("text_1".to_string(), rect)];
+
+        let with_text = cellrix_protocol::IntentApplier::node(
+            "text_1",
+            NodeType::TextPanel,
+            "Instructions",
+            serde_json::json!({"text": "# Hello from mock agent"}),
+        );
+        let (id, body) = MouseSelector::select_box(0, 0, &rects, &[with_text]).expect("命中");
+        assert_eq!(id, "text_1");
+        assert_eq!(body, "# Hello from mock agent", "交正文；不得带 {{\"text\":…}} 包装");
+
+        let without_text = cellrix_protocol::IntentApplier::node(
+            "text_1",
+            NodeType::TextPanel,
+            "Instructions",
+            serde_json::json!({"blocks": [1, 2]}),
+        );
+        let (_, raw) = MouseSelector::select_box(0, 0, &rects, &[without_text]).expect("命中");
+        assert!(raw.contains("blocks"), "没有 text 的节点交原始载荷（不藏信息）：{raw:?}");
+    }
+
 }
