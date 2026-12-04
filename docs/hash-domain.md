@@ -28,9 +28,9 @@
 ## 2. 债务型排除（`debt`）——必须带退休日期
 | 结构 | 字段 | 出处 | 为什么是债务 | 退休日期 |
 |---|---|---|---|---|
-| SemanticSnapshot | epoch_time | snapshot.rs:7 | wall-clock 值，重放必漂 | UNMEASURABLE（owner 未定；本节不编日期） |
-| SemanticSnapshot | layout_overrides | snapshot.rs:12 | 瞬态排版（`view_hash.rs:9`「排除瞬态排版」） | UNMEASURABLE（同上） |
-| AppState | chat_history | state.rs:69 | 现由 UI 累积；目标态应由事件流派生 | UNMEASURABLE（同上） |
+| SemanticSnapshot | epoch_time | snapshot.rs:7 | wall-clock 值，重放必漂。**条件触发·必做（非按日历）**：触发词 `impl ViewHashCompute` 命中数 0→≥1，或决定改 `SnapshotWire` 线格式；届时在第一个真实实现里逐字段裁决它进不进哈希域，据结果移入 §1 或 §3 | UNMEASURABLE（**不填日期**：日期只改账本字符串，不改一行代码） |
+| SemanticSnapshot | layout_overrides | snapshot.rs:12 | 瞬态排版（`view_hash.rs:9`「排除瞬态排版」）。**与 `epoch_time` 同条执行**：同线格式、同触发（`impl ViewHashCompute` 出现时一并裁决），不单独开工 | UNMEASURABLE（同上，不填日期） |
+| AppState | chat_history | state.rs:69 | 现由 UI 累积（写入唯一入口 `writers::push_chat_entry`，携带 `now_hhmm()`）；目标态应由事件流派生。**条件触发·必做**：触发词 = 产品路径要求跨会话/回溯、或 `turn/` 事件族出现、或生产写入方从**现有 2 个**（`handler.rs:127` Driver · `:141` Helix）扩到**第 3 个**；届时改为由事件流重放派生、视图只读消费，并移除写钟 | UNMEASURABLE（同上，不填日期） |
 
 ## 3. 边界型排除（`boundary`）——写明为何永久
 | 结构 | 字段 | 出处 | 为何永久排除 |
