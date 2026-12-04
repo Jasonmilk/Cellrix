@@ -48,6 +48,18 @@ ADR 全在 `docs/decisions/`（文件名即标题，`状态` 在文件头；`ls 
 CPPC 两卷：**历史愿景卷** `docs/vision/cppc-v1.1.0.md` · **现行技术方案** `docs/vision/cppc-v2.2.0.md`。
 两者的从属关系不在此复述 —— 由 `docs/decisions/ADR-0050-cppc-is-an-implementation-not-the-north-star.md`（`Cellrix.ADR-0050`）单独承载。
 
+## 起整条生态链路（这里只放指引，命令的正本不在此）
+
+Cellrix 自己**不拉起**任何生态服务：它只消费（HTTP / 子进程 / slice 文件）。
+逐服务的**实测启动命令、端口、探活方式、以及三个实测踩过的坑**写在
+`../helix-mind/docs/helixECO/ECOSYSTEM.md` 的「启动顺序（2026-12-04 全链实测）」一节（append-only 追加，含反样本）。
+
+最短的那三句口径（细节仍看正本）：
+
+- **Tentacle 必须 gRPC**（`--transport grpc --grpc-port 50051`）；用 HTTP 起会表现为 `grpc-status header missing … 404`，很像"服务挂了"。
+- **anaphase 的 rails 默认开**，demo 知识库会把任意输入截走（`rail citation answer (0 tokens)`）⇒ 测工具链要先 `enabled = false`。
+- **`HELIX_CODEX` 用绝对路径**：缺省是相对路径，工作目录不对就 pipeline `Unbound`（工具"没执行"的真因）。
+
 ## 状态不存这里
 
 `2026-08-30` 的 P0–P6 完成快照、`327`/`349` 条用例计数、逐 crate 覆盖率表、§1 哲学正文、§2 CI-144 论证、§3 crate 架构表、§4 美学板、§5 键位全表、§7 证轨与测试细则、§8 phyt-DNA 方法论表 —— 都曾在本文件里，**已腐**。
