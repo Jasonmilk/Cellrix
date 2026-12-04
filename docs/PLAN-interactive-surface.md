@@ -103,6 +103,21 @@
 | S4 | 唤醒调度将来**无法归因**"是谁触发的" | 既有周期事件行；**不新开一条记账流** | 需要在日志文本里 grep 才能区分触发源 |
 | M-6 | 断开重连会**丢/重** | `VISION:443-448` P1 的 Outbox/序号（唯一大刀）；**不自建轻量副本** | 自己写了一版 Outbox（与 P1 分叉） |
 
+## 4.6 P0 落地读数（append-only 追加，2026-12-05）
+
+| 格 | 判据落点 | 反样本（都真红） | 读数 |
+|---|---|---|---|
+| **S1** | `protocol/tests/unknown_event_tag.rs` · `transport/tests/unknown_event_stops_the_stream.rs` | ①加 `#[serde(other)]` ⇒ 红（不再具名）②`break`→`continue` ⇒ 红（流未终止）③只发一条 channel ⇒ 红（退化成 `stream ended before response`） | 3 条全绿 |
+| **S2** | `ui/src/app/render_on_demand_tests.rs::the_same_events_from_two_sources_paint_identically` | first-wins（只认第一帧）⇒ 红（最后一帧不是 gamma） | 绿 |
+| **M-5** | `cli/tests/headless_reconciliation.rs`（**无 TTY**，管道输出） | 让 `paint_b` 与 `paint_a` 分叉 ⇒ 红（两画家不一致） | 绿 |
+| **S6/M-2（布局半边）** | `layout/tests/regions_are_data.rs`：五区**全由数据声明**（`GridDefinition` / `GridSlot` / `SlotConstraint`），引擎**一行未改** | `slots.truncate(3)`（假装常量三槽）⇒ 红 | 绿 |
+
+**重要读数（省掉一大块工作）**：协议与引擎**早就有**显式网格契约（`protocol/src/manifest.rs:38-60` · `layout/src/layout_engine.rs:258` `build_slots_from_grid`），
+所以「区域成数据」**不需要新契约**——加一个区域＝加一个 `GridSlot`。**M-2 剩下的一半是「让产出方真的发这份数据」**（改 manifest 产出方 ⇒ **②需 owner 批**）。
+
+**S1 的一条口径修正（记录在案）**：判据 ③ 不能用**时间**分辨"两条 channel 都收到 Err"与"发送端被 drop"——两者都很快返回；
+唯一可分辨的是**消息内容**（前者带解码原因，后者是 `stream ended before response`）。
+
 ## 5. 不做清单
 
 手绘聊天面板 · 行段/单元格级脏粒度 · TUI 假装富文本/图片 · 布局写进渲染代码 · 复刻 DSH 像素 ·
