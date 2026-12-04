@@ -114,6 +114,18 @@ jobs:
         run: node tools/p0c_ratchet_check.js
       - name: P0a · hash_domain 归类完整性（判红：有字段未归类 / 边界型缺理由）
         run: node tools/p0a_domain_check.js
+      - name: 面计数 · 口径自测（判红；真计数是本地门 ⇒ 无兄弟仓 ⇒ notice）
+        # 判据本体（排除 clap 的 help / 排除 cfg(test) 的监听 / Tuck 路径去重）用临时夹具证明会红；
+        # 真计数要读 anaphase/Tuck（CI 单仓）⇒ 记 notice，不伪装成已守。
+        run: |
+          set +e
+          node tools/surface-count.js --selftest
+          rc=$?
+          if [ "$rc" != 0 ]; then echo "::error::面计数的口径自测不符（判据坏了）"; exit 1; fi
+          node tools/surface-count.js
+          rc=$?
+          if [ "$rc" = "4" ]; then echo "::notice::CI 单仓 ⇒ 面计数不可量（仅本地 12 仓工作区有意义）"; exit 0; fi
+          exit "$rc"
       - name: S303 · 续接四判据（判红；服务不在 ⇒ rc=4 UNMEASURABLE，本步跳过）
         run: |
           set +e

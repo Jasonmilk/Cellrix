@@ -27,12 +27,11 @@ const read = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return 
 const productionOnly = (text) => { const i = text.indexOf('#[cfg(test)]'); return i < 0 ? text : text.slice(0, i); };
 
 /* —— 1. Cellrix CLI 子命令 —— */
-function cliSubcommands() {
-  const bin = path.join(ROOT, 'target/debug/cellrix-cli');
-  if (!fs.existsSync(bin)) return null;
-  const out = cp.execFileSync(bin, ['--help'], { encoding: 'utf8' });
-  const section = out.slice(out.indexOf('Commands:'));
-  const lines = section.split('\n').slice(1);
+/** 纯函数：从 `--help` 文本里取子命令（可被自测直接喂夹具）。 */
+function parseSubcommandsFromHelp(out) {
+  const i = out.indexOf('Commands:');
+  if (i < 0) return [];
+  const lines = out.slice(i).split('\n').slice(1);
   const cmds = [];
   for (const l of lines) {
     if (/^\s*$/.test(l)) break;
@@ -42,8 +41,14 @@ function cliSubcommands() {
   return cmds;
 }
 
+function cliSubcommands(root = ROOT) {
+  const bin = path.join(root, 'target/debug/cellrix-cli');
+  if (!fs.existsSync(bin)) return null;
+  return parseSubcommandsFromHelp(cp.execFileSync(bin, ['--help'], { encoding: 'utf8' }));
+}
+
 /* —— 2. Cellrix HTTP 监听面 —— */
-function httpListenSurfaces() {
+function httpListenSurfaces(root = ROOT) {
   const roots = ['cli/src', 'transport/src', 'ui/src', 'protocol/src'];
   let hits = 0;
   for (const r of roots) {
@@ -63,22 +68,22 @@ function httpListenSurfaces() {
         }
       }
     };
-    walk(path.join(ROOT, r));
+    walk(path.join(root, r));
   }
   return hits;
 }
 
 /* —— 3. anaphase 路由 —— */
-function anaphaseRoutes() {
-  const p = path.join(ROOT, '..', 'anaphase-helix', 'src', 'main.rs');
+function anaphaseRoutes(root = ROOT) {
+  const p = path.join(root, '..', 'anaphase-helix', 'src', 'main.rs');
   const text = read(p);
   if (text == null) return null;
   return (text.match(/\.route\(/g) || []).length;
 }
 
 /* —— 4. Tuck 路由（路径去重） —— */
-function tuckRoutes() {
-  const files = ['lib.rs', 'router.rs'].map(f => path.join(ROOT, '..', 'Tuck', 'crates', 'tuck-gateway', 'src', f));
+function tuckRoutes(root = ROOT) {
+  const files = ['lib.rs', 'router.rs'].map(f => path.join(root, '..', 'Tuck', 'crates', 'tuck-gateway', 'src', f));
   const texts = files.map(read);
   if (texts.some(t => t == null)) return null;
   const paths = new Set();
@@ -86,7 +91,48 @@ function tuckRoutes() {
   return paths.size;
 }
 
+/** 自测：用临时夹具证明**口径真的在生效**（CI 能跑；不需要兄弟仓）。 */
+function selftest() {
+  const os = require('os');
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'surface-selftest-'));
+  const red = [];
+
+  // ① help 文本：clap 的 help 必须被排除
+  const help = 'Commands:\n  run       Run the TUI\n  audit     Fetch\n  help      Print help\n\nOptions:\n';
+  const subs = parseSubcommandsFromHelp(help);
+  if (JSON.stringify(subs) !== JSON.stringify(['run', 'audit'])) red.push(`子命令解析错：${JSON.stringify(subs)}`);
+
+  // ② 监听面：cfg(test) 之后的不计，UDS 不计
+  const dir = path.join(d, 'ui', 'src');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'a.rs'), [
+    'fn prod() { let l = TcpListener::bind("0.0.0.0:1"); }',
+    '#[cfg(test)]',
+    'mod tests { fn t() { let l = TcpListener::bind("127.0.0.1:0"); } }',
+  ].join('\n'));
+  fs.writeFileSync(path.join(dir, 'b.rs'), 'fn u() { let s = UnixListener::bind("/tmp/x"); }\n');
+  const http = httpListenSurfaces(d);
+  if (http !== 1) red.push(`监听面计数错：期望 1（只有生产那行），实得 ${http}`);
+
+  // ③ 路由：anaphase 按调用数，Tuck 按路径去重
+  fs.mkdirSync(path.join(d, '..', 'anaphase-helix', 'src'), { recursive: true });
+  fs.writeFileSync(path.join(d, '..', 'anaphase-helix', 'src', 'main.rs'),
+    'x.route("/a", p(a)).route("/b", p(b)).route("/c", p(c));\n');
+  fs.mkdirSync(path.join(d, '..', 'Tuck', 'crates', 'tuck-gateway', 'src'), { recursive: true });
+  fs.writeFileSync(path.join(d, '..', 'Tuck', 'crates', 'tuck-gateway', 'src', 'lib.rs'), '.route("/a", p(a))\n.route("/a", p(a))\n');
+  fs.writeFileSync(path.join(d, '..', 'Tuck', 'crates', 'tuck-gateway', 'src', 'router.rs'), '.route("/a", p(a))\n.route("/b", p(b))\n');
+  const aph = anaphaseRoutes(d);
+  const tuck = tuckRoutes(d);
+  if (aph !== 3) red.push(`anaphase 路由计数错：期望 3，实得 ${aph}`);
+  if (tuck !== 2) red.push(`Tuck 去重后路径数错：期望 2，实得 ${tuck}`);
+
+  if (red.length) { for (const r of red) console.log(`  FAIL ${r}`); return 1; }
+  console.log('  PASS 自测：help 排除 / cfg(test) 排除 / UDS 排除 / Tuck 路径去重');
+  return 0;
+}
+
 if (require.main === module) {
+  if (process.argv.includes('--selftest')) process.exit(selftest());
   const subs = cliSubcommands();
   const http = httpListenSurfaces();
   const aph = anaphaseRoutes();
@@ -111,4 +157,4 @@ if (require.main === module) {
   process.exit(same ? 0 : 1);
 }
 
-module.exports = { cliSubcommands, httpListenSurfaces, anaphaseRoutes, tuckRoutes, productionOnly };
+module.exports = { cliSubcommands, httpListenSurfaces, anaphaseRoutes, tuckRoutes, productionOnly, parseSubcommandsFromHelp, selftest };
