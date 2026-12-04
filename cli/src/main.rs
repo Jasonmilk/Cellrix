@@ -38,24 +38,7 @@ fn print_slice_snapshot(
         if !seen.insert(period_id.to_string()) {
             anyhow::bail!("period_id 重复：{period_id}");
         }
-        let job_id = e.get("job_id").and_then(|x| x.as_str()).unwrap_or("");
-        let line = format!(
-            "{} -> {} | {}..{} · {} events",
-            period_id,
-            job_id,
-            e.get("first_ts").and_then(|x| x.as_str()).unwrap_or(""),
-            e.get("last_ts").and_then(|x| x.as_str()).unwrap_or(""),
-            e.get("count").and_then(|x| x.as_u64()).unwrap_or(0)
-        );
-        cellrix_protocol::IntentApplier::push_node(
-            &mut snap,
-            cellrix_protocol::IntentApplier::node(
-                period_id,
-                cellrix_protocol::NodeType::TextPanel,
-                job_id,
-                serde_json::Value::String(line),
-            ),
-        );
+        cellrix_protocol::IntentApplier::push_node(&mut snap, slice_period_node(period_id, e));
         ids.push(period_id.to_string());
     }
 
@@ -133,6 +116,30 @@ h1{{font-size:14px;color:#7fd3ff;margin:0 0 8px}}.r{{white-space:pre}}.r b{{colo
 }
 
 
+/// **切片元素 → 文本节点：唯一一处**（2026-12-04）。
+///
+/// 以前 `snapshot` 与 `run` 各自抄了一份，除了格式不一样，连**标题取哪个字段**都不同
+/// （一个 `job_id`、一个 `period_id`）⇒ 同一份 JSON 在两个子命令里长得不一样，而两边都没有判据。
+/// 现在只有这一处：标题取 `job_id`，正文带 `period_id` 以便寻址，内容放 `content["text"]`
+/// （`TextPanel` 的取数契约，放裸字符串会静默退回标题、正文一个字不显示）。
+fn slice_period_node(period_id: &str, e: &serde_json::Value) -> cellrix_protocol::SemanticNode {
+    let job_id = e.get("job_id").and_then(|x| x.as_str()).unwrap_or("");
+    let line = format!(
+        "{} -> {} | {}..{} · {} events",
+        period_id,
+        job_id,
+        e.get("first_ts").and_then(|x| x.as_str()).unwrap_or(""),
+        e.get("last_ts").and_then(|x| x.as_str()).unwrap_or(""),
+        e.get("count").and_then(|x| x.as_u64()).unwrap_or(0)
+    );
+    cellrix_protocol::IntentApplier::node(
+        period_id,
+        cellrix_protocol::NodeType::TextPanel,
+        job_id,
+        serde_json::json!({ "text": line }),
+    )
+}
+
 /// 条件 3② · **既有 TUI 渲染路径**的 slice 承载（2026-12-03 重裁授权；`CONVERGENCE:123` 登记制）。
 ///
 /// 登记：`cellrix-cli` 内新增一个 `CapTransport` 实现（**进程内**，无 socket / 无端口 / 无子进程），
@@ -171,23 +178,7 @@ impl SliceTransport {
             if !seen.insert(period_id.to_string()) {
                 anyhow::bail!("period_id 重复：{period_id}");
             }
-            let job_id = e.get("job_id").and_then(|x| x.as_str()).unwrap_or("");
-            let line = format!(
-                "{} | {}..{} · {} events",
-                job_id,
-                e.get("first_ts").and_then(|x| x.as_str()).unwrap_or(""),
-                e.get("last_ts").and_then(|x| x.as_str()).unwrap_or(""),
-                e.get("count").and_then(|x| x.as_u64()).unwrap_or(0)
-            );
-            cellrix_protocol::IntentApplier::push_node(
-                &mut snap,
-                cellrix_protocol::IntentApplier::node(
-                    period_id,
-                    cellrix_protocol::NodeType::TextPanel,
-                    period_id,
-                    serde_json::Value::String(line),
-                ),
-            );
+            cellrix_protocol::IntentApplier::push_node(&mut snap, slice_period_node(period_id, e));
         }
         Ok(Self { snap })
     }
@@ -747,5 +738,65 @@ async fn create_transport(
             };
             Ok(Box::new(transport))
         }
+    }
+}
+
+#[cfg(test)]
+mod slice_content_shape_tests {
+    use super::*;
+
+    /// **slice 造的文本节点必须符合 `TextPanel` 的取数契约**（`content["text"]`）。
+    /// 现场（2026-12-04）：slice 把内容直接塞成 JSON 字符串 ⇒ 面板 `.get("text")` 取不到
+    /// ⇒ 静默退回节点标题，正文**一个字都不显示**，而网格 hash 照样绿。
+    /// 中文尤甚：人想选的就是正文，屏幕上根本没有。
+    #[test]
+    fn a_slice_text_node_carries_its_body_under_the_text_key() {
+        let dir = std::env::temp_dir().join("cellrix-slice-shape");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cjk.json");
+        std::fs::write(
+            &path,
+            r#"[{"period_id":"p-cjk","job_id":"中文作业","first_ts":"00:01","last_ts":"00:09","count":7}]"#,
+        )
+        .unwrap();
+
+        let t = SliceTransport::new(&path).expect("slice 解析");
+        let node = t
+            .snap
+            .semantic_tree()
+            .iter()
+            .find(|n| n.id() == "p-cjk")
+            .expect("period 节点必须在");
+
+        let body = node.content().get("text").and_then(|v| v.as_str());
+        assert!(
+            body.is_some(),
+            "正文必须放在 content[\"text\"]（否则 TextPanel 回退到 label，屏上什么都不显示）：{:?}",
+            node.content()
+        );
+        let body = body.unwrap();
+        assert!(body.contains("中文作业"), "正文里必须带作业名：{body:?}");
+        assert!(body.contains("7 events"), "正文里必须带事件数：{body:?}");
+    }
+}
+
+#[cfg(test)]
+mod slice_single_source_tests {
+    use super::*;
+
+    /// 同一份 JSON，**两个子命令必须得到同一个节点**（以前各抄一份，标题字段都不一样）。
+    /// 现在只有一个构造点 ⇒ 这条测试就是它的栓。
+    #[test]
+    fn one_slice_element_yields_one_canonical_node() {
+        let e = serde_json::json!({
+            "period_id": "p-cjk", "job_id": "中文作业",
+            "first_ts": "00:01", "last_ts": "00:09", "count": 7
+        });
+        let n = slice_period_node("p-cjk", &e);
+        assert_eq!(n.id(), "p-cjk", "id 用于寻址，必须是 period_id");
+        assert_eq!(n.label(), "中文作业", "标题取 job_id（人能认的名字）");
+        let body = n.content().get("text").and_then(|v| v.as_str()).expect("content[\"text\"]");
+        assert!(body.starts_with("p-cjk -> 中文作业"), "正文同时带 period 与 job：{body:?}");
+        assert!(body.ends_with("· 7 events"), "正文带事件数：{body:?}");
     }
 }
