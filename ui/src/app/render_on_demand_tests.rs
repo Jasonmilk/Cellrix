@@ -181,6 +181,23 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{mpsc, Mutex};
 
+
+/// 等到累计画了 `n` 帧为止（上限 5 s），**不用固定 sleep 猜时序** ——
+/// CI 机器慢、负载高时，55–90 ms 的固定等待会漏判（本会话已被同一类时序问题教训过两次）。
+async fn wait_draws(counter: &Arc<std::sync::atomic::AtomicUsize>, n: usize) {
+    for _ in 0..1000 {
+        if counter.load(std::sync::atomic::Ordering::SeqCst) >= n {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+}
+
+/// 给「**不该画**」的场合用：等一个足够长、但仍有界的窗口，再断言计数没动。
+async fn settle() {
+    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+}
+
 struct NullTransport;
 #[async_trait::async_trait]
 impl cellrix_transport::CapTransport for NullTransport {
@@ -289,16 +306,6 @@ fn frame(node_id: &str, label: &str) -> cellrix_protocol::SemanticSnapshot {
         IntentApplier::node(node_id, NodeType::TextPanel, label, serde_json::json!("body")),
     );
     s
-}
-
-/// 等到后台共享计数到达 `n`（带超时），再关事件流。
-async fn wait_draws(c: &Arc<std::sync::atomic::AtomicUsize>, n: usize) {
-    for _ in 0..200 {
-        if c.load(std::sync::atomic::Ordering::SeqCst) >= n {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
 }
 
 /// ① 门禁：首帧 1 次；同内容重发不画；内容变画一次 ⇒ 共 2 次
@@ -429,9 +436,9 @@ async fn pressing_f3_draws_a_frame_and_shows_the_selected_frame_id() {
     }
     let injector = tokio::spawn(async move {
         etx.send(AgentEvent::Snapshot(snap)).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        settle().await;
         ktx.send(Event::Key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE))).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        settle().await;
         etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
     });
     // 跑真实主循环；结束后读记录下来的所有帧
@@ -489,12 +496,12 @@ async fn switching_to_cockpit_fetches_exactly_once() {
     // 视图初始为 Cockpit；按一次 Ctrl+E 切到 ProveTrack，再按一次切回 ⇒ 只在切回那一次取数
     let injector = tokio::spawn(async move {
         etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        settle().await;
         for _ in 0..2 {
             ktx.send(Event::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)))
                 .await
                 .unwrap();
-            tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+            settle().await;
         }
         etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
     });
@@ -552,7 +559,7 @@ async fn run_track(
                 Script::Key(k) => ktx.send(Event::Key(k)).await.unwrap(),
                 Script::Heartbeat => etx.send(AgentEvent::Heartbeat { epoch: 0 }).await.unwrap(),
             }
-            tokio::time::sleep(std::time::Duration::from_millis(90)).await;
+            settle().await;
             // 每个事件之后记下「此刻累计画了几帧」⇒ 得到逐步序列，而不是只看总数
             {
                 let mut g = observed_injector.lock().await;
@@ -641,7 +648,7 @@ async fn report_for(always_draw: bool, script: Vec<Script>) -> TrackReport {
                 Script::Key(k) => ktx.send(Event::Key(k)).await.unwrap(),
                 Script::Heartbeat => etx.send(AgentEvent::Heartbeat { epoch: 0 }).await.unwrap(),
             }
-            tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+            settle().await;
         }
         etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
     });
@@ -662,14 +669,14 @@ async fn dual_report_idle_heartbeats_do_not_draw() {
     let (obs, ctr) = (observed.clone(), counter.clone());
     let injector = tokio::spawn(async move {
         etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        settle().await;
         {
             let mut g = obs.lock().await;
             g.push(ctr.load(std::sync::atomic::Ordering::SeqCst)); // 首帧后
         }
         for _ in 0..9 {
             etx.send(AgentEvent::Heartbeat { epoch: 0 }).await.unwrap();
-            tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+            settle().await;
             let mut g = obs.lock().await;
             g.push(ctr.load(std::sync::atomic::Ordering::SeqCst)); // 每个心跳后
         }
@@ -700,12 +707,12 @@ async fn the_audit_panel_is_counted_even_when_the_renderer_is_bypassed() {
     let (mut app, etx, ktx) = test_app();
     let injector = tokio::spawn(async move {
         etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+        settle().await;
         // 切到 ProveTrack 视图（Ctrl+E 一次）
         ktx.send(Event::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)))
             .await
             .unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(90)).await;
+        settle().await;
         etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
     });
     let ctr = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -726,11 +733,11 @@ async fn window_draws(always_draw: bool) -> (Vec<usize>, u64, u64) {
     let (obs, ctr) = (observed.clone(), counter.clone());
     let injector = tokio::spawn(async move {
         etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+        settle().await;
         for w in 0..3 {
             for _ in 0..10 {
                 etx.send(AgentEvent::Heartbeat { epoch: 0 }).await.unwrap();
-                tokio::time::sleep(std::time::Duration::from_millis(55)).await;
+                settle().await;
             }
             let mut g = obs.lock().await;
             g.push((w, ctr.load(std::sync::atomic::Ordering::SeqCst)));
@@ -779,9 +786,9 @@ async fn tab_cycles_mode_and_does_not_touch_the_focus_latch() {
     let (mut app, etx, ktx) = test_app();
     let injector = tokio::spawn(async move {
         etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+        settle().await;
         ktx.send(Event::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE))).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+        settle().await;
         etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
     });
     let ctr = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -810,9 +817,9 @@ async fn the_recommendation_only_applies_on_the_first_frame() {
     let (mut app, etx, _ktx) = test_app();
     let injector = tokio::spawn(async move {
         etx.send(AgentEvent::Snapshot(mk("a"))).await.unwrap();
-        tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+        settle().await;
         etx.send(AgentEvent::Snapshot(mk("b"))).await.unwrap(); // 改推荐
-        tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+        settle().await;
         etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
     });
     let ctr = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -835,7 +842,7 @@ async fn all_three_outcomes_show_a_marker_in_the_status_bar() {
         app.state.set_last_response_inner(Some(resp.to_string()));
         let injector = tokio::spawn(async move {
             etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
-            tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+            settle().await;
             etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
         });
         let ctr = Arc::new(std::sync::atomic::AtomicUsize::new(0));
