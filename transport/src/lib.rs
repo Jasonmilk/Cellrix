@@ -19,7 +19,7 @@ pub mod health;
 
 pub use cap_transport::{CapTransport, TransportStream, TransportError};
 pub use cellrix_protocol::AgentEvent;  // Unified export from protocol layer
-pub use stdio::StdioTransport;
+pub use stdio::{agent_stderr_path, StdioTransport};
 pub use uds::{UdsTransport, UdsRole}; // Unified export of both Transport and its Role
 // P1 测量器需要能构造 daemon 侧对象（既有类型，不是新面）：注册表 / 配置 / 服务端 / 会话。
 pub use uds::{CellrixDaemonConfig, ClientRegistry, UdsServer, UdsSession};

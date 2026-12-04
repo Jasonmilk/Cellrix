@@ -28,6 +28,20 @@ enum Incoming {
     Response(ActionResponse),
 }
 
+/// 子进程 stderr 的落点：系统临时目录下固定文件名（每次启动截断）。
+/// 用固定路径而不是新 CLI 参数：**不新增面**，出问题时人也知道去哪看。
+pub fn agent_stderr_path() -> std::path::PathBuf {
+    std::env::temp_dir().join("cellrix-agent-stderr.log")
+}
+
+fn agent_stderr_sink() -> std::process::Stdio {
+    match std::fs::File::create(agent_stderr_path()) {
+        Ok(f) => std::process::Stdio::from(f),
+        // 连文件都建不出来时，宁可不落盘也不能污染屏幕
+        Err(_) => std::process::Stdio::null(),
+    }
+}
+
 impl StdioTransport {
     pub async fn new(command: &str, args: &[String]) -> Result<Self, TransportError> {
         if std::env::var("CELLRIX_DEBUG").is_ok() { eprintln!("[DEBUG] Spawning child: {} {:?}", command, args); }
@@ -35,7 +49,10 @@ impl StdioTransport {
             .args(args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::inherit())
+            /* 子进程 stderr **不得**接到我们这块终端（2026-12-04）。
+             * 实测：`mock-agent` 每收一条动作就打一行诊断，`inherit` 把它直接写进 TUI 的备用屏
+             * ⇒ 画面错乱（人能看到的每一个字都该由渲染器画）。改成写文件：诊断不丢，屏幕不脏。 */
+            .stderr(agent_stderr_sink())
             .kill_on_drop(true)
             .spawn()?;
         Ok(Self {
