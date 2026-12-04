@@ -74,6 +74,22 @@ pub struct App {
 /// same state ⇒ same grid」，`rows()` 只读 status/label/content/focused（`grid.rs:19-23`）
 /// ⇒ `epoch_time` **不参与**视图身份：对端推帧但内容没变时 hash 不变。
 pub fn view_identity(snap: &cellrix_protocol::SemanticSnapshot, w: usize, h: usize) -> u64 {
+    view_identity_with_chat(snap, w, h, &[])
+}
+
+/// 同上，并把**对话记录**并进身份（2026-12-04）。
+///
+/// 为什么必须并进来：对话面板是**画出去的**（`widgets/input_box.rs` 逐行渲染 `entry.ts` 与正文），
+/// 但它的内容不在 `rows()` 里 ⇒ 以前只靠「键事件 ⇒ `input_dirty`」间接保证重画。
+/// 那条保证是一条**没人写下来的不变式**：一旦哪天有非输入路径改了对话（agent 主动说一句、
+/// 定时补一条），屏幕就会停在旧画面上而判据说「没变化」。
+/// 现在它是结构性的：内容在身份里，改了就必画。
+pub fn view_identity_with_chat(
+    snap: &cellrix_protocol::SemanticSnapshot,
+    w: usize,
+    h: usize,
+    chat: &[crate::app::state::ChatEntry],
+) -> u64 {
     let core = crate::grid::rows(snap);
     let grid = crate::grid::grid_hash(&crate::grid::paint_a(&core, w, h));
     /* **node_id 也是渲染输入**（`layout_engine.rs:192-197` 用它排序生成 `node_rects`，
@@ -88,6 +104,20 @@ pub fn view_identity(snap: &cellrix_protocol::SemanticSnapshot, w: usize, h: usi
             acc = acc.wrapping_mul(0x100000001b3);
         }
         acc ^= 0xff; // 分隔符：避免 "ab"+"c" 与 "a"+"bc" 撞
+        acc = acc.wrapping_mul(0x100000001b3);
+    }
+    /* 对话记录并入（同上理由）：`who/ts/text` 逐字节混入。 */
+    for e in chat {
+        acc ^= match e.who {
+            crate::app::state::ChatWho::Driver => 0x01,
+            crate::app::state::ChatWho::Helix => 0x02,
+        };
+        acc = acc.wrapping_mul(0x100000001b3);
+        for b in e.ts.as_bytes().iter().chain(e.text.as_bytes()) {
+            acc ^= *b as u64;
+            acc = acc.wrapping_mul(0x100000001b3);
+        }
+        acc ^= 0xfe; // 条目分隔符
         acc = acc.wrapping_mul(0x100000001b3);
     }
     acc
@@ -516,7 +546,7 @@ impl App {
             let current_identity = self
                 .state
                 .snapshot()
-                .map(|s| view_identity(s, w, h))
+                .map(|s| view_identity_with_chat(s, w, h, self.state.chat_history()))
                 .unwrap_or(0);
             /* 分类（v3 补丁·修正 1）：`grid_hash` **只用于过滤重复的 Snapshot**；
              * 输入 / cockpit / prove_track / 可靠性事件各自置位 —— 它们改的状态
@@ -704,4 +734,32 @@ impl App {
     pub fn renderer_for_test(&self) -> &Renderer { &self.renderer }
     pub fn state_ref_for_test(&self) -> &crate::app::state::AppState { &self.state }
     pub fn state_mut_for_test(&mut self) -> &mut crate::app::state::AppState { &mut self.state }
+}
+
+/// 对话记录是**画出去的**内容 ⇒ 必须参与视图身份：
+/// 只改对话（没有任何键/鼠标事件）也必须被判为「有变化 ⇒ 该画」。
+#[test]
+fn a_chat_only_change_is_a_view_change() {
+    use crate::app::state::{ChatEntry, ChatWho};
+    let snap = cellrix_protocol::SemanticSnapshot::new(1, "ok".into());
+    let entry = |text: &str| ChatEntry {
+        who: ChatWho::Helix,
+        ts: "12:00".into(),
+        text: text.into(),
+    };
+
+    let none = view_identity_with_chat(&snap, 80, 24, &[]);
+    let one = view_identity_with_chat(&snap, 80, 24, &[entry("hello")]);
+    let two = view_identity_with_chat(&snap, 80, 24, &[entry("hello"), entry("again")]);
+    let same = view_identity_with_chat(&snap, 80, 24, &[entry("hello")]);
+
+    assert_ne!(none, one, "追加一条对话必须改变视图身份（否则这一帧永远不画）");
+    assert_ne!(one, two, "再追加一条也要变");
+    assert_eq!(one, same, "同样内容必须同身份（不得制造假变化）");
+
+    // 身份的用途就是这条判据：只靠它也必须画
+    assert!(
+        should_redraw_gate(Some(one), two, false, false, false, false),
+        "对话变了而没有任何输入事件时，判据仍必须要求重画"
+    );
 }
