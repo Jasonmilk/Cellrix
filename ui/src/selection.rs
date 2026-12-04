@@ -254,3 +254,54 @@ mod nested_corner_tests {
         assert_eq!(id, "outer", "优先项不含该点 ⇒ 必须退回常规规则");
     }
 }
+
+#[cfg(test)]
+mod mouse_domain_tests {
+    /*! 鼠标选择域由**拖动本身**携带（2026-12-04 P1.1）：Alt 拖动 = 框/容器域，
+     * 普通拖动 = 逐行/字符（旧路径）。判据钉在 `Renderer::handle_mouse_event` 的真实分支上。 */
+    use crate::Renderer;
+    use cellrix_protocol::{IntentApplier, NodeType, SemanticSnapshot};
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+    fn snap() -> SemanticSnapshot {
+        let mut s = IntentApplier::snapshot("ready");
+        for (id, text) in [("left", "LEFT-CONTENT"), ("right", "RIGHT-CONTENT")] {
+            IntentApplier::push_node(
+                &mut s,
+                IntentApplier::node(id, NodeType::TextPanel, id, serde_json::json!(text)),
+            );
+        }
+        s
+    }
+
+    fn drag(mods: KeyModifiers, from: (u16, u16), to: (u16, u16)) -> MouseEvent {
+        let _ = from;
+        MouseEvent {
+            kind: MouseEventKind::Up(MouseButton::Left),
+            column: to.0,
+            row: to.1,
+            modifiers: mods,
+        }
+    }
+
+    #[test]
+    fn alt_drag_selects_only_the_hit_frame() {
+        let mut r = Renderer::new();
+        // 直接注入几何与快照（`select_frame` 与本用例同一来源）
+        r.set_layout_and_snapshot_for_test(
+            vec![
+                ("left".to_string(), cellrix_layout::LayoutRect { x: 0, y: 0, width: 30, height: 6 }),
+                ("right".to_string(), cellrix_layout::LayoutRect { x: 30, y: 0, width: 30, height: 6 }),
+            ],
+            snap(),
+        );
+        let down = MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: 31, row: 1, modifiers: KeyModifiers::ALT };
+        let _ = r.handle_mouse_event(down);
+        let text = r
+            .handle_mouse_event(drag(KeyModifiers::ALT, (31, 1), (40, 3)))
+            .expect("Alt 拖动必须产出文本");
+        assert!(text.starts_with("[frame:right]"), "必须点名命中的框：{text}");
+        assert!(text.contains("RIGHT-CONTENT"), "{text}");
+        assert!(!text.contains("LEFT-CONTENT"), "不得把同行邻框内容卷进来：{text}");
+    }
+}

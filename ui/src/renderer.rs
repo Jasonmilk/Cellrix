@@ -265,6 +265,23 @@ impl Renderer {
             .extract_box_preferring(rect.x, rect.y, &layout.node_rects, snap, Some(focus_id))
     }
 
+    /// **仅测试**：直接注入一次「投影结果」当作上一帧（`render` 的产物形状）。
+    /// 只给测试用：生产路径的唯一来源仍是 `render`。
+    #[cfg(test)]
+    pub fn set_layout_and_snapshot_for_test(
+        &mut self,
+        node_rects: Vec<(String, cellrix_layout::LayoutRect)>,
+        snapshot: SemanticSnapshot,
+    ) {
+        self.last_layout = Some(cellrix_layout::LayoutOutput {
+            node_rects,
+            slot_rects: Vec::new(),
+            slot_nodes: std::collections::HashMap::new(),
+            active_node_per_slot: std::collections::HashMap::new(),
+        });
+        self.last_snapshot = Some(snapshot);
+    }
+
     pub fn handle_mouse_event(&mut self, event: crossterm::event::MouseEvent) -> Option<String> {
         match event.kind {
             crossterm::event::MouseEventKind::Down(button) if button == crossterm::event::MouseButton::Left => {
@@ -276,9 +293,21 @@ impl Renderer {
                 None
             }
             crossterm::event::MouseEventKind::Up(button) if button == crossterm::event::MouseButton::Left => {
+                /* 释放点也算终点：不先 update 的话，`end_drag` 会因缺少 end 而交白卷
+                 * （旧实现依赖 Drag 事件最后一次更新；纯键盘/合成事件下会拿不到矩形）。 */
+                self.selection.update_drag(event.column, event.row);
                 if let Some(rect) = self.selection.end_drag() {
                     if let (Some(layout), Some(snapshot)) = (self.last_layout.as_ref(), self.last_snapshot.as_ref()) {
-                        let text = self.selection.extract_text(rect, &layout.node_rects, snapshot);
+                        /* 选择域由**拖动本身**携带：`Alt` = 框/容器选择域（只取命中框自己的内容），
+                         * 否则逐行/字符（旧路径一字未改）。无持久状态。 */
+                        let text = if event.modifiers.contains(crossterm::event::KeyModifiers::ALT) {
+                            self.selection
+                                .extract_box(rect.x, rect.y, &layout.node_rects, snapshot)
+                                .map(|(id, body)| format!("[frame:{id}] {body}"))
+                                .unwrap_or_default()
+                        } else {
+                            self.selection.extract_text(rect, &layout.node_rects, snapshot)
+                        };
                         if !text.is_empty() {
                             return Some(text);
                         }
