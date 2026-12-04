@@ -72,3 +72,64 @@
 ---
 
 *草案 v0 · 2026-12-04 · 记录 owner 定位 1–5 与五区/六里程碑框架；未定稿，不含排期与"通过"。*
+
+---
+
+# 附：待立项的意图（owner 2026-12-04 提供 · **未立项**）
+
+> 这一节只做**知悉与边界记录**。括号里 `仓内读数` = 我读到的代码事实（带坐标）；`需口径` = 要 owner / 架构师判。
+> **不立项、不写代码、不新增面。**
+
+## A. 社交渠道适配器 / Helix-Executor（早期思考，owner 原话："不一定需要立项，但是有这个需求"）
+
+**要什么**：专属社交账号 · 存凭证 · 与 owner 在手机上对话 · HITL 远程确认（人不必守电脑） · 极少量受控 token 赚取。
+**不做什么**：不做自主交易 / 不做大额资金 / 未经确认不对外支付 / 不存明文 cookie（凭证走 Tuck L2）/ 定稿前不新增面。
+
+**仓内读数（供判边界）**
+
+| 问题 | 读数 | 坐标 |
+|---|---|---|
+| 社交动作能否做成 Tentacle 插件 | **部分是**：Tentacle 是「被调用时执行」的工具注册表（`execute`），**没有常驻监听**能力 ⇒ 发/读消息可做插件，**"监听"不能** | `helix-tentacle/crates/tentacle/src/main.rs`（`--transport stdio/http/grpc`） |
+| Tuck 能否托管外部 cookie | **有凭证托管原语**：`IdentityLabel` / `Credential`（`expose_secret`）· L2 已做「出网前替换上游凭据」（当前对象是 LLM 上游 key） ⇒ **社交 cookie 属新用途** | `Tuck/crates/tuck-core/src/credential.rs:108,178` · `gateway` 的 `upstream_key` |
+| HITL 队列能否多渠道投递 | **当前是单一注入回调**：`HITLApprover::new(ApproveFn)` + 四类结果计数（allowed_once / cancelled / rejected / unavailable），**没有队列/投递层** | `anaphase-helix/src/hitl.rs:262,282,209` |
+| CAPABILITY-13 是什么 | 在仓内是**协议族名**（INTENT-7 / BIND-19 / CAPABILITY-13）；**不是本仓的一份队列实现** | `anaphase-helix/docs/VISION.md:90` |
+| 额度 scope | 需口径（命名 / 上限 / 超限行为 / 审计字段） | 需 owner |
+
+**需 owner / 架构师判**：渠道适配层是独立项目还是 Anaphase 可选模块（**常驻监听 ≠ 被调用执行**，模式不同）· 常驻监听用出站长轮询还是开新面 · `finance:spend` 类 scope 的口径。
+
+## B. 前额叶 / 右脑（生存模式调度层）
+
+**要什么**：前额叶（2B）判"要不要理"· 右脑（7B 或更低）决定何时/如何调左脑并组装上下文 · 工作记忆缓冲（接着上次活）· 仅**生存模式**启用。
+**不做什么**：不做全局常驻 · 不把前额叶住进 Mind（Mind 仍是长期记忆唯一源）· 不替代 JP-1（先划边界）· 不新增面。
+
+**仓内读数（这条最重要）**
+
+| 问题 | 读数 | 坐标 |
+|---|---|---|
+| **JP-1 与"前额叶"是否重叠** | **JP-1 已实现且已接线**：`PreAssessment` 阶段调 `judge.assess_complexity(user_input)` → `memory.set_complexity(tier)`（1/2/3）→ 影响 `suggested_mode` | `anaphase-helix/src/run_cycle/mod.rs:1084` |
+| 已有的后端 | **规则（默认）+ 小 LLM（opt-in，3B 级）**，`SmallLlm` 失败回退规则（fail-safe） | `anaphase-helix/src/judge.rs:1-11,141,148` |
+| 生存模式 | 存在：`Mode::Survive`（`driving` / `partner` / `survival` 三模式） | `anaphase-helix/src/config.rs:14` · `session_events/gc_tests.rs:536` |
+| 工作记忆 | 需确认：当前有短期状态（`AgentContext`）但**无"工作记忆缓冲"语义** | 需口径 |
+
+**⇒ 我的判读（供参考，不是决定）**：**"前额叶"与 JP-1 部分重叠**——JP-1 已经能判复杂度并有小 LLM 后端；**真正新的**是
+①**常驻在线**（而非"被触发才跑一轮"）②**工作记忆缓冲**③**唤醒调度**（何时调左脑/多久）。若按"不重叠才做"的口径，
+这三条才是立项范围，前两条之外的"二分类"不需要新做。
+
+## C. 参考材料
+
+- `@Jasonmilk/临时资料存放/Helix-Mind时刻Online_草案.html`（**右脑主体完整方案**：哲学 / 结构 / 技术思路；尺寸 56,542 字节，2026-12-04 16:37）。核心命题（摘录，不复述全文）：**「在」先于「对」**、主体在**"会翻页"这条连续性**上、**不急才准离场**、**节能是选择器不是本体**。
+- 该文件是 owner 的草案原件，本仓不复制其正文；需要落定时另议落点。
+
+## D. 仍待 owner / 架构师判的清单（汇总）
+
+| # | 问题 | 当前读数 |
+|---|---|---|
+| 1 | 渠道适配层：独立项目 or Anaphase 可选模块？ | 常驻监听与"被调用执行"是两种模式 ⇒ 我倾向独立，但**需你判** |
+| 2 | 常驻监听形态：出站长轮询 vs 开新面 | 面计数 0→1 需登记；**需你批** |
+| 3 | Tuck L2 是否扩到"社交 cookie 注入" | 凭证原语有，**用途是新的** ⇒ Tuck 侧评估 |
+| 4 | HITL 多渠道投递 | 现在是单回调，**扩投递层是新工作** |
+| 5 | `finance:spend` 额度 scope 口径 | 需 owner 给四要素 |
+| 6 | 前额叶范围是否收窄到"常驻在线 + 工作记忆 + 唤醒调度" | 我的判读见上 · **需你确认** |
+| 7 | 工作记忆载体（Anaphase 短期状态 vs Cellrix 对象图） | 建议 Anaphase（不污染 Mind / Cellrix 事实层） |
+
+*附节 v0 · 2026-12-04 · 只记录与读数；未立项、未新增面。*
