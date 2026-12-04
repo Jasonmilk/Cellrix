@@ -559,8 +559,17 @@ async fn main() -> anyhow::Result<()> {
             use cellrix_transport::tuck_audit_client::{AuditQuery, TuckAuditClient, TuckAuditFetcher};
             let client = TuckAuditClient::new(tuck_endpoint, tuck_key);
             let q = AuditQuery { trace_id: None, kind: None, action: None, limit: Some(limit) };
-            let got = client.fetch(&q).await
-                .map_err(|e| anyhow::anyhow!("audit fetch failed: {e:?}"))?;
+            let got = client.fetch(&q).await.map_err(|e| {
+                /* 失败信息要**能指向下一步怎么起服务**（2026-12-04）：
+                 * 以前只有一句 `audit fetch failed: …`，读的人只知道失败、不知道 Tuck 该从哪起。
+                 * 正本不复制命令，只给指针 —— 命令写在这里就会与真本分叉。 */
+                anyhow::anyhow!(
+                    "audit fetch failed: {e:?}\n\
+                     （需要活着的 Tuck 网关。启动顺序的正本：\
+                     ../helix-mind/docs/helixECO/ECOSYSTEM.md「启动顺序（2026-12-04 全链实测）」；\
+                     端口 SSOT：../helix-mind/docs/helixECO/canon/ports.json）"
+                )
+            })?;
             println!("{}", serde_json::to_string(&got)?);
         }
         Command::Run { mode, exec, socket, anaphase_endpoint, tuck_endpoint, tuck_key, tuck_limit, enable_pollers, slice_file, intent_stream, intent_period, intent_time, intent_confirm } => {
