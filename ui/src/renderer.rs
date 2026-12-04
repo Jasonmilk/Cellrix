@@ -30,6 +30,19 @@ pub struct Renderer {
     /// 以前从**源文本重新换行再切**算，换行算法与组件内边距稍有不同，复制出来就不是屏幕上的东西。
     /// 它是**本帧输出**的副本，不是状态：每帧整体覆盖，不跨帧参与判定。
     painted: Vec<String>,
+    /* ── M-3 局部渲染：内容脏=节点级、几何/全局脏=槽级 ──
+     * `last_node_hash` 记每个活跃节点的**内容**指纹；`last_rect` 记几何；
+     * `prev_cells` 是上一帧真正画出去的单元格（含样式），用来"复用"未变区域。
+     * 计数器只增，供判据读数（不参与任何判定）。 */
+    last_node_hash: std::collections::HashMap<String, u64>,
+    last_rect: std::collections::HashMap<String, (u16, u16, u16, u16)>,
+    prev_cells: Vec<ratatui::buffer::Cell>,
+    prev_area: (u16, u16),
+    last_global_key: Option<u64>,
+    /// 本帧**重画了几个节点**（widget render 实际执行次数）
+    pub nodes_repainted: u64,
+    /// 本帧**复用了几个节点**（未变，直接从上帧单元格拷回）
+    pub nodes_reused: u64,
     /// 每一行里**每个字符占的起始列**（`painted[y][i]` 在第 `painted_x[y][i]` 列）。
     /// 为什么需要它：宽字符（中文、全角标点）在终端里占**两格**，缓冲区里后继格是空符号。
     /// 只按「字符第几个」切矩形，中文行就会错位 —— 人拖的是**列**，不是字符序号。
@@ -46,6 +59,13 @@ impl Renderer {
             last_layout: None,
             last_snapshot: None,
             painted: Vec::new(),
+            last_node_hash: std::collections::HashMap::new(),
+            last_rect: std::collections::HashMap::new(),
+            prev_cells: Vec::new(),
+            prev_area: (0, 0),
+            last_global_key: None,
+            nodes_repainted: 0,
+            nodes_reused: 0,
             painted_x: Vec::new(),
         }
     }
@@ -118,6 +138,22 @@ impl Renderer {
             chat,
         };
 
+        /* M-3：先算「全局指纹」——任何**影响所有节点外观**的输入变了（焦点/zen/聊天框状态/鼠标捕获），
+         * 就整帧重画（等价于槽级脏）；只有全局没变时，才谈"按节点复用"。 */
+        let focus_now = focus_manager.current_focus();
+        let global_key = Self::global_input_key(
+            focus_now.as_deref(),
+            zen_focus_node_id,
+            chat,
+            self.selection.get_range().is_some(),
+        );
+        let prev_ok = !self.prev_cells.is_empty()
+            && self.prev_area == (frame.size().width, frame.size().height)
+            && self.last_global_key == Some(global_key);
+
+        let mut repainted: u64 = 0;
+        let mut reused: u64 = 0;
+
         let buffer = frame.buffer_mut();
         // Only render the active node in each slot to avoid overlapping.
         for (_slot_id, active_node_id) in &layout_output.active_node_per_slot {
@@ -129,6 +165,26 @@ impl Renderer {
             {
                 if let Some(node) = snapshot.semantic_tree().iter().find(|n| n.id() == *active_node_id) {
                     let area = Rect::new(rect.x, rect.y, rect.width, rect.height);
+                    /* 脏判定：几何变（槽级）或内容变（节点级）。都未变且上帧同尺寸 ⇒ 复用单元格。 */
+                    let rect_now = (rect.x, rect.y, rect.width, rect.height);
+                    let hash = Self::node_content_hash(node);
+                    let geometry_same = self.last_rect.get(active_node_id) == Some(&rect_now);
+                    let content_same = self.last_node_hash.get(active_node_id) == Some(&hash);
+                    if prev_ok && geometry_same && content_same {
+                        Self::copy_region_from_prev(
+                            buffer,
+                            &self.prev_cells,
+                            self.prev_area.0,
+                            rect_now,
+                        );
+                        reused += 1;
+                        self.last_node_hash.insert(active_node_id.clone(), hash);
+                        self.last_rect.insert(active_node_id.clone(), rect_now);
+                        continue;
+                    }
+                    repainted += 1;
+                    self.last_node_hash.insert(active_node_id.clone(), hash);
+                    self.last_rect.insert(active_node_id.clone(), rect_now);
                     match node.node_type() {
                         NodeType::StateTree => {
                             let widget = StateTreeWidget::new(node, &ctx);
@@ -260,10 +316,83 @@ impl Renderer {
         }
         // =========================================================================================
 
+        self.nodes_repainted = repainted;
+        self.nodes_reused = reused;
+        self.last_global_key = Some(global_key);
         // 抓下这一帧真正画出去的字符（**在选区高亮之前抓不下来也无妨**，高亮只改颜色不改字）。
         self.capture_painted(frame);
 
         Ok(layout_output)
+    }
+
+    /// 影响**所有**节点外观的输入指纹（焦点 / zen / 聊天框状态）。
+    /// 它一变就整帧重画 —— 这就是"槽级脏"在本渲染器里的落点（宁可多画，不可画错）。
+    fn global_input_key(
+        focus: Option<&str>,
+        zen: Option<&str>,
+        chat: Option<&crate::widgets::ChatUiState<'_>>,
+        selection_active: bool,
+    ) -> u64 {
+        let mut acc: u64 = 0xcbf29ce484222325;
+        let mut mix = |bytes: &[u8]| {
+            for b in bytes {
+                acc ^= *b as u64;
+                acc = acc.wrapping_mul(0x100000001b3);
+            }
+            acc ^= 0xff;
+            acc = acc.wrapping_mul(0x100000001b3);
+        };
+        mix(focus.unwrap_or("").as_bytes());
+        mix(zen.unwrap_or("").as_bytes());
+        mix(if selection_active { b"sel" } else { b"nosel" });
+        match chat {
+            Some(c) => {
+                mix(c.buffer.as_bytes());
+                mix(if c.input_active { b"1" } else { b"0" });
+                mix(c.last_response.unwrap_or("").as_bytes());
+                mix(&(c.history.len() as u64).to_be_bytes());
+                for e in c.history {
+                    mix(e.ts.as_bytes());
+                    mix(e.text.as_bytes());
+                }
+            }
+            None => mix(b"<no-chat>"),
+        }
+        acc
+    }
+
+    /// **内容**指纹：节点的类型 / 标签 / 载荷。焦点与 zen 不在里面（它们走全局指纹）。
+    fn node_content_hash(node: &cellrix_protocol::SemanticNode) -> u64 {
+        let mut acc: u64 = 0xcbf29ce484222325;
+        let payload = node.content().to_string();
+        for bytes in [node.id().as_bytes(), node.label().as_bytes(), payload.as_bytes()] {
+            for b in bytes {
+                acc ^= *b as u64;
+                acc = acc.wrapping_mul(0x100000001b3);
+            }
+            acc ^= 0xfe;
+            acc = acc.wrapping_mul(0x100000001b3);
+        }
+        acc
+    }
+
+    /// 把上一帧该矩形的单元格**连同样式**拷回本帧（未变节点的"复用"）。
+    fn copy_region_from_prev(
+        buffer: &mut ratatui::buffer::Buffer,
+        prev: &[ratatui::buffer::Cell],
+        prev_width: u16,
+        rect: (u16, u16, u16, u16),
+    ) {
+        let (x0, y0, w, h) = rect;
+        for y in y0..y0.saturating_add(h) {
+            for x in x0..x0.saturating_add(w) {
+                let idx = y as usize * prev_width as usize + x as usize;
+                let dst = y as usize * buffer.area.width as usize + x as usize;
+                if let (Some(src), Some(slot)) = (prev.get(idx), buffer.content.get_mut(dst)) {
+                    *slot = src.clone();
+                }
+            }
+        }
     }
 
     /// 把 `frame` 缓冲逐行抄成文本（末尾空白不抄），作为「所选即所得」的唯一来源。
@@ -306,6 +435,9 @@ impl Renderer {
             self.painted.push(line);
             self.painted_x.push(xs);
         }
+        // 供**下一帧**复用：连同样式一起存（含选区高亮的最终结果）
+        self.prev_cells = buf.content.clone();
+        self.prev_area = (width, height);
     }
 
     /// 测试用：按矩形照屏抄（与产品路径同一个函数）。
@@ -652,6 +784,82 @@ mod tests {
         // 反样本：从列 0 起取两格 = 只有「中」
         let only_zhong = renderer.selection_extract_painted_for_test(ratatui::layout::Rect::new(0, 0, 2, 1));
         assert_eq!(only_zhong, "中", "两格宽正好一个汉字");
+    }
+
+    /* ═══ M-3：局部渲染两档（内容=节点级 / 几何与全局=槽级）═══ */
+
+    /// 判据本体见 `docs/PLAN-interactive-surface.md` §4 M-3。
+    ///
+    /// 三个读数：① **同内容重复画** ⇒ `nodes_repainted` 应收敛到 0（复用单元格）；
+    /// ② **只改一个节点** ⇒ `nodes_repainted == 1`（不是 0、也不是全部）；
+    /// ③ **几何变化**（终端尺寸变）⇒ 整帧重画（槽级脏）。
+    /// 正确性同时钉住：复用后的缓冲必须与"全新渲染器不跳过"**逐字相等**。
+    #[test]
+    fn only_the_changed_node_is_repainted_and_the_result_is_identical() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        fn paint_with(
+            renderer: &mut Renderer,
+            snap: &cellrix_protocol::SemanticSnapshot,
+            w: u16,
+            h: u16,
+        ) -> Vec<String> {
+            let backend = TestBackend::new(w, h);
+            let mut terminal = Terminal::new(backend).unwrap();
+            let focus = FocusManager::default();
+            terminal
+                .draw(|f| {
+                    let _ = renderer.render(f, snap, None, (w, h), &focus, HashMap::new(), None, None, false, None);
+                })
+                .unwrap();
+            renderer.painted_rows().to_vec()
+        }
+
+        let snap_a = tree();
+        // 只改一个节点的正文（其余节点原样）：重建一棵树，仅 text_1 的载荷不同
+        let mut snap_b = tree();
+        let nodes_b: Vec<_> = snap_b
+            .semantic_tree()
+            .iter()
+            .map(|n| {
+                if n.id() == "send_message" {
+                    // 只改**渲染可见**的一个字段（label）：内容结构不动（布局不变），画面会变
+                    cellrix_protocol::IntentApplier::node(
+                        "send_message",
+                        n.node_type().clone(),
+                        "Send message (edited)",
+                        n.content().clone(),
+                    )
+                } else {
+                    n.clone()
+                }
+            })
+            .collect();
+        cellrix_protocol::IntentApplier::set_semantic_tree(&mut snap_b, nodes_b);
+
+        let mut r = Renderer::new();
+        let first = paint_with(&mut r, &snap_a, 90, 24);
+        let first_repainted = r.nodes_repainted;
+        assert!(first_repainted >= 1, "首帧必须真的画（否则复用无从谈起）");
+
+        // ① 同内容重复画 ⇒ 0 次重画
+        let second = paint_with(&mut r, &snap_a, 90, 24);
+        assert_eq!(r.nodes_repainted, 0, "同一状态第二次画不应重画任何节点（实得 {}）", r.nodes_repainted);
+        assert!(r.nodes_reused >= 1, "应至少复用了一个节点");
+        assert_eq!(first, second, "复用不得改变画面（逐字相等）");
+
+        // ② 只改一个节点 ⇒ 恰好 1 次重画
+        let third = paint_with(&mut r, &snap_b, 90, 24);
+        assert_eq!(r.nodes_repainted, 1, "只改 1 个节点 ⇒ 恰好重画 1 个（实得 {}）", r.nodes_repainted);
+        assert_ne!(first, third, "内容变了，画面必须变");
+
+        // ③ 几何变化 ⇒ 整帧重画，且结果与"全新渲染器"一致
+        let resized = paint_with(&mut r, &snap_b, 70, 20);
+        assert!(r.nodes_repainted >= 1, "尺寸变了必须重画");
+        let mut fresh = Renderer::new();
+        let fresh_rows = paint_with(&mut fresh, &snap_b, 70, 20);
+        assert_eq!(resized, fresh_rows, "局部渲染的结果必须与「每次都全画」逐字相等");
     }
 
 }
