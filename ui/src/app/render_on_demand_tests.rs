@@ -900,3 +900,64 @@ async fn a_default_drag_copies_and_leaves_no_highlight_behind() {
         "默认拖动应产出可读回执（旧实现默认模式松手什么也不发生）：{resp:?}"
     );
 }
+/* ═══ S2：事件源可插拔 —— 同一串事件，从**两个不同来源**进来 ⇒ 屏上逐字相同 ═══ */
+
+/// 判据本体见 `docs/PLAN-interactive-surface.md` §3 S2。
+///
+/// 接缝要求：「来源」不该被 `App` 知道。做法：`mpsc` 的 sender 可以被**多路 clone**，
+/// 于是第二个来源（社交渠道 / 第二窗口 / 回放）只要能拿到 sender，就不需要改 `App` / `run_loop` / 渲染器。
+/// 这条测试把同一串事件分两路投递（一路全从 A、一路 A/B 交替），要求**最后一帧逐字相同**。
+#[tokio::test]
+async fn the_same_events_from_two_sources_paint_identically() {
+    use cellrix_protocol::{IntentApplier, NodeType};
+
+    fn snap_with(text: &str) -> cellrix_protocol::SemanticSnapshot {
+        let mut s = IntentApplier::snapshot("ready");
+        cellrix_protocol::IntentApplier::push_node(
+            &mut s,
+            IntentApplier::node("panel", NodeType::TextPanel, "Panel", serde_json::json!({"text": text})),
+        );
+        s
+    }
+
+    async fn paint(all_from_one_sender: bool) -> String {
+        let (mut app, etx, _ktx) = test_app();
+        let etx2 = etx.clone(); // 第二个来源（同一通道的另一支）
+        let shared = shared_counter();
+        let inj_shared = shared.clone();
+        let injector = tokio::spawn(async move {
+            let a = etx;
+            let b = etx2;
+            let seq = [
+                AgentEvent::Snapshot(snap_with("alpha")),
+                AgentEvent::Snapshot(snap_with("beta")),
+                AgentEvent::Snapshot(snap_with("gamma")),
+            ];
+            for (i, ev) in seq.into_iter().enumerate() {
+                // 一路只用 A；另一路 A/B 交替 —— 事件内容与顺序完全相同
+                let tx = if all_from_one_sender || i % 2 == 0 { &a } else { &b };
+                tx.send(ev).await.unwrap();
+                wait_draws(&inj_shared, i + 1).await;
+            }
+            let _ = b;
+            a.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+        });
+        let terminal = ratatui::Terminal::new(RecordingBackend::new(80, 24, shared)).unwrap();
+        let mut terminal = terminal;
+        app.run_loop(&mut terminal).await.expect("run_loop");
+        injector.await.unwrap();
+        let frames = terminal.backend().snapshots.clone();
+        let last = frames.last().expect("至少一帧").clone();
+        last.iter().map(|c| c.symbol()).collect()
+    }
+
+    let one = paint(true).await;
+    let two = paint(false).await;
+    assert!(!one.is_empty(), "屏上应有内容（否则「相同」是空对空）");
+    assert_eq!(
+        one, two,
+        "同一串事件从两个来源进来必须逐字相同；若不同 ⇒ 说明事件路径里混进了「来源」的判断"
+    );
+    assert!(one.contains("gamma"), "最后一帧应是最后那条事件的内容：{one:?}");
+}
+
