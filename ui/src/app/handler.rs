@@ -478,9 +478,10 @@ impl InputHandler {
                     crate::app::writers::set_focus_user_set(&mut state, true);
                     crate::app::writers::focus_manager_mut(&mut state).active_focus_id = Some(clicked_node_id);
                 }
-                if mouse.modifiers.contains(crossterm::event::KeyModifiers::ALT) {
-                    let _ = renderer.handle_mouse_event(mouse);
-                }
+                /* 默认（不按 Alt）= 传统逐行/字符选择；按住 Alt = 框/容器（泳道）域。
+                 * 以前这里**只有按 Alt 才把事件交给 renderer** ⇒ 默认模式下拖动根本不启动，松手什么也不会发生。
+                 * 现在按下就启动，选择域由 renderer 按**按下那一刻**的修饰键决定。 */
+                let _ = renderer.handle_mouse_event(mouse);
             }
             _ => {
                 if renderer.is_selection_dragging() {
@@ -491,12 +492,38 @@ impl InputHandler {
                         let _ = stdout.write_all(osc52_sequence.as_bytes());
                         let _ = stdout.flush();
 
-                        if let Ok(mut ctx) = arboard::Clipboard::new() {
-                            let _ = ctx.set_text(copied_text);
-                        }
+                        Self::write_clipboard(&copied_text);
+                        crate::app::writers::set_last_response(
+                            &mut state,
+                            Some(format!(
+                                "[copy:{}] {}",
+                                copied_text.chars().count(),
+                                copied_text.lines().next().unwrap_or("")
+                            )),
+                        );
                     }
                 }
+                /* 生命周期收口：拖动结束（无论是否抄到字）**立刻清选区**。
+                 * 旧实现只在下一次按下时清 ⇒ 复制完屏幕上留着一块高亮，看着像画面坏了。 */
+                if !renderer.is_selection_dragging() {
+                    renderer.clear_selection();
+                }
             }
+        }
+    }
+
+    /// 把文本放进系统剪贴板。**测试里是空操作**：无头环境访问系统剪贴板会卡住（实测挂死），
+    /// 而判据要看的是「回执 + 选区已清」，不是系统剪贴板本身。
+    fn write_clipboard(text: &str) {
+        #[cfg(not(test))]
+        {
+            if let Ok(mut ctx) = arboard::Clipboard::new() {
+                let _ = ctx.set_text(text);
+            }
+        }
+        #[cfg(test)]
+        {
+            let _ = text;
         }
     }
 

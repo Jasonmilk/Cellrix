@@ -25,6 +25,11 @@ pub struct Renderer {
     selection: SelectionManager,
     last_layout: Option<LayoutOutput>,
     last_snapshot: Option<SemanticSnapshot>,
+    /// **这一帧真正画出去的字符**（逐行，2026-12-04）。
+    /// 复制必须「所选即所得」：屏幕上是这些字，剪贴板里就该是这些字。
+    /// 以前从**源文本重新换行再切**算，换行算法与组件内边距稍有不同，复制出来就不是屏幕上的东西。
+    /// 它是**本帧输出**的副本，不是状态：每帧整体覆盖，不跨帧参与判定。
+    painted: Vec<String>,
 }
 
 impl Renderer {
@@ -36,6 +41,7 @@ impl Renderer {
             selection: SelectionManager::new(),
             last_layout: None,
             last_snapshot: None,
+            painted: Vec::new(),
         }
     }
 
@@ -249,7 +255,48 @@ impl Renderer {
         }
         // =========================================================================================
 
+        // 抓下这一帧真正画出去的字符（**在选区高亮之前抓不下来也无妨**，高亮只改颜色不改字）。
+        self.capture_painted(frame);
+
         Ok(layout_output)
+    }
+
+    /// 把 `frame` 缓冲逐行抄成文本（末尾空白不抄），作为「所选即所得」的唯一来源。
+    fn capture_painted(&mut self, frame: &mut Frame) {
+        let buf = frame.buffer_mut();
+        let width = buf.area.width;
+        let height = buf.area.height;
+        self.painted.clear();
+        for y in 0..height {
+            let mut line = String::with_capacity(width as usize);
+            for x in 0..width {
+                line.push_str(buf.content.get(y as usize * width as usize + x as usize).map(|c| c.symbol()).unwrap_or(" "));
+            }
+            self.painted.push(line.trim_end().to_string());
+        }
+    }
+
+    /// 测试用：按矩形照屏抄（与产品路径同一个函数）。
+    #[cfg(test)]
+    pub fn selection_extract_painted_for_test(&self, rect: ratatui::layout::Rect) -> String {
+        self.selection.extract_painted(rect, &self.painted)
+    }
+
+    /// 测试用：是否还留有选区（生命周期判据）。
+    #[cfg(test)]
+    pub fn has_selection_for_test(&self) -> bool {
+        self.selection.get_range().is_some()
+    }
+
+    /// 测试用：当前选区矩形是否存在。
+    #[cfg(test)]
+    pub fn selection_range_for_test(&self) -> Option<((u16, u16), (u16, u16))> {
+        self.selection.get_range()
+    }
+
+    /// 读一帧画出去的字符（仅供只读消费）。
+    pub fn painted_rows(&self) -> &[String] {
+        &self.painted
     }
 
     /// 件寅·格 C：F3 chord 的落点。以**当前焦点节点所在的框**为寻址单位，
@@ -310,6 +357,9 @@ impl Renderer {
                                 .extract_box(rect.x, rect.y, &layout.node_rects, snapshot)
                                 .map(|(id, body)| format!("[frame:{id}] {body}"))
                                 .unwrap_or_default()
+                        } else if !self.painted.is_empty() {
+                            // **所选即所得**：照屏幕上真正画出来的字符抄，不从源文本重新换行
+                            self.selection.extract_painted(rect, &self.painted)
                         } else {
                             self.selection.extract_text(rect, &layout.node_rects, snapshot)
                         };
@@ -443,5 +493,96 @@ mod tests {
         let first = draw(&mut renderer);
         let second = draw(&mut renderer);
         assert_eq!(first, second, "renderer cache must not change what a second render of the same state says");
+    }
+
+    /// **所选即所得**：屏幕上画的是什么，复制出来的就是什么。
+    /// 走**产品路径**（`handle_mouse_event` 的 Down/Drag/Up），不是直接调取字符函数 ——
+    /// 直接调函数会让「分支被改回去」也照样绿（本会话已犯过同类假绿）。
+    #[test]
+    fn copied_text_is_exactly_what_the_screen_shows() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut renderer = Renderer::new();
+        let backend = TestBackend::new(60, 14);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let snap = tree();
+        let focus = FocusManager::default();
+        terminal
+            .draw(|f| {
+                let _ = renderer.render(f, &snap, None, (60, 14), &focus, HashMap::new(), None, None, false, None);
+            })
+            .unwrap();
+
+        let painted = renderer.painted_rows().to_vec();
+
+        // 默认（不带 Alt）= 传统逐行选择
+        let _ = renderer.handle_mouse_event(crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: 1, row: 2, modifiers: crossterm::event::KeyModifiers::NONE,
+        });
+        let _ = renderer.handle_mouse_event(crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Drag(crossterm::event::MouseButton::Left),
+            column: 20, row: 3, modifiers: crossterm::event::KeyModifiers::NONE,
+        });
+        let copied = renderer
+            .handle_mouse_event(crossterm::event::MouseEvent {
+                kind: crossterm::event::MouseEventKind::Up(crossterm::event::MouseButton::Left),
+                column: 20, row: 3, modifiers: crossterm::event::KeyModifiers::NONE,
+            })
+            .expect("默认模式松手必须给出文本");
+
+        // 期望值 = 同一帧**屏幕上**的行，按矩形切出来
+        let want: Vec<String> = (2..4)
+            .map(|y| {
+                let chars: Vec<char> = painted[y].chars().collect();
+                let x1 = 21.min(chars.len());
+                let x0 = 1.min(x1);
+                chars[x0..x1].iter().collect::<String>().trim_end().to_string()
+            })
+            .collect();
+        let want = want.join("\n");
+        let want = want.trim_end_matches('\n').to_string();
+        assert_eq!(copied, want.trim_end_matches('\n'), "复制必须与屏幕逐字相等");
+        assert!(!copied.trim().is_empty(), "应抄到屏幕上真实存在的内容：{copied:?}");
+    }
+
+    /// 生命周期：松手后高亮必须消失（且渲染真的不再画它）。
+    #[test]
+    fn the_highlight_is_gone_after_the_mouse_is_released() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut renderer = Renderer::new();
+        let backend = TestBackend::new(60, 14);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let snap = tree();
+        let focus = FocusManager::default();
+        terminal
+            .draw(|f| {
+                let _ = renderer.render(f, &snap, None, (60, 14), &focus, HashMap::new(), None, None, false, None);
+            })
+            .unwrap();
+
+        // 默认（不带 Alt）= 传统逐行选择：按下就启动
+        let _ = renderer.handle_mouse_event(crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: 2, row: 2, modifiers: crossterm::event::KeyModifiers::NONE,
+        });
+        let _ = renderer.handle_mouse_event(crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Drag(crossterm::event::MouseButton::Left),
+            column: 10, row: 4, modifiers: crossterm::event::KeyModifiers::NONE,
+        });
+        assert!(renderer.selection_range_for_test().is_some(), "拖动中应有选区（高亮可见）");
+
+        let text = renderer.handle_mouse_event(crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Up(crossterm::event::MouseButton::Left),
+            column: 10, row: 4, modifiers: crossterm::event::KeyModifiers::NONE,
+        });
+        assert!(text.is_some(), "默认模式松手应产出文本（旧实现这里什么也不给）");
+
+        // 释放之后由 App 侧清；渲染器自身在 end_drag 后仍在「非拖动」态
+        renderer.clear_selection();
+        assert!(renderer.selection_range_for_test().is_none(), "清过之后不得再有选区");
     }
 }

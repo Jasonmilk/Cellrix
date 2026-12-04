@@ -69,6 +69,31 @@ impl SelectionManager {
         self.start.is_some() && self.end.is_some()
     }
 
+
+    /// **所选即所得**：把拖出来的矩形按**屏幕上已画出的字符**抄下来。
+    ///
+    /// 与 `extract_text` 的区别：后者从源文本按自己的换行算法重排再切，组件内边距/换行宽度稍有不同，
+    /// 复制出来的字就和屏幕上看到的不一样。这里直接取那一帧的字符行，所见即所得。
+    pub fn extract_painted(&self, rect: Rect, painted: &[String]) -> String {
+        let mut out: Vec<String> = Vec::new();
+        let y_end = (rect.y as usize).saturating_add(rect.height as usize);
+        for y in rect.y as usize..y_end.min(painted.len()) {
+            let line = &painted[y];
+            let chars: Vec<char> = line.chars().collect();
+            let x0 = (rect.x as usize).min(chars.len());
+            let x1 = (rect.x as usize + rect.width as usize).min(chars.len());
+            if x0 >= x1 {
+                out.push(String::new());
+            } else {
+                out.push(chars[x0..x1].iter().collect::<String>().trim_end().to_string());
+            }
+        }
+        while out.last().map(|l| l.is_empty()).unwrap_or(false) {
+            out.pop();
+        }
+        out.join("\n")
+    }
+
     /// 核心修复一：增加正在拖动（已启动）的物理判定，保障首包 Drag 穿透
     pub fn is_dragging(&self) -> bool {
         self.dragging

@@ -698,3 +698,10 @@ mod load_axis_tests {
         assert!(always_dirty(Some(&7), &7), "旧行为：同值也画 ⇒ 与正本相反（红样本）");
     }
 }
+
+#[cfg(test)]
+impl App {
+    pub fn renderer_for_test(&self) -> &Renderer { &self.renderer }
+    pub fn state_ref_for_test(&self) -> &crate::app::state::AppState { &self.state }
+    pub fn state_mut_for_test(&mut self) -> &mut crate::app::state::AppState { &mut self.state }
+}

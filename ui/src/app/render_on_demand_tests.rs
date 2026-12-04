@@ -856,3 +856,47 @@ async fn all_three_outcomes_show_a_marker_in_the_status_bar() {
         assert!(bar.contains(want), "状态栏必须显示 {want}；屏上为：{bar}");
     }
 }
+
+/// 复制闭环（产品路径）：默认不按 Alt 也能选；松手后**选区立刻清掉**（屏幕上不留高亮残影），
+/// 并把回执写进状态栏。这条同时钉住「生命周期」：旧实现只在**下一次按下**才清。
+///
+/// 注入侧独立任务、按「已画帧数」推进（与既有鼠标测试同一手法）：
+/// 不靠固定睡眠，也不让终止事件抢在鼠标事件前面（`select!` 两个就绪分支是随机挑的）。
+#[tokio::test]
+async fn a_default_drag_copies_and_leaves_no_highlight_behind() {
+    let (mut app, etx, ktx) = test_app();
+    let shared = shared_counter();
+    let shared_inj = shared.clone();
+
+    let injector = tokio::spawn(async move {
+        let none = KeyModifiers::NONE;
+        let mouse = |kind, column, row| {
+            Event::Mouse(MouseEvent { kind, column, row, modifiers: none })
+        };
+        etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+        wait_draws(&shared_inj, 1).await;
+        ktx.send(mouse(MouseEventKind::Down(crossterm::event::MouseButton::Left), 0, 0)).await.unwrap();
+        wait_draws(&shared_inj, 2).await;
+        ktx.send(mouse(MouseEventKind::Drag(crossterm::event::MouseButton::Left), 60, 8)).await.unwrap();
+        wait_draws(&shared_inj, 3).await;
+        ktx.send(mouse(MouseEventKind::Up(crossterm::event::MouseButton::Left), 60, 8)).await.unwrap();
+        wait_draws(&shared_inj, 4).await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+
+    app.run_loop(&mut ratatui::Terminal::new(RecordingBackend::new(100, 30, shared)).unwrap())
+        .await
+        .expect("run_loop");
+    injector.await.unwrap();
+
+    assert!(
+        !app.renderer.has_selection_for_test(),
+        "松手后选区必须已经清掉（否则屏幕上留高亮残影）"
+    );
+    // 必须**真的抄到东西**：否则「什么都没发生」也能满足上一条断言（本会话栽过的假绿）
+    let resp = app.state.last_response().unwrap_or_default();
+    assert!(
+        resp.starts_with("[copy:"),
+        "默认拖动应产出可读回执（旧实现默认模式松手什么也不发生）：{resp:?}"
+    );
+}
