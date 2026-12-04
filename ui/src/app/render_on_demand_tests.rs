@@ -822,3 +822,30 @@ async fn the_recommendation_only_applies_on_the_first_frame() {
     println!("M5.3 读数②：首帧推荐 a、后续推荐 b ⇒ 实际焦点 = {focused:?}");
     assert_eq!(focused.as_deref(), Some("a"), "有效焦点会被保留；推荐只在首帧生效");
 }
+
+#[tokio::test]
+async fn all_three_outcomes_show_a_marker_in_the_status_bar() {
+    // 只验「标记 → 状态栏」这一段（确认按钮派发本身已有 in-crate 覆盖）
+    for (resp, want) in [
+        ("[confirm:accept] p1#0", "[confirm:accept]"),
+        ("[confirm:confirm] 人点了拒绝", "[confirm:confirm]"),
+        ("[confirm:cancel] 已取消", "[confirm:cancel]"),
+    ] {
+        let (mut app, etx, _ktx) = test_app();
+        app.state.set_last_response_inner(Some(resp.to_string()));
+        let injector = tokio::spawn(async move {
+            etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+            etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+        });
+        let ctr = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let backend = RecordingBackend::new(90, 24, ctr);
+        let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+        app.run_loop(&mut terminal).await.expect("run_loop");
+        injector.await.unwrap();
+        let bar: String = terminal.backend().snapshots.last()
+            .map(|cells| cells.iter().map(|c| c.symbol()).collect())
+            .unwrap_or_default();
+        assert!(bar.contains(want), "状态栏必须显示 {want}；屏上为：{bar}");
+    }
+}

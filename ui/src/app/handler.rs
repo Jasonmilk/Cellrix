@@ -393,15 +393,29 @@ impl InputHandler {
                                                     )
                                                 }
                                             }};
+                                            /* 三态都写**状态栏标记**（2026-12-04 P1.2）：状态栏每帧都渲染，
+                                             * `accept|reject|cancel` 各给一个可区分的 `[confirm:<gate>]` 前缀。 */
                                             match result {
-                                                Ok(a) => crate::app::writers::set_error(
-                                                    &mut state,
-                                                    Some(format!("confirmed {} (appended={})", a.id, a.appended)),
-                                                ),
-                                                Err(e) => crate::app::writers::set_error(
-                                                    &mut state,
-                                                    Some(format!("拒绝[{}]: {}", e.gate, e.reason)),
-                                                ),
+                                                Ok(a) => {
+                                                    crate::app::writers::set_last_response(
+                                                        &mut state,
+                                                        Some(format!("[confirm:accept] {}", a.id)),
+                                                    );
+                                                    crate::app::writers::set_error(
+                                                        &mut state,
+                                                        Some(format!("confirmed {} (appended={})", a.id, a.appended)),
+                                                    )
+                                                }
+                                                Err(e) => {
+                                                    crate::app::writers::set_last_response(
+                                                        &mut state,
+                                                        Some(format!("[confirm:{}] {}", e.gate, e.reason)),
+                                                    );
+                                                    crate::app::writers::set_error(
+                                                        &mut state,
+                                                        Some(format!("拒绝[{}]: {}", e.gate, e.reason)),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
