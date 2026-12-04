@@ -28,14 +28,6 @@ use cellrix_protocol::anaphase::{
     TaskDagSnapshot, TaskNode, TaskStatus,
 };
 
-/// 将 hex 颜色转换为 ratatui Color
-fn hex_to_color(hex: &str) -> Color {
-    let hex = hex.trim_start_matches('#');
-    let r = u8::from_str_radix(&hex[0..2], 16).unwrap_or(0);
-    let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(0);
-    let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(0);
-    Color::Rgb(r, g, b)
-}
 
 // ============================================================================
 // Cognitive Phase Indicator (认知阶段指示器)
@@ -73,7 +65,7 @@ impl<'a> Widget for CognitivePhaseIndicator<'a> {
                 let is_current = *phase == *self.current_phase;
                 let is_past = phase.order() < self.current_phase.order();
                 let color = if is_current {
-                    hex_to_color(phase.color())
+                    crate::widgets::hex_to_color(phase.color())
                 } else if is_past {
                     Color::DarkGray
                 } else {
@@ -136,25 +128,25 @@ impl<'a> TaskDagWidget<'a> {
             Span::styled("执行中: ", Style::default().fg(Color::Gray)),
             Span::styled(
                 format!("{}", self.dag.running_count()),
-                Style::default().fg(hex_to_color(TaskStatus::Running.color())),
+                Style::default().fg(crate::widgets::hex_to_color(TaskStatus::Running.color())),
             ),
             Span::raw("  "),
             Span::styled("已完成: ", Style::default().fg(Color::Gray)),
             Span::styled(
                 format!("{}", self.dag.completed_count()),
-                Style::default().fg(hex_to_color(TaskStatus::Completed.color())),
+                Style::default().fg(crate::widgets::hex_to_color(TaskStatus::Completed.color())),
             ),
             Span::raw("  "),
             Span::styled("失败: ", Style::default().fg(Color::Gray)),
             Span::styled(
                 format!("{}", self.dag.failed_count()),
-                Style::default().fg(hex_to_color(TaskStatus::Failed.color())),
+                Style::default().fg(crate::widgets::hex_to_color(TaskStatus::Failed.color())),
             ),
             Span::raw("  "),
             Span::styled("等待HITL: ", Style::default().fg(Color::Gray)),
             Span::styled(
                 format!("{}", self.dag.waiting_hitl_count()),
-                Style::default().fg(hex_to_color(TaskStatus::WaitingHITL.color())),
+                Style::default().fg(crate::widgets::hex_to_color(TaskStatus::WaitingHITL.color())),
             ),
             Span::raw("  "),
             Span::styled("进度: ", Style::default().fg(Color::Gray)),
@@ -171,8 +163,8 @@ impl<'a> TaskDagWidget<'a> {
             .nodes
             .iter()
             .map(|node| {
-                let status_color = hex_to_color(node.status.color());
-                let kind_color = hex_to_color(node.kind.color());
+                let status_color = crate::widgets::hex_to_color(node.status.color());
+                let kind_color = crate::widgets::hex_to_color(node.kind.color());
                 let progress_bar = build_progress_bar(node.progress, 15);
 
                 ListItem::new(Line::from(vec![
@@ -332,7 +324,7 @@ impl<'a> HITLWidget<'a> {
             .pending_requests
             .iter()
             .map(|req| {
-                let risk_color = hex_to_color(req.risk_level.color());
+                let risk_color = crate::widgets::hex_to_color(req.risk_level.color());
                 ListItem::new(Line::from(vec![
                     Span::styled(
                         format!("[{}] ", req.risk_level.short_label()),
@@ -412,7 +404,7 @@ impl<'a> LifecycleWidget<'a> {
 
     /// 构建信息行
     fn build_info_lines(&self) -> Vec<Line<'a>> {
-        let phase_color = hex_to_color(self.lifecycle.phase.color());
+        let phase_color = crate::widgets::hex_to_color(self.lifecycle.phase.color());
 
         vec![
             Line::from(vec![
@@ -724,13 +716,13 @@ mod tests {
 
     #[test]
     fn test_hex_to_color() {
-        let color = hex_to_color("#FF0000");
+        let color = crate::widgets::hex_to_color("#FF0000");
         assert_eq!(color, Color::Rgb(255, 0, 0));
 
-        let color = hex_to_color("#00FF00");
+        let color = crate::widgets::hex_to_color("#00FF00");
         assert_eq!(color, Color::Rgb(0, 255, 0));
 
-        let color = hex_to_color("#0000FF");
+        let color = crate::widgets::hex_to_color("#0000FF");
         assert_eq!(color, Color::Rgb(0, 0, 255));
     }
 }

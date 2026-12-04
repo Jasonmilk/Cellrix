@@ -28,13 +28,6 @@ use cellrix_protocol::helix_mind::{
 };
 
 /// 将 hex 颜色字符串转换为 ratatui Color
-fn hex_to_color(hex: &str) -> Color {
-    let hex = hex.trim_start_matches('#');
-    let r = u8::from_str_radix(&hex[0..2], 16).unwrap_or(0);
-    let g = u8::from_str_radix(&hex[2..4], 16).unwrap_or(0);
-    let b = u8::from_str_radix(&hex[4..6], 16).unwrap_or(0);
-    Color::Rgb(r, g, b)
-}
 
 // ============================================================================
 // Cognitive Status Widget (认知工艺状态)
@@ -54,8 +47,8 @@ impl<'a> CognitiveStatusWidget<'a> {
 
     /// 构建头部信息行
     fn build_header_lines(&self) -> Vec<Line<'a>> {
-        let mode_color = hex_to_color(self.status.effective_mode.color());
-        let impasse_color = hex_to_color(self.status.impasse_color());
+        let mode_color = crate::widgets::hex_to_color(self.status.effective_mode.color());
+        let impasse_color = crate::widgets::hex_to_color(self.status.impasse_color());
 
         vec![
             Line::from(vec![
@@ -253,7 +246,7 @@ impl<'a> MetabolismStatusWidget<'a> {
             .iter()
             .map(|phase| {
                 let is_active = *phase == self.status.phase_state;
-                let color = hex_to_color(phase.color());
+                let color = crate::widgets::hex_to_color(phase.color());
                 let label = match phase {
                     PhaseState::Gas => "气态",
                     PhaseState::Liquid => "液态",
@@ -279,7 +272,7 @@ impl<'a> MetabolismStatusWidget<'a> {
     fn build_heat_bar(&self) -> Line<'a> {
         let bar_len = (self.status.heat * 30.0) as usize;
         let bar = "█".repeat(bar_len) + &"░".repeat(30 - bar_len);
-        let color = hex_to_color(self.status.heat_color());
+        let color = crate::widgets::hex_to_color(self.status.heat_color());
         Line::from(vec![
             Span::styled("热度: ", Style::default().fg(Color::Gray)),
             Span::styled(bar, Style::default().fg(color)),
@@ -294,7 +287,7 @@ impl<'a> MetabolismStatusWidget<'a> {
     fn build_tension_bar(&self) -> Line<'a> {
         let bar_len = (self.status.tension * 30.0) as usize;
         let bar = "█".repeat(bar_len) + &"░".repeat(30 - bar_len);
-        let color = hex_to_color(self.status.tension_color());
+        let color = crate::widgets::hex_to_color(self.status.tension_color());
         Line::from(vec![
             Span::styled("张力: ", Style::default().fg(Color::Gray)),
             Span::styled(bar, Style::default().fg(color)),
@@ -446,7 +439,7 @@ impl<'a> KnowledgeGraphWidget<'a> {
             .iter()
             .take(20)
             .map(|node| {
-                let phase_color = hex_to_color(node.phase_state.color());
+                let phase_color = crate::widgets::hex_to_color(node.phase_state.color());
                 let heat_color = if node.is_hot() {
                     Color::Red
                 } else {

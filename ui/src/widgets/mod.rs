@@ -4,6 +4,43 @@ use crate::Theme;
 use cellrix_layout::LayoutOutput;
 use crate::FocusManager;
 
+/// **hex 颜色 → ratatui Color：唯一一处**（2026-12-04）。
+///
+/// 以前 `anaphase_widget.rs:33` 与 `helix_mind_widget.rs:33` 各抄一份，且都用
+/// `&hex[0..2]` / `[2..4]` / `[4..6]` **按字节切片**：
+///   · 字符串短于 6 字节 ⇒ panic（`byte index out of bounds`）
+///   · 含多字节字符（例如中文）⇒ panic（切片落在字符中间）
+/// 今天调用方都是 `&'static str` 常量，所以没炸；但这是**在绘制路径里的 panic 隐患**，
+/// 而且两份实现意味着将来只修一处就会分叉。
+///
+/// 这里改成**不 panic** 的全函数：解析失败返回中性灰，并且按键名解析（支持 `#rgb` 缩写）。
+pub(crate) fn hex_to_color(hex: &str) -> ratatui::style::Color {
+    use ratatui::style::Color;
+    let raw = hex.trim().trim_start_matches('#');
+    let parse = |s: &str| u8::from_str_radix(s, 16).ok();
+    let (r, g, b) = match raw.chars().count() {
+        3 => {
+            // #rgb 缩写：每个字符重复一次（#f0a ⇒ #ff00aa）
+            let d: Vec<u8> = raw
+                .chars()
+                .map(|c| parse(&format!("{c}{c}")))
+                .map(|v| v.unwrap_or(0))
+                .collect();
+            (d[0], d[1], d[2])
+        }
+        6 => {
+            let bytes: Vec<char> = raw.chars().collect();
+            let take = |i: usize| parse(&bytes[i..i + 2].iter().collect::<String>());
+            match (take(0), take(2), take(4)) {
+                (Some(r), Some(g), Some(b)) => (r, g, b),
+                _ => return Color::Rgb(0x71, 0x71, 0x7A), // Slate Gray：解析失败的中性色
+            }
+        }
+        _ => return Color::Rgb(0x71, 0x71, 0x7A),
+    };
+    Color::Rgb(r, g, b)
+}
+
 mod state_tree;
 mod text_panel;
 mod action_button;
@@ -99,5 +136,27 @@ pub fn create_widget<'a>(node: &'a SemanticNode, ctx: &'a WidgetContext) -> Box<
         NodeType::CodeDiff => Box::new(CodeDiffWidget::new(node, ctx)),
         NodeType::Metrics => Box::new(MetricsWidget::new(node, ctx)),
         NodeType::Unknown => Box::new(FallbackWidget::new(node, ctx)),
+    }
+}
+
+#[cfg(test)]
+mod hex_color_tests {
+    use super::hex_to_color;
+    use ratatui::style::Color;
+
+    /// 合法输入按彩色给；**任何**非法输入都不得 panic（绘制路径里 panic = 整个界面消失）。
+    #[test]
+    fn a_colour_string_never_panics_the_painter() {
+        assert_eq!(hex_to_color("#5B5FC7"), Color::Rgb(0x5B, 0x5F, 0xC7));
+        assert_eq!(hex_to_color("5B5FC7"), Color::Rgb(0x5B, 0x5F, 0xC7));
+        assert_eq!(hex_to_color("#f0a"), Color::Rgb(0xFF, 0x00, 0xAA), "#rgb 缩写");
+
+        // 旧实现（&hex[0..2] 按字节切）在这三种输入上都会 **panic**
+        let fallback = Color::Rgb(0x71, 0x71, 0x7A);
+        assert_eq!(hex_to_color("#fff"), Color::Rgb(0xFF, 0xFF, 0xFF), "#fff 是 #rgb 缩写（CSS 同义）");
+        assert_eq!(hex_to_color("#ffff"), fallback, "长度为 4：既不是缩写也不是全写");
+        assert_eq!(hex_to_color("红色"), fallback, "多字节字符（切片会落在字符中间）");
+        assert_eq!(hex_to_color("zzzzzz"), fallback, "非十六进制");
+        assert_eq!(hex_to_color(""), fallback, "空串");
     }
 }
