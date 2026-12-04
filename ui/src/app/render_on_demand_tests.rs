@@ -961,3 +961,58 @@ async fn the_same_events_from_two_sources_paint_identically() {
     assert!(one.contains("gamma"), "最后一帧应是最后那条事件的内容：{one:?}");
 }
 
+/* ═══ M-3 × 按需：两层一起测（帧级不画 + 节点级只画变的那一个）═══ */
+
+/// 判据组合：**帧级**（内容没变 ⇒ 整帧不画，这是 M1 的轴）与**节点级**（内容变 1 个 ⇒ 只重画 1 个，这是 M-3 的轴）
+/// 必须同时成立，否则只测一边就能"绿着退化"。
+#[tokio::test]
+async fn a_single_node_change_repaints_one_node_and_nothing_else() {
+    use cellrix_protocol::{IntentApplier, NodeType};
+
+    fn snap(label: &str) -> cellrix_protocol::SemanticSnapshot {
+        let mut s = IntentApplier::snapshot("ready");
+        // 两个节点必须落在**不同槽位**：`active_node_per_slot` 每个槽只画一个节点，
+        // 否则"复用另一个"根本不成立（实测踩过：两个 TextPanel 都进 main ⇒ 只画 1 个）。
+        IntentApplier::push_node(
+            &mut s,
+            IntentApplier::node("panel_a", NodeType::Metrics, "A", serde_json::json!({"up": label.len()})),
+        );
+        IntentApplier::push_node(
+            &mut s,
+            IntentApplier::node("panel_b", NodeType::TextPanel, "B", serde_json::json!({"text": "steady"})),
+        );
+        s
+    }
+
+    let (mut app, etx, _ktx) = test_app();
+    let shared = shared_counter();
+    let inj_shared = shared.clone();
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(snap("alpha"))).await.unwrap();
+        wait_draws(&inj_shared, 1).await;
+        // 同一内容重发 ⇒ 帧级判据应压住，不产生新帧
+        etx.send(AgentEvent::Snapshot(snap("alpha"))).await.unwrap();
+        wait_draws(&inj_shared, 2).await;
+        // 只改 panel_a 的正文 ⇒ 只应重画 1 个节点
+        etx.send(AgentEvent::Snapshot(snap("beta"))).await.unwrap();
+        wait_draws(&inj_shared, 3).await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+
+    let terminal = ratatui::Terminal::new(RecordingBackend::new(80, 24, shared)).unwrap();
+    let mut terminal = terminal;
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+
+    // 最后一帧的计数：内容只变了一个节点
+    assert_eq!(
+        app.renderer.nodes_repainted, 1,
+        "只改 1 个节点 ⇒ 最后一帧应恰好重画 1 个（实得 {}，复用 {}）",
+        app.renderer.nodes_repainted, app.renderer.nodes_reused
+    );
+    assert!(
+        app.renderer.nodes_reused >= 1,
+        "另一节点应被复用（实得重画 {} / 复用 {}）",
+        app.renderer.nodes_repainted, app.renderer.nodes_reused
+    );
+}
