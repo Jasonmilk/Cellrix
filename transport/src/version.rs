@@ -6,7 +6,7 @@
 use crate::cap_transport::TransportError;
 
 /// 本端实现的协议版本。改这个数字等于改握手语义 ⇒ 必须配 ADR（DNA 生长规则 1）。
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// 握手时的版本检查。不匹配 ⇒ 明确 Err（绝不"降级兼容"）。
 pub fn check_protocol_version(peer: u32) -> Result<(), TransportError> {

@@ -53,7 +53,8 @@ async fn an_unknown_tag_ends_the_stream_and_wakes_a_pending_request() {
     let manifest_frame = frame(&rmp_serde::to_vec(&AgentEvent::Manifest(manifest())).unwrap());
     let heartbeat_frame = frame(&rmp_serde::to_vec(&AgentEvent::Heartbeat { epoch: 7 }).unwrap());
     // 未知 tag：手工拼一个 msgpack map {"event": "run_started"}（AgentEvent 里没有这个变体）
-    let unknown_payload = rmp_serde::to_vec(&serde_json::json!({"event": "run_started"})).unwrap();
+    // 未知 tag 取"明确不映射"的 `state_delta`（`run_started` 在 v2 已成为已知变体）
+    let unknown_payload = rmp_serde::to_vec(&serde_json::json!({"event": "state_delta"})).unwrap();
     let unknown_frame = frame(&unknown_payload);
 
     let dir = std::env::temp_dir().join("cellrix-unknown-tag");
@@ -138,7 +139,7 @@ async fn an_unknown_tag_ends_the_stream_and_wakes_a_pending_request() {
      * 实测差异：Err 广播 + 关闭 sender，两者都会让 `send_action` 很快返回，
      * 唯一可分辨的是**消息内容** —— 前者带 `unknown variant` / 标签名，后者只是 `stream ended before response`。 */
     assert!(
-        msg.contains("unknown") || msg.contains("run_started") || msg.contains("invalid"),
+        msg.contains("unknown") || msg.contains("state_delta") || msg.contains("invalid"),
         "请求侧应拿到解码错误本身（而不是「流结束了」这种兜底）：{msg}"
     );
     assert!(

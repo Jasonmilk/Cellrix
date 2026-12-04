@@ -1016,3 +1016,68 @@ async fn a_single_node_change_repaints_one_node_and_nothing_else() {
         app.renderer.nodes_repainted, app.renderer.nodes_reused
     );
 }
+/* ═══ M-1 ①：生命周期两端必须在屏上说真话（缺收尾 ⇒ 不许显示"已完成"）═══ */
+
+#[tokio::test]
+async fn a_run_without_finish_stays_visibly_unfinished() {
+    let (mut app, etx, _ktx) = test_app();
+    let shared = shared_counter();
+    let inj_shared = shared.clone();
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::RunStarted { thread_id: "th".into(), run_id: "r-1".into() })
+            .await
+            .unwrap();
+        wait_draws(&inj_shared, 1).await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let mut terminal = ratatui::Terminal::new(RecordingBackend::new(90, 20, shared)).unwrap();
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+
+    let all: String = terminal
+        .backend()
+        .snapshots
+        .iter()
+        .flatten()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(all.contains("[run:r-1]"), "状态栏必须显示这轮的 id：{all:?}");
+    assert!(all.contains("started"), "必须显示已开始：{all:?}");
+    assert!(
+        !all.contains("finished"),
+        "**没有 RunFinished 却出现 finished ⇒ 假绿**：{all:?}"
+    );
+}
+
+/// 正样本（反样本的另一半）：给了 `RunFinished` 就必须显示 finished —— 否则上一条可能只是"永远不写 finished"。
+#[tokio::test]
+async fn a_run_with_finish_shows_finished() {
+    let (mut app, etx, _ktx) = test_app();
+    let shared = shared_counter();
+    let inj_shared = shared.clone();
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::RunStarted { thread_id: "th".into(), run_id: "r-2".into() })
+            .await
+            .unwrap();
+        wait_draws(&inj_shared, 1).await;
+        etx.send(AgentEvent::RunFinished { thread_id: "th".into(), run_id: "r-2".into() })
+            .await
+            .unwrap();
+        wait_draws(&inj_shared, 2).await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let mut terminal = ratatui::Terminal::new(RecordingBackend::new(90, 20, shared)).unwrap();
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+
+    let last: String = terminal
+        .backend()
+        .snapshots
+        .last()
+        .expect("至少一帧")
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(last.contains("finished"), "收尾必须可见：{last:?}");
+}
+

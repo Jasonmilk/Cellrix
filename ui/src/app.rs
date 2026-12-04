@@ -383,6 +383,56 @@ impl App {
                         Some(AgentEvent::Heartbeat { .. }) => {
                             crate::app::writers::set_last_heartbeat(&mut self.state, Instant::now());
                         }
+                        /* ── v2 生命周期（M-1 ①③）：状态栏是"当帧可见"的载体 ──
+                         * 未收尾的判据就落在这：`RunStarted` 写一条带 run_id 的标记，`RunFinished` 改写成 finished；
+                         * **缺 `RunFinished` 时屏上一直是 started** ⇒ 不假装完成，也不新增 AppState 字段（不碰 p0a 域表）。 */
+                        Some(AgentEvent::RunStarted { run_id, .. }) => {
+                            reliability_dirty = true;
+                            crate::app::writers::set_last_response(
+                                &mut self.state,
+                                Some(format!("[run:{run_id}] started（未收尾）")),
+                            );
+                        }
+                        Some(AgentEvent::RunFinished { run_id, .. }) => {
+                            reliability_dirty = true;
+                            crate::app::writers::set_last_response(
+                                &mut self.state,
+                                Some(format!("[run:{run_id}] finished")),
+                            );
+                        }
+                        Some(AgentEvent::ToolCallStart { call_id, tool }) => {
+                            reliability_dirty = true;
+                            crate::app::writers::set_last_response(
+                                &mut self.state,
+                                Some(format!("[tool:{call_id} {tool}] running")),
+                            );
+                        }
+                        Some(AgentEvent::ToolCallEnd { call_id, ok }) => {
+                            reliability_dirty = true;
+                            crate::app::writers::set_last_response(
+                                &mut self.state,
+                                Some(format!("[tool:{call_id}] {}", if ok { "ok" } else { "failed" })),
+                            );
+                        }
+                        /* 流式三段：**不写进对话记录**（那是事实面），只刷新可见性。
+                         * delta 的累加语义由协议层 `AgentEvent::accumulate_text` 承担并被判据钉住（M-1 ②）。 */
+                        Some(AgentEvent::TextMessageStart { message_id, .. }) => {
+                            reliability_dirty = true;
+                            crate::app::writers::set_last_response(
+                                &mut self.state,
+                                Some(format!("[stream:{message_id}] …")),
+                            );
+                        }
+                        Some(AgentEvent::TextMessageContent { .. }) => {
+                            // 增量只影响"正在流"的可见性；逐条写状态栏会每 delta 刷一次，噪声大于信息
+                        }
+                        Some(AgentEvent::TextMessageEnd { message_id }) => {
+                            reliability_dirty = true;
+                            crate::app::writers::set_last_response(
+                                &mut self.state,
+                                Some(format!("[stream:{message_id}] done")),
+                            );
+                        }
                         Some(AgentEvent::StreamError(e)) => {
                             reliability_dirty = true;
                             if e == "Transport stream closed" {
