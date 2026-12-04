@@ -507,8 +507,9 @@ impl InputHandler {
                         crate::app::writers::set_last_response(
                             &mut state,
                             Some(format!(
-                                "[copy:{}] {}",
-                                copied_text.chars().count(),
+                                "[copy:{}x{}] {}",
+                                Self::copied_columns(&copied_text),
+                                copied_text.lines().count().max(1),
                                 copied_text.lines().next().unwrap_or("")
                             )),
                         );
@@ -521,6 +522,15 @@ impl InputHandler {
                 }
             }
         }
+    }
+
+    /// 复制了多少**列**：宽字符占两格，所以「字符数」和屏幕上量到的宽度不是一个数
+    /// （`中文ABC` = 5 个字符、7 列）。回执要和人看到的东西对得上，用列。
+    fn copied_columns(text: &str) -> usize {
+        text.lines()
+            .map(unicode_width::UnicodeWidthStr::width)
+            .max()
+            .unwrap_or(0)
     }
 
     /// 把文本放进系统剪贴板。**测试里是空操作**：无头环境访问系统剪贴板会卡住（实测挂死），
@@ -682,6 +692,19 @@ mod tests {
         }
     }
 
+
+
+    /// 复制回执里的数量必须是**列**（和屏上量到的宽度一致），不是字符数：
+    /// `中文ABC` = 5 字符但 **7 列**。用字符数会让人以为少抄了两格。
+    #[test]
+    fn the_copy_receipt_counts_columns_not_characters() {
+        assert_eq!(InputHandler::copied_columns("中文ABC"), 7, "3 个汉字各占 2 列 + 3 个 ASCII");
+        assert_eq!(InputHandler::copied_columns("abc"), 3);
+        assert_eq!(InputHandler::copied_columns("中文\nabc"), 4, "多行取最宽那行");
+        assert_eq!(InputHandler::copied_columns(""), 0);
+        // 反样本：字符数是多少（用来钉住「这两个数确实不同」）
+        assert_eq!("中文ABC".chars().count(), 5, "字符数 5 ≠ 列数 7");
+    }
 
     /// 行编辑：Ctrl+U 清空整行、Ctrl+W 删掉末尾一个词；**普通 u / w 仍然只是打字**（反样本）。
     #[tokio::test]
