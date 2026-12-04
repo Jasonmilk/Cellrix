@@ -241,9 +241,6 @@ fn filtered_len(state: &ProveTrackViewState) -> usize {
 
 /// First 16 hex chars — enough to identify a link, short enough to read.
 fn short_hash(h: &str) -> String {
-    if h.len() > 16 {
-        format!("{}…", &h[..16])
-    } else {
-        h.to_string()
-    }
+    // 同一个坑的第四例：`&h[..16]` 对短串/非 ASCII 会 panic ⇒ 按字符截断
+    crate::widgets::truncate_chars(h, 16)
 }

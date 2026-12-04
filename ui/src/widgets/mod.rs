@@ -4,6 +4,19 @@ use crate::Theme;
 use cellrix_layout::LayoutOutput;
 use crate::FocusManager;
 
+/// 按**字符**截断并加省略号（`&s[..n]` 会切在字节中间 ⇒ 遇到中文直接 panic）。
+/// 这是今天修 `&hex[..]` 那一族的第三、第四例：`helix_mind_widget` 的 `&parameters[..40]`
+/// 与 `prove_track` 的 `&h[..16]` 都属于「对 agent 数据按字节切」。
+pub(crate) fn truncate_chars(s: &str, max_chars: usize) -> String {
+    let total = s.chars().count();
+    if total <= max_chars {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max_chars).collect();
+    out.push('…');
+    out
+}
+
 /// **hex 颜色 → ratatui Color：唯一一处**（2026-12-04）。
 ///
 /// 以前 `anaphase_widget.rs:33` 与 `helix_mind_widget.rs:33` 各抄一份，且都用
@@ -158,5 +171,25 @@ mod hex_color_tests {
         assert_eq!(hex_to_color("红色"), fallback, "多字节字符（切片会落在字符中间）");
         assert_eq!(hex_to_color("zzzzzz"), fallback, "非十六进制");
         assert_eq!(hex_to_color(""), fallback, "空串");
+    }
+}
+
+#[cfg(test)]
+mod truncate_tests {
+    use super::truncate_chars;
+
+    /// 按**字符**截断：中文不 panic，且不切在字节中间（旧实现 `&s[..40]` 会 panic）。
+    #[test]
+    fn truncation_counts_characters_not_bytes() {
+        assert_eq!(truncate_chars("short", 40), "short", "不到上限 ⇒ 原样");
+        let cjk = "中文".repeat(30); // 60 个字符、180 字节
+        let cut = truncate_chars(&cjk, 40);
+        assert_eq!(cut.chars().count(), 41, "40 个字符 + 省略号");
+        assert!(cut.ends_with('…'));
+        // 恰好 40 字符：不截断、不加省略号
+        let exact: String = "字".repeat(40);
+        assert_eq!(truncate_chars(&exact, 40), exact);
+        // 空串
+        assert_eq!(truncate_chars("", 40), "");
     }
 }

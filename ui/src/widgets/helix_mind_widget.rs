@@ -110,11 +110,8 @@ impl<'a> CognitiveStatusWidget<'a> {
                     i + 1,
                     action.action_type,
                     action.reason,
-                    if action.parameters.len() > 40 {
-                        format!("{}...", &action.parameters[..40])
-                    } else {
-                        action.parameters.clone()
-                    }
+                    // 按字符截断：`&parameters[..40]` 会在中文参数上 panic（字节边界）
+                    crate::widgets::truncate_chars(&action.parameters, 40)
                 );
                 ListItem::new(Line::from(Span::styled(
                     content,

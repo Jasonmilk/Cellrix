@@ -29,16 +29,6 @@ use ratatui::{
 // Helper Functions
 // ============================================================================
 
-/// 将 hex 颜色字符串转换为 ratatui Color
-fn hex_to_color(hex: &str) -> Color {
-    if hex.len() != 7 || !hex.starts_with('#') {
-        return Color::Gray;
-    }
-    let r = u8::from_str_radix(&hex[1..3], 16).unwrap_or(128);
-    let g = u8::from_str_radix(&hex[3..5], 16).unwrap_or(128);
-    let b = u8::from_str_radix(&hex[5..7], 16).unwrap_or(128);
-    Color::Rgb(r, g, b)
-}
 
 /// 构建进度条
 fn build_progress_bar(progress: f64, width: usize) -> String {
@@ -51,38 +41,38 @@ fn build_progress_bar(progress: f64, width: usize) -> String {
 /// 工具执行状态颜色
 fn execution_status_color(status: &ToolExecutionStatus) -> Color {
     match status {
-        ToolExecutionStatus::Pending => hex_to_color("#9E9E9E"),
-        ToolExecutionStatus::Running => hex_to_color("#2196F3"),
-        ToolExecutionStatus::Completed => hex_to_color("#4CAF50"),
-        ToolExecutionStatus::Failed => hex_to_color("#F44336"),
-        ToolExecutionStatus::TimedOut => hex_to_color("#FF9800"),
-        ToolExecutionStatus::Cancelled => hex_to_color("#607D8B"),
+        ToolExecutionStatus::Pending => crate::widgets::hex_to_color("#9E9E9E"),
+        ToolExecutionStatus::Running => crate::widgets::hex_to_color("#2196F3"),
+        ToolExecutionStatus::Completed => crate::widgets::hex_to_color("#4CAF50"),
+        ToolExecutionStatus::Failed => crate::widgets::hex_to_color("#F44336"),
+        ToolExecutionStatus::TimedOut => crate::widgets::hex_to_color("#FF9800"),
+        ToolExecutionStatus::Cancelled => crate::widgets::hex_to_color("#607D8B"),
     }
 }
 
 /// 插件状态颜色
 fn plugin_status_color(status: &PluginStatus) -> Color {
     match status {
-        PluginStatus::Registered => hex_to_color("#9E9E9E"),
-        PluginStatus::Enabled => hex_to_color("#4CAF50"),
-        PluginStatus::Disabled => hex_to_color("#FF9800"),
-        PluginStatus::Error => hex_to_color("#F44336"),
-        PluginStatus::Uninstalled => hex_to_color("#607D8B"),
+        PluginStatus::Registered => crate::widgets::hex_to_color("#9E9E9E"),
+        PluginStatus::Enabled => crate::widgets::hex_to_color("#4CAF50"),
+        PluginStatus::Disabled => crate::widgets::hex_to_color("#FF9800"),
+        PluginStatus::Error => crate::widgets::hex_to_color("#F44336"),
+        PluginStatus::Uninstalled => crate::widgets::hex_to_color("#607D8B"),
     }
 }
 
 /// 审计动作颜色
 fn audit_action_color(action: &PluginAuditAction) -> Color {
     match action {
-        PluginAuditAction::Register => hex_to_color("#2196F3"),
-        PluginAuditAction::Enable => hex_to_color("#4CAF50"),
-        PluginAuditAction::Disable => hex_to_color("#FF9800"),
-        PluginAuditAction::Uninstall => hex_to_color("#F44336"),
-        PluginAuditAction::Execute => hex_to_color("#9C27B0"),
-        PluginAuditAction::PermissionRequest => hex_to_color("#00BCD4"),
-        PluginAuditAction::PermissionGrant => hex_to_color("#4CAF50"),
-        PluginAuditAction::PermissionDeny => hex_to_color("#F44336"),
-        PluginAuditAction::Error => hex_to_color("#F44336"),
+        PluginAuditAction::Register => crate::widgets::hex_to_color("#2196F3"),
+        PluginAuditAction::Enable => crate::widgets::hex_to_color("#4CAF50"),
+        PluginAuditAction::Disable => crate::widgets::hex_to_color("#FF9800"),
+        PluginAuditAction::Uninstall => crate::widgets::hex_to_color("#F44336"),
+        PluginAuditAction::Execute => crate::widgets::hex_to_color("#9C27B0"),
+        PluginAuditAction::PermissionRequest => crate::widgets::hex_to_color("#00BCD4"),
+        PluginAuditAction::PermissionGrant => crate::widgets::hex_to_color("#4CAF50"),
+        PluginAuditAction::PermissionDeny => crate::widgets::hex_to_color("#F44336"),
+        PluginAuditAction::Error => crate::widgets::hex_to_color("#F44336"),
     }
 }
 
@@ -142,15 +132,15 @@ impl ToolExecutionWidget {
             ),
             Span::styled(
                 format!("Running: {} ", running),
-                Style::default().fg(hex_to_color("#2196F3")),
+                Style::default().fg(crate::widgets::hex_to_color("#2196F3")),
             ),
             Span::styled(
                 format!("Completed: {} ", completed),
-                Style::default().fg(hex_to_color("#4CAF50")),
+                Style::default().fg(crate::widgets::hex_to_color("#4CAF50")),
             ),
             Span::styled(
                 format!("Failed: {}", failed),
-                Style::default().fg(hex_to_color("#F44336")),
+                Style::default().fg(crate::widgets::hex_to_color("#F44336")),
             ),
         ])
     }
@@ -184,14 +174,14 @@ impl ToolExecutionWidget {
                 if exec.status == ToolExecutionStatus::Running {
                     spans.push(Span::styled(
                         format!("{} ", build_progress_bar(0.5, 10)),
-                        Style::default().fg(hex_to_color("#2196F3")),
+                        Style::default().fg(crate::widgets::hex_to_color("#2196F3")),
                     ));
                 }
 
                 if let Some(error) = &exec.error {
                     spans.push(Span::styled(
                         format!("Error: {}", error),
-                        Style::default().fg(hex_to_color("#F44336")),
+                        Style::default().fg(crate::widgets::hex_to_color("#F44336")),
                     ));
                 }
 
@@ -283,15 +273,15 @@ impl PluginAuditWidget {
             ),
             Span::styled(
                 format!("Enabled: {} ", enabled),
-                Style::default().fg(hex_to_color("#4CAF50")),
+                Style::default().fg(crate::widgets::hex_to_color("#4CAF50")),
             ),
             Span::styled(
                 format!("Disabled: {} ", disabled),
-                Style::default().fg(hex_to_color("#FF9800")),
+                Style::default().fg(crate::widgets::hex_to_color("#FF9800")),
             ),
             Span::styled(
                 format!("Errors: {}", errors),
-                Style::default().fg(hex_to_color("#F44336")),
+                Style::default().fg(crate::widgets::hex_to_color("#F44336")),
             ),
         ])
     }
@@ -304,9 +294,9 @@ impl PluginAuditWidget {
             .map(|entry| {
                 let action_color = audit_action_color(&entry.action);
                 let result_color = if entry.result {
-                    hex_to_color("#4CAF50")
+                    crate::widgets::hex_to_color("#4CAF50")
                 } else {
-                    hex_to_color("#F44336")
+                    crate::widgets::hex_to_color("#F44336")
                 };
 
                 let plugin_name = self
@@ -349,7 +339,7 @@ impl PluginAuditWidget {
                 if let Some(error) = &entry.error {
                     spans.push(Span::styled(
                         format!(" Error: {}", error),
-                        Style::default().fg(hex_to_color("#F44336")),
+                        Style::default().fg(crate::widgets::hex_to_color("#F44336")),
                     ));
                 }
 
@@ -437,15 +427,15 @@ impl ToolCallChainWidget {
                 ),
                 Span::styled(
                     format!("Running: {} ", running),
-                    Style::default().fg(hex_to_color("#2196F3")),
+                    Style::default().fg(crate::widgets::hex_to_color("#2196F3")),
                 ),
                 Span::styled(
                     format!("Completed: {} ", completed),
-                    Style::default().fg(hex_to_color("#4CAF50")),
+                    Style::default().fg(crate::widgets::hex_to_color("#4CAF50")),
                 ),
                 Span::styled(
                     format!("Failed: {} ", failed),
-                    Style::default().fg(hex_to_color("#F44336")),
+                    Style::default().fg(crate::widgets::hex_to_color("#F44336")),
                 ),
                 Span::styled(
                     format!("Progress: {}% ", progress),
@@ -495,7 +485,7 @@ impl ToolCallChainWidget {
                     if node.status == ToolExecutionStatus::Running {
                         spans.push(Span::styled(
                             build_progress_bar(0.5, 10),
-                            Style::default().fg(hex_to_color("#2196F3")),
+                            Style::default().fg(crate::widgets::hex_to_color("#2196F3")),
                         ));
                     }
 
@@ -614,7 +604,7 @@ impl TentacleSnapshotWidget {
             Span::styled(
                 format!("Tentacle v{} ", self.state.version),
                 Style::default()
-                    .fg(hex_to_color("#9C27B0"))
+                    .fg(crate::widgets::hex_to_color("#9C27B0"))
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
@@ -623,11 +613,11 @@ impl TentacleSnapshotWidget {
             ),
             Span::styled(
                 format!("Active: {} ", self.state.active_count()),
-                Style::default().fg(hex_to_color("#2196F3")),
+                Style::default().fg(crate::widgets::hex_to_color("#2196F3")),
             ),
             Span::styled(
                 format!("Plugins: {} ", self.state.enabled_plugin_count()),
-                Style::default().fg(hex_to_color("#4CAF50")),
+                Style::default().fg(crate::widgets::hex_to_color("#4CAF50")),
             ),
             Span::styled(
                 format!(
@@ -846,14 +836,16 @@ mod tests {
 
     #[test]
     fn test_hex_to_color() {
-        let color = hex_to_color("#FF0000");
+        let color = crate::widgets::hex_to_color("#FF0000");
         assert_eq!(color, Color::Rgb(255, 0, 0));
 
-        let color = hex_to_color("#00FF00");
+        let color = crate::widgets::hex_to_color("#00FF00");
         assert_eq!(color, Color::Rgb(0, 255, 0));
 
-        let color = hex_to_color("invalid");
-        assert_eq!(color, Color::Gray);
+        // 共享实现的口径：解析失败 ⇒ 中性灰（测试夹具样式里的 Slate Gray），不再是 `Color::Gray`。
+        // 这条改动是有意的：**一个实现一种失败色**，别让两份 hex 解析给出不同答案。
+        let color = crate::widgets::hex_to_color("invalid");
+        assert_eq!(color, Color::Rgb(0x71, 0x71, 0x7A));
     }
 
     #[test]
