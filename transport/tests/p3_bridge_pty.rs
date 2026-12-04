@@ -9,8 +9,6 @@
 
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::time::Duration;
 
 use cellrix_transport::pty::Pane;
 use cellrix_protocol::{BridgeDecl, ProjectRegistry};

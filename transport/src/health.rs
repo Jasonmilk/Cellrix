@@ -666,7 +666,26 @@ mod tests {
         let result = checker.check_all().await;
         assert_eq!(result.components.len(), 2);
         assert_eq!(result.overall_status, HealthStatus::Degraded);
-        assert!(result.total_duration_ms >= 0);
+        /* 这一行原来是 `assert!(result.total_duration_ms >= 0)` —— 对 `u64` 恒真，
+         * 编译器已经把「comparison is useless due to type limits」写在警告里，而它被当成噪音读过去了。
+         * **恒真断言 = 没有断言**。改成两条**真的可能假**的：
+         *   ① 总耗时 ≥ 各组件耗时之和（聚合不许小于它汇总的东西）；
+         *   ② 每个组件都被赋了 response_time（聚合时确实逐个测了，不是拿 0 填的）。 */
+        let sum: u64 = result
+            .components
+            .iter()
+            .filter_map(|c| c.1.response_time_ms)
+            .sum();
+        assert!(
+            result.total_duration_ms >= sum,
+            "总耗时 {} 小于组件之和 {} ⇒ 聚合口径错了",
+            result.total_duration_ms,
+            sum
+        );
+        assert!(
+            result.components.iter().all(|c| c.1.response_time_ms.is_some()),
+            "每个组件都应被计时（缺一个就说明聚合里有用 0 填的地方）"
+        );
     }
 
     #[test]

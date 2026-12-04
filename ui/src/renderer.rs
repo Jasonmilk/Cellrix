@@ -516,7 +516,7 @@ mod tests {
         };
         let mut renderer = Renderer::new();
 
-        let mut draw = |r: &mut Renderer| -> String {
+        let draw = |r: &mut Renderer| -> String {
             let backend = TestBackend::new(100, 24);
             let mut terminal = Terminal::new(backend).unwrap();
             terminal

@@ -90,94 +90,99 @@ pub fn init_logging(config: &LogConfig) -> Result<LoggingGuard, LogError> {
     Ok(LoggingGuard { _private: () })
 }
 
+/// 打开 `config.file_path` 并返回一个**会被真正挂上**的文件层（`None` = 没配）。
+///
+/// 泛型 `S` 由调用点推断（`registry().with(...)` 的位置决定），不要写死成 `Registry` ——
+/// 写死就只能挂成**第一层**，挂第二层会编译不过（`fmt::Layer<S>` 只对同一个 `S` 实现 `Layer`）。
+#[cfg(feature = "tracing")]
+fn file_layer<S>(
+    config: &LogConfig,
+) -> Result<Option<impl tracing_subscriber::Layer<S> + Send + Sync>, LogError>
+where
+    S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
+{
+    use tracing_subscriber::fmt;
+    let Some(path) = config.file_path.as_ref() else {
+        return Ok(None);
+    };
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(true)
+        .open(path)
+        .map_err(|e| LogError::FileCreateError(e.to_string()))?;
+    Ok(Some(
+        fmt::layer()
+            .with_target(config.include_module_path)
+            .with_file(config.include_module_path)
+            .with_line_number(config.include_module_path)
+            .with_ansi(false)
+            .with_writer(fmt::writer::BoxMakeWriter::new(std::sync::Mutex::new(file))),
+    ))
+}
+
 /// 内部日志初始化
 #[cfg(feature = "tracing")]
 fn init_logging_internal(config: &LogConfig) -> Result<(), LogError> {
-    use tracing_subscriber::{
-        fmt,
-        prelude::*,
-        EnvFilter,
-    };
+    use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
     let level = config.level.to_tracing_level();
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new(format!("{}", level)));
 
+    /* **stdout 与文件不是二选一**（2026-12-04 修正）：
+     * 旧实现先按格式建 stdout 层、只在 `config.stdout` 时 `try_init`，然后**再建一个文件层就丢掉**
+     * （只留一句 warn 说"仅支持二选一"）⇒ `file_path` 配了也**没有任何文件日志**；
+     * 编译器一直报 `unused variable: file_layer`，而那句话被当成"已知限制"读了过去。
+     * 现在：`config.stdout` 决定要不要 stdout 层，`file_path` 决定要不要文件层，两者可同时。 */
     match config.format {
         LogFormat::Pretty => {
-            let fmt_layer = fmt::layer()
-                .with_target(config.include_module_path)
-                .with_file(config.include_module_path)
-                .with_line_number(config.include_module_path)
-                .with_thread_ids(false)
-                .with_thread_names(false)
-                .with_ansi(true)
-                .pretty();
-
-            if config.stdout {
-                tracing_subscriber::registry()
-                    .with(filter)
-                    .with(fmt_layer)
-                    .try_init()
-                    .map_err(|e| LogError::SetGlobalDefaultError(e.to_string()))?;
-            }
+            let stdout_layer = config.stdout.then(|| {
+                fmt::layer()
+                    .with_target(config.include_module_path)
+                    .with_file(config.include_module_path)
+                    .with_line_number(config.include_module_path)
+                    .with_thread_ids(false)
+                    .with_thread_names(false)
+                    .with_ansi(true)
+                    .pretty()
+            });
+            tracing_subscriber::registry()
+                .with(filter)
+                .with(stdout_layer)
+                .with(file_layer(config)?)
+                .try_init()
+                .map_err(|e| LogError::SetGlobalDefaultError(e.to_string()))?;
         }
         LogFormat::Json => {
-            let fmt_layer = fmt::layer()
-                .with_target(config.include_module_path)
-                .with_file(config.include_module_path)
-                .with_line_number(config.include_module_path)
-                .json();
-
-            if config.stdout {
-                tracing_subscriber::registry()
-                    .with(filter)
-                    .with(fmt_layer)
-                    .try_init()
-                    .map_err(|e| LogError::SetGlobalDefaultError(e.to_string()))?;
-            }
+            let stdout_layer = config.stdout.then(|| {
+                fmt::layer()
+                    .with_target(config.include_module_path)
+                    .with_file(config.include_module_path)
+                    .with_line_number(config.include_module_path)
+                    .json()
+            });
+            tracing_subscriber::registry()
+                .with(filter)
+                .with(stdout_layer)
+                .with(file_layer(config)?)
+                .try_init()
+                .map_err(|e| LogError::SetGlobalDefaultError(e.to_string()))?;
         }
         LogFormat::Compact => {
-            let fmt_layer = fmt::layer()
-                .with_target(config.include_module_path)
-                .with_ansi(true)
-                .compact();
-
-            if config.stdout {
-                tracing_subscriber::registry()
-                    .with(filter)
-                    .with(fmt_layer)
-                    .try_init()
-                    .map_err(|e| LogError::SetGlobalDefaultError(e.to_string()))?;
-            }
+            let stdout_layer = config.stdout.then(|| {
+                fmt::layer()
+                    .with_target(config.include_module_path)
+                    .with_ansi(true)
+                    .compact()
+            });
+            tracing_subscriber::registry()
+                .with(filter)
+                .with(stdout_layer)
+                .with(file_layer(config)?)
+                .try_init()
+                .map_err(|e| LogError::SetGlobalDefaultError(e.to_string()))?;
         }
-    }
-
-    // 文件输出（可选）
-    if let Some(file_path) = &config.file_path {
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .append(true)
-            .open(file_path)
-            .map_err(|e| LogError::FileCreateError(e.to_string()))?;
-
-        // tracing-subscriber 0.3 requires the subscriber type param to be
-        // named explicitly when the layer is not immediately consumed.
-        let file_layer = fmt::layer::<tracing_subscriber::registry::Registry>()
-            .with_target(config.include_module_path)
-            .with_file(config.include_module_path)
-            .with_line_number(config.include_module_path)
-            .with_ansi(false)
-            .with_writer(std::sync::Mutex::new(file));
-
-        // 注意：文件层需要与 stdout 层组合
-        // 由于 tracing_subscriber 的限制，这里只支持 stdout 或文件二选一
-        // 生产环境建议使用专门的日志收集器（如 loki/fluentd）
-        tracing::warn!(
-            "文件日志输出已配置: {}，但当前版本仅支持 stdout 或文件二选一",
-            file_path
-        );
     }
 
     Ok(())

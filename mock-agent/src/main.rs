@@ -15,7 +15,7 @@ use tokio::time::Duration;
 use cellrix_protocol::{
     IntentApplier,
     CapabilityManifest, Action,
-    SemanticSnapshot, SemanticNode, NodeType,
+    SemanticSnapshot, NodeType,
     ActionRequest, ActionResponse, AgentEvent
 };
 use rmp_serde::from_slice;

@@ -559,8 +559,11 @@ impl InputHandler {
             return;
         }
 
-        let current_active = match &state.current_agent() {
-            Some(ns) => ns.clone(),
+        /* `current_agent()` 返回 `Option<&str>`；这里再取一次引用会得到 `&&str`，
+         * 于是 `.clone()` 实际克隆的是**引用**而不是字符串（编译器 warning 一直在报）。
+         * 改成显式转成 `String`：语义是「记住当前是谁」，不是「记一个引用」。 */
+        let current_active = match state.current_agent() {
+            Some(ns) => ns.to_string(),
             None => return,
         };
 

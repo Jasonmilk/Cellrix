@@ -13,7 +13,6 @@
 //! 具名局限：**不做屏幕重建**（那要一个终端模拟器）。所以「某个字具体画在哪一列」不在此判，
 //! 它由渲染层单测与真 pty 人工读数负责。
 
-use std::io::Read;
 use std::time::{Duration, Instant};
 
 use cellrix_transport::pty::{spawn_isolated, Pane, WaitOutcome};
