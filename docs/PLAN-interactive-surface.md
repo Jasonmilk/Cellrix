@@ -132,6 +132,65 @@
 1. **"内容脏"必须只动不影响布局的字段**：我第一版改 `ActionButton.content` 的结构（去掉 `needs_input`），结果布局高度从 9 变 3 ⇒ 重画 2 个。那是**几何脏**，不是内容脏 —— 判据改成改 `label`，才真正只测内容。
 2. **全局指纹必须含"选区是否存在"**：否则清掉选区后，复用上一帧单元格会把高亮带回来（与 P1.2 的残影同一族）。已并入 `global_input_key`。
 
+## 4.8 M-1 补丁草稿（**未实现**；②需 owner 一句话）
+
+> 本节的目的是**把爆炸半径先量清楚**，而不是先动手。读数全部当轮直连正本。
+
+### 4.8.1 现状读数（决定工作量大小的三个数）
+
+| 读数 | 值 | 意义 |
+|---|---|---|
+| **agent 侧已投影的 AG-UI 类** | **8 类**（`RUN_STARTED` · `TEXT_MESSAGE_START/CONTENT/END` · `RUN_FINISHED` · 工具类 3 个）——`../anaphase-helix/src/agui.rs::project` | **投影规则已经存在**，不用在 UI 里重写一套 |
+| **未覆盖（具名）** | **23 类**（`UNCOVERED` 常量逐字列出：`STATE_*` / `REASONING_*` / `SUBAGENT_*` / `ACTIVITY_*` / `RAW` / `CUSTOM` / `RUN_ERROR` / `STEP_*` / `*_CHUNK` …） | 这些**本轮不映射**，且必须显式具名（不许"看起来全支持"） |
+| **`AgentEvent` 变体** | Cellrix 4 个；anaphase **vendored 副本** 4 个（`src/ci144/mod.rs:26`） | **加变体＝两仓同时改**，否则 K18 判据红（`../anaphase-helix/tests/ci144_vendored_consistency.rs`，要求**逐字段含顺序**一致） |
+
+### 4.8.2 建议的新变体（**追加**，不改既有顺序）
+
+| 变体 | 载荷（与 AG-UI 对齐的最小集） | 说明 |
+|---|---|---|
+| `RunStarted { thread_id, run_id }` | 两个 id | 生命周期左端 |
+| `TextMessageStart { message_id, role }` | | 流式三段之一 |
+| `TextMessageContent { message_id, delta }` | `delta` 是**增量**，不是全量 | UI 累加；与 Snapshot 的正文**不互替** |
+| `TextMessageEnd { message_id }` | | |
+| `ToolCallStart { call_id, tool }` · `ToolCallEnd { call_id, ok }` | | 证轨面板用 |
+| `RunFinished { thread_id, run_id }` | **不带 verdict**（`../anaphase-helix/src/agui.rs` 明确：`verdict` 不是 AG-UI 的 `result/outcome`，不猜） | 生命周期右端 |
+
+**顺序敏感**：K18 要求 msgpack **数组序**逐字段一致 ⇒ **只能追加在末尾**，不许插在中间（会改既有索引）。
+
+### 4.8.3 爆炸半径（谁必须同时改）
+
+| 位置 | 为什么 |
+|---|---|
+| `Cellrix/protocol/src/agent_event.rs` | 加变体；`PROTOCOL_VERSION` 1 → 2 |
+| `../anaphase-helix/src/ci144/mod.rs` | **vendored 副本同步**（否则 K18 红） |
+| `mock-agent` · `../anaphase-helix/src/ci144/server.rs` · `cli` 的 slice 传输 | 生产者侧：至少要让"发新事件"可行（否则新变体永远没人发） |
+| `ui/src/app.rs`（4 处 `AgentEvent::`）· `ui/src/app/dispatcher.rs` · `transport/src/uds/session.rs` · `transport/src/stdio.rs` | 消费侧 match 需要新增分支（编译器会点出来） |
+
+### 4.8.4 版本门与老客户端行为（S1 已就绪，可直接复用）
+
+- `transport/src/version.rs` 已有"**版本不等就拒绝，不静默降级**"；老客户端连新 agent ⇒ 明确拒绝并报两端版本。
+- 新客户端连老 agent ⇒ 老 agent 不发新变体 ⇒ 前端显示"无生命周期事件"，**不得假装有**。
+- 判据：`unknown_event_stops_the_stream`（已存在）覆盖"老客户端遇到新 tag" ⇒ 具名错误 + 流终止 + 两条 channel。
+
+### 4.8.5 判据（M-1 本体，三条）
+
+| # | 判据 | 反样本 |
+|---|---|---|
+| 1 | **生命周期配对**：`RunStarted` 与 `RunFinished` 成对；缺 `RunFinished` ⇒ 状态栏显式「**未收尾**」 | 删掉 `RunFinished` ⇒ 仍显示"已完成" ⇒ 红 |
+| 2 | **流式正文可累加**：`TextMessageContent` 的 delta 累加结果 == 同一轮 `Snapshot` 里的正文 | 把 delta 当全量覆盖 ⇒ 红 |
+| 3 | **工具调用可见**：`ToolCallStart/End` 在证轨面板出现且可回指 `call_id` | 面板只显示"工具运行中"而无 id ⇒ 红 |
+
+### 4.8.6 一个**没解决**的问题（不夹带）
+
+`S2` 要求"来源=信封"，但 `#[serde(tag="event", content="data")]` **不允许第三个平行键**。
+候选：(a) 不动协议，来源放**传输层帧头**（需改 framing）；(b) 新增一个 `Envelope { source, event }` 且视为 v2 的一部分；(c) 暂不做，来源由"哪条 channel 来的"隐式决定（**最弱**，但零成本）。
+⇒ **本节不选**，等 M-1 真开工时一并裁。
+
+### 4.8.7 结论
+
+**成本可估**：8 类映射 + 4 个变体 + 一次跨仓同步（K18）+ 版本门（已有）+ 三个判据。
+**风险**：老客户端会在升级点**明确拒绝**（fail-closed），这是设计，不是缺陷；但**必须提前告知**。
+
 ## 5. 不做清单
 
 手绘聊天面板 · 行段/单元格级脏粒度 · TUI 假装富文本/图片 · 布局写进渲染代码 · 复刻 DSH 像素 ·
