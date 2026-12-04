@@ -10,6 +10,10 @@ pub struct SelectionManager {
     start: Option<(u16, u16)>,
     end: Option<(u16, u16)>,
     dragging: bool,
+    /// 这一次拖动的**选择域**（2026-12-04）：`true` = 框/容器域。
+    /// 在**按下那一刻**记下，不在释放时再看修饰键 —— 否则人手松 `Alt` 快了一点，
+    /// 同一次拖动就会从「框选」悄悄变成「逐行选择」。它描述的是这次拖动本身，不是模式。
+    frame_domain: bool,
 }
 
 impl SelectionManager {
@@ -21,6 +25,18 @@ impl SelectionManager {
         self.start = Some((x, y));
         self.end = None;
         self.dragging = true;
+        self.frame_domain = false;
+    }
+
+    /// 带选择域的按下：`frame = true` ⇒ 这一次拖动按「框/容器」取内容。
+    pub fn start_drag_in(&mut self, x: u16, y: u16, frame: bool) {
+        self.start_drag(x, y);
+        self.frame_domain = frame;
+    }
+
+    /// 本次拖动的选择域是否按「框/容器」算。
+    pub fn is_frame_domain(&self) -> bool {
+        self.frame_domain
     }
 
     pub fn update_drag(&mut self, x: u16, y: u16) {
@@ -46,6 +62,7 @@ impl SelectionManager {
         self.start = None;
         self.end = None;
         self.dragging = false;
+        self.frame_domain = false;
     }
 
     pub fn is_active(&self) -> bool {
@@ -303,5 +320,34 @@ mod mouse_domain_tests {
         assert!(text.starts_with("[frame:right]"), "必须点名命中的框：{text}");
         assert!(text.contains("RIGHT-CONTENT"), "{text}");
         assert!(!text.contains("LEFT-CONTENT"), "不得把同行邻框内容卷进来：{text}");
+    }
+
+    #[test]
+    fn the_domain_is_taken_at_press_not_at_release() {
+        // 按下时按住 Alt、松手前先松开 Alt（真实的人会这样）⇒ 仍必须是框/容器域
+        let mut r = Renderer::new();
+        r.set_layout_and_snapshot_for_test(
+            vec![
+                ("left".to_string(), cellrix_layout::LayoutRect { x: 0, y: 0, width: 30, height: 6 }),
+                ("right".to_string(), cellrix_layout::LayoutRect { x: 30, y: 0, width: 30, height: 6 }),
+            ],
+            snap(),
+        );
+        let down = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 31, row: 1, modifiers: KeyModifiers::ALT,
+        };
+        let _ = r.handle_mouse_event(down);
+        // 释放时**不带** Alt
+        let up = MouseEvent {
+            kind: MouseEventKind::Up(MouseButton::Left),
+            column: 40, row: 3, modifiers: KeyModifiers::NONE,
+        };
+        let text = r.handle_mouse_event(up).expect("仍必须产出文本");
+        assert!(
+            text.starts_with("[frame:right]"),
+            "选择域应由**按下那一刻**决定，释放时的修饰键不得改变它：{text}"
+        );
+        assert!(!text.contains("LEFT-CONTENT"), "不得卷进邻框：{text}");
     }
 }

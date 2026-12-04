@@ -285,7 +285,11 @@ impl Renderer {
     pub fn handle_mouse_event(&mut self, event: crossterm::event::MouseEvent) -> Option<String> {
         match event.kind {
             crossterm::event::MouseEventKind::Down(button) if button == crossterm::event::MouseButton::Left => {
-                self.selection.start_drag(event.column, event.row);
+                self.selection.start_drag_in(
+                    event.column,
+                    event.row,
+                    event.modifiers.contains(crossterm::event::KeyModifiers::ALT),
+                );
                 None
             }
             crossterm::event::MouseEventKind::Drag(button) if button == crossterm::event::MouseButton::Left => {
@@ -300,7 +304,8 @@ impl Renderer {
                     if let (Some(layout), Some(snapshot)) = (self.last_layout.as_ref(), self.last_snapshot.as_ref()) {
                         /* 选择域由**拖动本身**携带：`Alt` = 框/容器选择域（只取命中框自己的内容），
                          * 否则逐行/字符（旧路径一字未改）。无持久状态。 */
-                        let text = if event.modifiers.contains(crossterm::event::KeyModifiers::ALT) {
+                        // 用**按下时**记下的选择域，而不是释放时的修饰键
+                        let text = if self.selection.is_frame_domain() {
                             self.selection
                                 .extract_box(rect.x, rect.y, &layout.node_rects, snapshot)
                                 .map(|(id, body)| format!("[frame:{id}] {body}"))
