@@ -36,6 +36,9 @@ const LOCAL_ONLY = [
   'tools/d1_d2_check.js', 'tools/agui_conformance.js',
   'tools/l2_casefile.js', 'tools/l2_render.js', 'tools/l3_prefs.js',
   'tools/adr_anchor.js', 'tools/l1_manifest.js',
+  /* 2026-12-04：面计数要跨仓读 anaphase/Tuck（CI 只 checkout 本仓 ⇒ 必为 rc=4）⇒ 仅本地。
+   * 它守的是「没有口径的数是假读数」：手写 grep 今天给出过 6/3/3，真值是 5/0/4。 */
+  'tools/surface-count.js',
 ];
 
 const text = fs.readFileSync(CI, 'utf8');
