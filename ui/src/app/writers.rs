@@ -65,6 +65,20 @@ pub fn take_input_buffer(state: &mut AppState) -> String { std::mem::take(state.
 pub fn push_input_char(state: &mut AppState, c: char) { state.input_buffer_mut().push(c); }
 pub fn pop_input_char(state: &mut AppState) { state.input_buffer_mut().pop(); }
 pub fn clear_input_buffer(state: &mut AppState) { state.input_buffer_mut().clear(); }
+/// 删掉末尾一个「词」（连它前面的空白一起删）——行编辑里的 Ctrl+W。
+/// 不引入光标：只在缓冲尾部工作，所以**不需要新状态**（AppState 字段数不变）。
+pub fn pop_input_word(state: &mut AppState) {
+    let buf = state.input_buffer_mut();
+    while buf.ends_with(char::is_whitespace) {
+        buf.pop();
+    }
+    while let Some(c) = buf.chars().last() {
+        if c.is_whitespace() {
+            break;
+        }
+        buf.pop();
+    }
+}
 pub fn push_input_str(state: &mut AppState, s: &str) { state.input_buffer_mut().push_str(s); }
 /// 会话记录（只有这里能追加）。
 pub fn push_chat_entry(state: &mut AppState, entry: super::state::ChatEntry) { state.chat_history_mut().push(entry); }

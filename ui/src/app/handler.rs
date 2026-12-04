@@ -111,6 +111,17 @@ impl InputHandler {
                     crate::app::writers::pop_input_char(state);
                     return Ok(None);
                 }
+                /* 行编辑（2026-12-04）：终端用户对 Ctrl+U / Ctrl+W 有肌肉记忆
+                 * （zellij / readline 同款）。以前按下去什么都不发生，人只能一个字符一个字符退。
+                 * 二者都只作用于缓冲尾部 ⇒ 不需要光标状态，AppState 字段数不变。 */
+                KeyCode::Char('u') if modifiers == KeyModifiers::CONTROL => {
+                    crate::app::writers::clear_input_buffer(state);
+                    return Ok(None);
+                }
+                KeyCode::Char('w') if modifiers == KeyModifiers::CONTROL => {
+                    crate::app::writers::pop_input_word(state);
+                    return Ok(None);
+                }
                 KeyCode::Enter => {
                     let action_id = state.input_action().map(|s| s.to_string()).unwrap_or_default();
                     let message = crate::app::writers::take_input_buffer(state);
@@ -669,6 +680,60 @@ mod tests {
             self.sent.lock().unwrap().push(request.parameters["message"].as_str().unwrap_or("").to_string());
             Ok(ActionResponse::Success { message: "ok".to_string() })
         }
+    }
+
+
+    /// 行编辑：Ctrl+U 清空整行、Ctrl+W 删掉末尾一个词；**普通 u / w 仍然只是打字**（反样本）。
+    #[tokio::test]
+    async fn line_editing_keys_do_what_terminal_users_expect() {
+        let mut state = AppState::new("t".to_string());
+        crate::app::writers::set_input_action(&mut state, Some("send_message".to_string()));
+        crate::app::writers::set_chat_focused(&mut state, true);
+        let mut transport: Box<dyn CapTransport> = Box::new(RecordingTransport {
+            sent: Arc::new(StdMutex::new(Vec::new())),
+        });
+        let req_map = Arc::new(Mutex::new(HashMap::new()));
+        let key_map = KeyMap::default();
+
+        for c in "hello brave world".chars() {
+            InputHandler::handle_key(
+                &mut state, &mut transport, &req_map, &key_map,
+                KeyCode::Char(c), KeyModifiers::NONE,
+            )
+            .await
+            .unwrap();
+        }
+        assert_eq!(state.input_buffer(), "hello brave world");
+
+        // 反样本：普通 u 只是打字，不是清空
+        InputHandler::handle_key(
+            &mut state, &mut transport, &req_map, &key_map,
+            KeyCode::Char('u'), KeyModifiers::NONE,
+        )
+        .await
+        .unwrap();
+        assert_eq!(state.input_buffer(), "hello brave worldu", "普通 u 必须只是打字");
+
+        // Ctrl+W：只删末尾这个词
+        InputHandler::handle_key(
+            &mut state, &mut transport, &req_map, &key_map,
+            KeyCode::Char('w'), KeyModifiers::CONTROL,
+        )
+        .await
+        .unwrap();
+        assert_eq!(state.input_buffer(), "hello brave ", "Ctrl+W 只删末尾一个词：{:?}", state.input_buffer());
+
+        // Ctrl+U：整行清空
+        InputHandler::handle_key(
+            &mut state, &mut transport, &req_map, &key_map,
+            KeyCode::Char('u'), KeyModifiers::CONTROL,
+        )
+        .await
+        .unwrap();
+        assert!(state.input_buffer().is_empty(), "Ctrl+U 必须清空整行");
+
+        // 清空之后仍在输入模式（继续打字不必再按 Enter 开框）
+        assert!(state.pending_chat(), "清行不得退出输入模式");
     }
 
     #[tokio::test]
