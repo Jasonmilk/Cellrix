@@ -4,6 +4,12 @@ use crate::Theme;
 use cellrix_layout::LayoutOutput;
 use crate::FocusManager;
 
+/// 取前 `n` 个**字符**（不加省略号）。用于 id / hash 这类短标签：
+/// 屏幕上要的是"前几个字"，而 `&s[..n]` 是"前几个字节"——后者遇到中文会 panic。
+pub(crate) fn take_chars(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
 /// 按**字符**截断并加省略号（`&s[..n]` 会切在字节中间 ⇒ 遇到中文直接 panic）。
 /// 这是今天修 `&hex[..]` 那一族的第三、第四例：`helix_mind_widget` 的 `&parameters[..40]`
 /// 与 `prove_track` 的 `&h[..16]` 都属于「对 agent 数据按字节切」。

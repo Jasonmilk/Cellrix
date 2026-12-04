@@ -86,7 +86,7 @@ impl<'a> CognitiveStatusWidget<'a> {
             Line::from(vec![
                 Span::styled("追踪: ", Style::default().fg(Color::Gray)),
                 Span::styled(
-                    &self.status.trace_id[..std::cmp::min(16, self.status.trace_id.len())],
+                    crate::widgets::take_chars(&self.status.trace_id, 16),
                     Style::default().fg(Color::DarkGray),
                 ),
                 if self.status.is_partial {
@@ -144,7 +144,7 @@ impl<'a> CognitiveStatusWidget<'a> {
                     ),
                     Span::styled(bar, Style::default().fg(color)),
                     Span::styled(
-                        format!(" {}", &entry.node_id[..std::cmp::min(12, entry.node_id.len())]),
+                        format!(" {}", crate::widgets::take_chars(&entry.node_id, 12)),
                         Style::default().fg(Color::DarkGray),
                     ),
                 ]))
@@ -484,12 +484,12 @@ impl<'a> KnowledgeGraphWidget<'a> {
                         Style::default().fg(weight_color),
                     ),
                     Span::styled(
-                        &edge.source_id[..std::cmp::min(8, edge.source_id.len())],
+                        crate::widgets::take_chars(&edge.source_id, 8),
                         Style::default().fg(Color::Cyan),
                     ),
                     Span::styled(" → ", Style::default().fg(Color::DarkGray)),
                     Span::styled(
-                        &edge.target_id[..std::cmp::min(8, edge.target_id.len())],
+                        crate::widgets::take_chars(&edge.target_id, 8),
                         Style::default().fg(Color::Magenta),
                     ),
                     Span::styled(

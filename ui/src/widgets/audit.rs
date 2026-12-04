@@ -456,7 +456,10 @@ impl<'a> Widget for AuditDetailWidget<'a> {
             ]),
             Line::from(vec![
                 Span::styled("哈希: ", Style::default().fg(Color::Gray)),
-                Span::styled(&entry.hash[..16.min(entry.hash.len())], Style::default().fg(Color::DarkGray)),
+                Span::styled(
+            crate::widgets::take_chars(&entry.hash, 16),
+            Style::default().fg(Color::DarkGray),
+        ),
                 Span::raw("..."),
             ]),
         ];

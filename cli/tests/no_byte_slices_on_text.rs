@@ -1,0 +1,119 @@
+//! **不许对文本按字节切**（2026-12-04）。
+//!
+//! 今天同一个坑抓到四处（`&hex[..2]` ×3 份副本 · `&parameters[..40]` · `&h[..16]` · `&id[..min(16,len)]` ×4）：
+//! `&s[..n]` 按**字节**切，遇到中文会 panic（落在字符中间），而 `min(n, s.len())` **只防越界、不防边界**。
+//! 屏幕上的"前 16 个字符"应该是 `chars().take(16)`，不是 `bytes[..16]`。
+//!
+//! 判据做法：扫生产代码（`#[cfg(test)]` 之前的部分）里所有 `[a..b]` 形态，**按文件具名放行**已知安全的几类：
+//!   · 定长**字节**缓冲（`pfp`/`sap` 的头部拼装、`copy_from_slice`）
+//!   · `&data[..]`（整段切片，不涉及边界）
+//!   · 已经用 `Vec<char>` 的（`chars[..max]`）或对 `Vec` 的区间（`&lines[start..]`）
+//! 具名局限：本判据**不做类型推断**，靠"文件级放行 + 逐个写过理由"；新增一处就必须显式决定它属于哪一类。
+
+use std::path::{Path, PathBuf};
+
+/// 文件级放行（每条都写理由；没有理由的放行就是下一个坑）。
+const ALLOWED: &[(&str, &str)] = &[
+    ("protocol/src/pfp.rs", "定长字节缓冲的头部拼装（PFP_SIZE 常量，非文本）"),
+    ("protocol/src/sap.rs", "同 pfp：字节缓冲 + 常量偏移"),
+    ("transport/src/protocol.rs", "`&data[..]` 是整段切片，不涉及字符边界"),
+    ("transport/src/pty.rs", "`bytes[off..]` 是字节流写出，不是文本"),
+    ("protocol/src/anaphase.rs", "`chars[..max]` 作用在 Vec<char> 上"),
+    ("protocol/src/helix_mind.rs", "同上：Vec<char>"),
+    ("protocol/src/tuck_audit.rs", "`&lines[start..]` 是 Vec 的行区间"),
+    ("layout/src/mouse_selector.rs", "`chars[start..end]` 作用在 Vec<char> 上"),
+    ("ui/src/widgets/mod.rs", "本仓唯一的字符级工具就在这里（`bytes: Vec<char>`）"),
+];
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
+}
+
+fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            let n = p.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+            if n == "target" || n == "tests" {
+                continue;
+            }
+            rs_files(&p, out);
+        } else if p.extension().map(|x| x == "rs").unwrap_or(false) {
+            out.push(p);
+        }
+    }
+}
+
+/// 把 `#[cfg(test)]` 之后的内容切掉：测里切字符串不面向用户。
+fn production_part(text: &str) -> &str {
+    match text.find("#[cfg(test)]") {
+        Some(i) => &text[..i],
+        None => text,
+    }
+}
+
+fn range_hits(text: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let code = line.split("//").next().unwrap_or("");
+        if code.contains("..") && code.contains('[') && code.contains(']') {
+            // 只关心形如 `[a..b]` / `[..b]` / `[a..]` 的区间
+            let squashed: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+            let mut rest = squashed.as_str();
+            while let Some(start) = rest.find('[') {
+                let tail = &rest[start..];
+                if let Some(end) = tail.find(']') {
+                    let inner = &tail[1..end];
+                    if inner.contains("..") && !inner.starts_with('[') {
+                        out.push((i + 1, code.trim().to_string()));
+                        break;
+                    }
+                    rest = &tail[end..];
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn no_byte_slices_on_text_in_production_code() {
+    let root = repo_root();
+    let mut files = Vec::new();
+    for sub in ["ui/src", "transport/src", "cli/src", "protocol/src", "layout/src", "mock-agent/src"] {
+        rs_files(&root.join(sub), &mut files);
+    }
+    assert!(!files.is_empty(), "扫描范围为空 ⇒ 判据失效");
+
+    let mut offenders = Vec::new();
+    for f in &files {
+        let rel = f.strip_prefix(&root).unwrap_or(f).to_string_lossy().replace('\\', "/");
+        if ALLOWED.iter().any(|(p, _)| *p == rel) {
+            continue;
+        }
+        let text = std::fs::read_to_string(f).unwrap_or_default();
+        for (line, code) in range_hits(production_part(&text)) {
+            offenders.push(format!("{rel}:{line} {code}"));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "对文本按字节切会在中文上 panic（`min(len)` 只防越界、不防字符边界）。改用 chars().take/字符级工具，或把该文件加进 ALLOWED 并写理由：\n{}",
+        offenders.join("\n")
+    );
+}
+
+/// 反样本常驻：判据器必须真的会响。
+#[test]
+fn the_range_checker_flags_what_it_claims_to_flag() {
+    assert_eq!(range_hits("let x = &s[..8];").len(), 1);
+    assert_eq!(range_hits("let y = &id[..n.min(id.len())];").len(), 1);
+    assert_eq!(range_hits("let z = chars[..max];").len(), 1);
+    // 不该误报：整段、无区间、注释里
+    assert_eq!(range_hits("let a = &data[..];").len(), 1, "整段也算区间 ⇒ 由 ALLOWED 按文件豁免");
+    assert_eq!(range_hits("let b = v[0];").len(), 0);
+    assert_eq!(range_hits("// &s[..8] 只是注释").len(), 0);
+}
