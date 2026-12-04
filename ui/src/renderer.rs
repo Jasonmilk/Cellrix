@@ -30,6 +30,10 @@ pub struct Renderer {
     /// 以前从**源文本重新换行再切**算，换行算法与组件内边距稍有不同，复制出来就不是屏幕上的东西。
     /// 它是**本帧输出**的副本，不是状态：每帧整体覆盖，不跨帧参与判定。
     painted: Vec<String>,
+    /// 每一行里**每个字符占的起始列**（`painted[y][i]` 在第 `painted_x[y][i]` 列）。
+    /// 为什么需要它：宽字符（中文、全角标点）在终端里占**两格**，缓冲区里后继格是空符号。
+    /// 只按「字符第几个」切矩形，中文行就会错位 —— 人拖的是**列**，不是字符序号。
+    painted_x: Vec<Vec<u16>>,
 }
 
 impl Renderer {
@@ -42,6 +46,7 @@ impl Renderer {
             last_layout: None,
             last_snapshot: None,
             painted: Vec::new(),
+            painted_x: Vec::new(),
         }
     }
 
@@ -267,19 +272,52 @@ impl Renderer {
         let width = buf.area.width;
         let height = buf.area.height;
         self.painted.clear();
+        self.painted_x.clear();
         for y in 0..height {
             let mut line = String::with_capacity(width as usize);
+            let mut xs: Vec<u16> = Vec::with_capacity(width as usize);
+            let mut next_start: u16 = 0;
             for x in 0..width {
-                line.push_str(buf.content.get(y as usize * width as usize + x as usize).map(|c| c.symbol()).unwrap_or(" "));
+                let sym = buf
+                    .content
+                    .get(y as usize * width as usize + x as usize)
+                    .map(|c| c.symbol())
+                    .unwrap_or(" ");
+                /* 宽字符（中文/全角）在缓冲区里占两格：首格是字，后继格被 `reset()` 成空格。
+                 * 若把那个空格也抄进去，中文行就会多出空格、列号也跟着错位
+                 * （实测：`中文ABC` 抄成 `中 文 ABC`）。这里按**显示宽度**跳过后继格。 */
+                if x < next_start {
+                    continue;
+                }
+                let w = unicode_width::UnicodeWidthStr::width(sym).max(1) as u16;
+                next_start = x + w;
+                if sym.is_empty() {
+                    continue;
+                }
+                // 行尾空白不抄（但列号保留到最后一个非空白字符为止）
+                line.push_str(sym);
+                xs.push(x);
             }
-            self.painted.push(line.trim_end().to_string());
+            // 去掉尾部空白：连同它们的列号一起截掉
+            while line.ends_with(' ') {
+                line.pop();
+                xs.pop();
+            }
+            self.painted.push(line);
+            self.painted_x.push(xs);
         }
     }
 
     /// 测试用：按矩形照屏抄（与产品路径同一个函数）。
     #[cfg(test)]
     pub fn selection_extract_painted_for_test(&self, rect: ratatui::layout::Rect) -> String {
-        self.selection.extract_painted(rect, &self.painted)
+        self.selection.extract_painted(rect, &self.painted, &self.painted_x)
+    }
+
+    /// 测试用：直接抄一帧（不经过 render）。
+    #[cfg(test)]
+    pub fn capture_painted_for_test(&mut self, frame: &mut Frame) {
+        self.capture_painted(frame);
     }
 
     /// 测试用：是否还留有选区（生命周期判据）。
@@ -359,7 +397,7 @@ impl Renderer {
                                 .unwrap_or_default()
                         } else if !self.painted.is_empty() {
                             // **所选即所得**：照屏幕上真正画出来的字符抄，不从源文本重新换行
-                            self.selection.extract_painted(rect, &self.painted)
+                            self.selection.extract_painted(rect, &self.painted, &self.painted_x)
                         } else {
                             self.selection.extract_text(rect, &layout.node_rects, snapshot)
                         };
@@ -585,4 +623,35 @@ mod tests {
         renderer.clear_selection();
         assert!(renderer.selection_range_for_test().is_none(), "清过之后不得再有选区");
     }
+    /// **宽字符（中文）不许错位**：拖的是列，不是「字符第几个」。
+    /// 一行「中文ABC」在屏上占 3 个字 + 3 个 ASCII = 8 格；只取列 4..7 必须得到 "ABC"，
+    /// 若按字符序号切就会拿到 "文ABC"（错位一格）—— 那正是中文用户第一次复制就会撞上的 bug。
+    #[test]
+    fn copying_a_line_of_wide_characters_respects_columns() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+
+        let mut renderer = Renderer::new();
+        let backend = TestBackend::new(20, 3);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal
+            .draw(|f| {
+                let buf = f.buffer_mut();
+                buf.set_string(0, 0, "中文ABC", ratatui::style::Style::default());
+                renderer.capture_painted_for_test(f);
+            })
+            .unwrap();
+
+        assert_eq!(renderer.painted_rows()[0], "中文ABC", "抄下来的行就是屏上的字");
+
+        // 中文占 0..2、2..4；A 在列 4
+        let rect = ratatui::layout::Rect::new(4, 0, 3, 1);
+        let copied = renderer.selection_extract_painted_for_test(rect);
+        assert_eq!(copied, "ABC", "按列切必须拿到 ABC（按字符序号切会错位成「文ABC」）");
+
+        // 反样本：从列 0 起取两格 = 只有「中」
+        let only_zhong = renderer.selection_extract_painted_for_test(ratatui::layout::Rect::new(0, 0, 2, 1));
+        assert_eq!(only_zhong, "中", "两格宽正好一个汉字");
+    }
+
 }

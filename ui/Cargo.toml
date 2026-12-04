@@ -20,6 +20,8 @@ libc = "0.2"
 
 # Terminal UI
 ratatui = "0.26"
+# 显示宽度：中文/全角在终端占两格 ⇒ 复制要按**列**切，不能按字符序号（见 renderer::capture_painted）
+unicode-width = "0.1"
 crossterm = { version = "0.27", features = ["event-stream"] }
 
 # Async utilities

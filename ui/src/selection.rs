@@ -74,19 +74,23 @@ impl SelectionManager {
     ///
     /// 与 `extract_text` 的区别：后者从源文本按自己的换行算法重排再切，组件内边距/换行宽度稍有不同，
     /// 复制出来的字就和屏幕上看到的不一样。这里直接取那一帧的字符行，所见即所得。
-    pub fn extract_painted(&self, rect: Rect, painted: &[String]) -> String {
+    pub fn extract_painted(&self, rect: Rect, painted: &[String], painted_x: &[Vec<u16>]) -> String {
         let mut out: Vec<String> = Vec::new();
+        let x0 = rect.x;
+        let x1 = rect.x.saturating_add(rect.width);
         let y_end = (rect.y as usize).saturating_add(rect.height as usize);
         for y in rect.y as usize..y_end.min(painted.len()) {
-            let line = &painted[y];
-            let chars: Vec<char> = line.chars().collect();
-            let x0 = (rect.x as usize).min(chars.len());
-            let x1 = (rect.x as usize + rect.width as usize).min(chars.len());
-            if x0 >= x1 {
-                out.push(String::new());
-            } else {
-                out.push(chars[x0..x1].iter().collect::<String>().trim_end().to_string());
+            let chars: Vec<char> = painted[y].chars().collect();
+            let xs: &[u16] = painted_x.get(y).map(|v| v.as_slice()).unwrap_or(&[]);
+            let mut line = String::new();
+            for (i, ch) in chars.iter().enumerate() {
+                // 该字符落在哪一列；宽字符占两格，但起点才是判据
+                let at = *xs.get(i).unwrap_or(&u16::MAX);
+                if at >= x0 && at < x1 {
+                    line.push(*ch);
+                }
             }
+            out.push(line.trim_end().to_string());
         }
         while out.last().map(|l| l.is_empty()).unwrap_or(false) {
             out.pop();

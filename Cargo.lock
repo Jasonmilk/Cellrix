@@ -264,6 +264,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-stream",
+ "unicode-width",
 ]
 
 [[package]]
