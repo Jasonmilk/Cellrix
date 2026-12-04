@@ -16,9 +16,12 @@ impl<'a> CodeDiffWidget<'a> {
 
 impl<'a> Widget for CodeDiffWidget<'a> {
     fn render(self, area: ratatui::layout::Rect, buf: &mut ratatui::buffer::Buffer) {
-        let diff_text = self.node.content().get("diff")
-            .and_then(|v| v.as_str())
-            .unwrap_or("No diff available");
+        /* 缺字段同理（phyt `ADR-20261025`）：说清**哪个 key 缺、哪个节点**，不要一句
+         * 看起来像正常内容的 "No diff available"。 */
+        let diff_text = match self.node.content().get("diff").and_then(|v| v.as_str()) {
+            Some(t) => t.to_string(),
+            None => format!("⚠ 缺字段 diff（node={}）", self.node.id()),
+        };
         let block = Block::default()
             .borders(Borders::ALL)
             .title(self.node.label())
