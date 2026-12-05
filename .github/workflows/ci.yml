@@ -115,6 +115,10 @@ jobs:
           exit "$rc"
       - name: P0c · 绕过棘轮（判红：新增直写点 / 宏与站点对不上）
         run: node tools/p0c_ratchet_check.js
+      - name: P0d · 单一写入者（判红：某字段出现第二个写入点 / 绕过计数器非零）
+        # 这个门早就存在、也一直绿，但**从没接过线**（`grep p0d .github` 曾 0 命中）——
+        # "有门没上工"与"没门"在读数上一样。接上后它是硬门（本地实测 rc=0）。
+        run: node tools/p0d_writer_map_check.js
       - name: P0a · hash_domain 归类完整性（判红：有字段未归类 / 边界型缺理由）
         run: node tools/p0a_domain_check.js
       - name: 版本矩阵 · 判据自测（判红；真比对要兄弟仓 ⇒ 无则 notice）
