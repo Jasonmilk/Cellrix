@@ -49,7 +49,7 @@ pub struct App {
     /// （`VISION` 边界判读 §2：写入方读流；视图层不得自持计数器）。
     pub mode_sink: Option<(std::path::PathBuf, String, String)>,
     /// **agent 声明的 manifest**（2026-12-06）：布局引擎要靠它拿到 `layout_hints.grid`。
-    /// 以前 `render(..., None, ...)` 把它丢了 ⇒ **声明过的五区在 TUI 里从未生效**，
+    /// 以前 `render(..., None, ...)` 把它丢了 ⇒ **声明过的区域在 TUI 里从未生效**，
     /// 屏幕一直是隐式三槽（实测：`System State`、`Scrape`、状态栏，没有 trajectory 带）。
     pub manifest: cellrix_protocol::CapabilityManifest,
     /// 模式事件的序号（单调；append-only）。
@@ -414,14 +414,20 @@ impl App {
                             reliability_dirty = true;
                             crate::app::writers::set_last_response(
                                 &mut self.state,
-                                Some(format!("[tool:{call_id} {tool}] running")),
+                                Some(format!(
+                                    "[tool:{call_id} {tool}] {}",
+                                    cellrix_protocol::AgentEvent::tool_state_word(false, None)
+                                )),
                             );
                         }
                         Some(AgentEvent::ToolCallEnd { call_id, ok }) => {
                             reliability_dirty = true;
                             crate::app::writers::set_last_response(
                                 &mut self.state,
-                                Some(format!("[tool:{call_id}] {}", if ok { "ok" } else { "failed" })),
+                                Some(format!(
+                                    "[tool:{call_id}] {}",
+                                    cellrix_protocol::AgentEvent::tool_state_word(true, Some(ok))
+                                )),
                             );
                         }
                         /* 流式三段：**不写进对话记录**（那是事实面），只刷新可见性。

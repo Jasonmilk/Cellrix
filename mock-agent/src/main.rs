@@ -322,7 +322,8 @@ fn make_manifest() -> CapabilityManifest {
                 parameters: serde_json::json!({ "path": { "type": "string" } }),
             },
         ],
-        /* **五区布局由 agent 声明**（2026-12-06）：区域是数据，不是界面里的常量。
+        /* **四区布局由 agent 声明**（2026-12-06）：区域是数据，不是界面里的常量。
+         * 第 5 条"状态行"不进 grid —— 它由 app 在 grid 之外直接画（见 PLAN §4.13）。
          * 一行 `middle` 横分成 侧栏 25% / 主区 75%，其下依次是 证轨条 / 聊天 / 状态栏。
          * 没有 columns 时引擎只能竖着堆（侧栏会变成"上面一条"），所以这是契约能力，不是审美。 */
         layout_hints: Some(LayoutHints {

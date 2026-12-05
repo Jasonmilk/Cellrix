@@ -115,3 +115,26 @@ fn tool_trail_lines_render_the_three_states_distinctly() {
     assert_eq!(failed, vec!["c3 rate failed"], "失败必须与成功可区分");
     assert_ne!(failed, vec!["c3 rate ended"], "反样本：失败不得渲染成 ended");
 }
+
+/// **同一事件在面板与状态栏必须是同一个词**（2026-12-06 实测曾是 `ended` vs `ok`）。
+/// 反样本：把状态栏的词改回字面量 ⇒ 红；把 `tool_state_word` 里 `failed` 写成 `ended` ⇒ 上一条判据也红。
+#[test]
+fn the_panel_and_the_status_bar_name_a_run_state_with_the_same_word() {
+    // 面板一侧
+    let ended = AgentEvent::tool_trail_lines(&[
+        AgentEvent::ToolCallStart { call_id: "c1".into(), tool: "calc".into() },
+        AgentEvent::ToolCallEnd { call_id: "c1".into(), ok: true },
+    ]);
+    let failed = AgentEvent::tool_trail_lines(&[AgentEvent::ToolCallEnd { call_id: "c1".into(), ok: false }]);
+
+    // 状态栏一侧（同一个函数给词）
+    let bar_running = AgentEvent::tool_state_word(false, None);
+    let bar_ended = AgentEvent::tool_state_word(true, Some(true));
+    let bar_failed = AgentEvent::tool_state_word(true, Some(false));
+
+    assert!(ended[0].ends_with(bar_ended), "面板行 {ended:?} 与状态栏词 {bar_ended} 必须同词");
+    assert!(failed[0].ends_with(bar_failed), "面板行 {failed:?} 与状态栏词 {bar_failed} 必须同词");
+    assert_eq!(bar_running, "running");
+    assert_ne!(bar_ended, "ok", "反样本：不得用另一套词（旧实现是 `ok`）");
+    assert_ne!(bar_ended, bar_failed, "成功与失败不得同词");
+}

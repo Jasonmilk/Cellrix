@@ -74,17 +74,25 @@ impl AgentEvent {
     ///
     /// 为什么在这里：面板/页/static 页都要同一份文本，**渲染规则只能有一处**（否则三份实现漂）。
     /// 它只是 `tool_trail()` 的格式化，不含判断。
+    /// 一次工具调用的**状态词**（`running` / `ended` / `failed`）。
+    ///
+    /// **唯一词表**：轨迹面板的行、状态栏的 `[tool:…]` 都用它。两处各自写字必然漂
+    /// （实测曾是 `ended` vs `ok` —— 同一事件两个词）。
+    pub fn tool_state_word(finished: bool, ok: Option<bool>) -> &'static str {
+        if !finished {
+            "running"
+        } else if ok == Some(true) {
+            "ended"
+        } else {
+            "failed"
+        }
+    }
+
     pub fn tool_trail_lines(events: &[AgentEvent]) -> Vec<String> {
         Self::tool_trail(events)
             .into_iter()
             .map(|(id, tool, finished, ok)| {
-                let state = if !finished {
-                    "running"
-                } else if ok == Some(true) {
-                    "ended"
-                } else {
-                    "failed"
-                };
+                let state = Self::tool_state_word(finished, ok);
                 if tool.is_empty() {
                     format!("{id} {state}")
                 } else {
