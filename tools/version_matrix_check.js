@@ -47,6 +47,12 @@ function checkMatrix(matrix, root) {
   for (const r of matrix.repos) {
     const live = liveSha(r.path, r.branch);
     if (live == null) { unmeasurable += 1; continue; }
+    /* **自指**：本仓那一行记录的是"上一次确认时"的 HEAD，而每次提交都会移动它 ⇒
+     * 判它必然红一次，且红了之后刷新再提交又红 —— 那是把判据做成跑步机。
+     * 口径：本仓行只作"记录"，不参与比对（与 branch-map 对自指行的处理同一口径）；
+     * 兄弟仓行照判，改一位照样红。需要强制比本仓时加 `--strict-self`。 */
+    const isSelf = path.resolve(root, r.path) === path.resolve(root);
+    if (isSelf && !process.argv.includes('--strict-self')) continue;
     if (live !== r.sha) red.push(`sha 漂移：${r.name} 记录 ${r.sha} ≠ 实取 ${live}`);
   }
 
