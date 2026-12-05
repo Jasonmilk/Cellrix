@@ -468,11 +468,11 @@ enum Command {
         #[arg(long, help = "TUI 确认落点：period id（行地址前缀）")]
         intent_period: Option<String>,
         #[arg(long, help = "TUI 确认落点：显式时间（必填，CLI 不读钟）")]
+        intent_time: Option<String>,
         /// 模式事件的落点（**显式注入**；缺省 ⇒ 不写）。形状与 `--intent-stream` 同一套：
         /// path 由调用方给，`period`/`time` 必须同时给（CLI 不读钟）。
         #[arg(long)]
         mode_stream: Option<PathBuf>,
-        intent_time: Option<String>,
         #[arg(long, help = "TUI 确认门：allow（默认）/ cancel / reject:<理由>")]
         intent_confirm: Option<String>,
         #[arg(long, default_value_t = 200, help = "ProveTrack poll window: newest N chain entries per fetch (CLI contract default)")]
@@ -591,8 +591,10 @@ async fn main() -> anyhow::Result<()> {
                 let period = intent_period.ok_or_else(|| anyhow::anyhow!("--intent-period 与 --intent-stream 必须同时给"))?;
                 let time = intent_time.ok_or_else(|| anyhow::anyhow!("--intent-time 必填：事件流的时间只能由调用方注入，TUI 不读钟"))?;
                 app.set_intent_sink(Some((stream, period, time, intent_confirm)));
-            } else if intent_period.is_some() || intent_time.is_some() {
-                anyhow::bail!("--intent-period / --intent-time 必须与 --intent-stream 一起给");
+            } else if (intent_period.is_some() || intent_time.is_some()) && mode_stream.is_none() {
+                /* `--intent-*` 也可以只服务于 `--mode-stream`（模式行同样需要 period/time）
+                 * ⇒ 只有在**两个流都没给**时才算"孤立参数"。 */
+                anyhow::bail!("--intent-period / --intent-time 必须与 --intent-stream 或 --mode-stream 一起给");
             }
             /* 模式事件：**同一套形状**（调用方注入 path/period/time）。
              * 注意 period/time 与 `--intent-*` 共用：两类事件因此落在**同一个 period_id** 下
