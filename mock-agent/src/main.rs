@@ -353,6 +353,9 @@ fn trail_events() -> Vec<cellrix_protocol::AgentEvent> {
         E::ToolCallStart { call_id: "c1".into(), tool: "calc".into() },
         E::ToolCallEnd { call_id: "c1".into(), ok: true },
         E::ToolCallStart { call_id: "c2".into(), tool: "weather".into() },
+        // 一条**已收尾**的调用：让状态栏能读到"收尾也带工具名"（否则永远是最后一条 running）
+        E::ToolCallStart { call_id: "c3".into(), tool: "rate".into() },
+        E::ToolCallEnd { call_id: "c3".into(), ok: true },
     ]
 }
 

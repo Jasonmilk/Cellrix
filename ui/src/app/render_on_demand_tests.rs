@@ -268,6 +268,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         keymap_data: crate::keymap::KeyMap::default_map(),
         interaction_mode: cellrix_protocol::InteractionMode::Normal,
         mode_sink: None,
+        tool_names: std::collections::HashMap::new(),
         manifest: cellrix_protocol::CapabilityManifest {
             agent_name: "test".into(),
             version: "0".into(),

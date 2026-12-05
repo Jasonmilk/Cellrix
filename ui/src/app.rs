@@ -52,6 +52,10 @@ pub struct App {
     /// 以前 `render(..., None, ...)` 把它丢了 ⇒ **声明过的区域在 TUI 里从未生效**，
     /// 屏幕一直是隐式三槽（实测：`System State`、`Scrape`、状态栏，没有 trajectory 带）。
     pub manifest: cellrix_protocol::CapabilityManifest,
+    /// `call_id -> tool` 的**可丢弃派生视图**（2026-12-06）：`ToolCallEnd` 事件不携带工具名，
+    /// 于是状态栏收尾只写得出 `[tool:c1] ended` —— 读了却不知道是哪个工具结束。
+    /// 它不属事实面（事实在事件流里），丢了最多少一个名字 ⇒ 放 App，不进 `AppState`。
+    pub tool_names: std::collections::HashMap<String, String>,
     /// 模式事件的序号（单调；append-only）。
 
     pub heartbeat_timeout: Duration,
@@ -226,6 +230,7 @@ impl App {
             interaction_mode: cellrix_protocol::InteractionMode::Normal,
             mode_sink: None, // 由 `set_mode_sink` 显式注入；**默认不写**
             manifest: manifest.clone(),
+            tool_names: std::collections::HashMap::new(),
 
             heartbeat_timeout: Duration::from_secs(DEFAULT_HEARTBEAT_TIMEOUT_SECS),
         })
@@ -412,6 +417,7 @@ impl App {
                         }
                         Some(AgentEvent::ToolCallStart { call_id, tool }) => {
                             reliability_dirty = true;
+                            self.tool_names.insert(call_id.clone(), tool.clone());
                             crate::app::writers::set_last_response(
                                 &mut self.state,
                                 Some(format!(
@@ -422,10 +428,16 @@ impl App {
                         }
                         Some(AgentEvent::ToolCallEnd { call_id, ok }) => {
                             reliability_dirty = true;
+                            // 收尾也带工具名（End 事件本身不含它）：名字来自 Start 记下的派生视图；
+                            // 没有 Start 的孤儿 End ⇒ 具名写 `(unknown)`，不假装知道。
+                            let name = self
+                                .tool_names
+                                .remove(&call_id)
+                                .unwrap_or_else(|| "(unknown)".to_string());
                             crate::app::writers::set_last_response(
                                 &mut self.state,
                                 Some(format!(
-                                    "[tool:{call_id}] {}",
+                                    "[tool:{call_id} {name}] {}",
                                     cellrix_protocol::AgentEvent::tool_state_word(true, Some(ok))
                                 )),
                             );
