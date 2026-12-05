@@ -191,6 +191,17 @@
 **成本可估**：8 类映射 + 4 个变体 + 一次跨仓同步（K18）+ 版本门（已有）+ 三个判据。
 **风险**：老客户端会在升级点**明确拒绝**（fail-closed），这是设计，不是缺陷；但**必须提前告知**。
 
+## 4.9 M-1 落地读数（append-only 追加，2026-12-05）
+
+| 判据 | 落点 | 反样本（真红） |
+|---|---|---|
+| ① 生命周期两端可见、缺收尾不许装完成 | `ui/src/app/render_on_demand_tests.rs::a_run_without_finish_stays_visibly_unfinished` + 正样本 `a_run_with_finish_shows_finished` | `RunFinished` 分支改成空 ⇒ **红** |
+| ② 流式 delta 累加 == 正文 | `protocol/tests/unknown_event_tag.rs::streamed_deltas_accumulate_to_the_final_body` | 把 delta 当全量 ⇒ 只剩最后一段 |
+| ③ **工具轨迹是可对账的行**（数据层） | `AgentEvent::tool_trail` + 同名测试：每次调用一行；**运行中 `ok=None`**；只有 End 无 Start **不得带工具名** | 运行中填 `Some(true)`（把"运行中"说成"成功"）⇒ **红** |
+| 协议增量 | 7 变体**追加**（不插中间）· `PROTOCOL_VERSION=2` · anaphase vendored 副本同批（K18 绿） | — |
+
+**③ 的 UI 面板仍未做**（具名缺口）：面板要新的可见面/字段 ⇒ 属 ②（需 owner）；本格只把**数据层**钉住，避免"看起来有轨迹"。
+
 ## 5. 不做清单
 
 手绘聊天面板 · 行段/单元格级脏粒度 · TUI 假装富文本/图片 · 布局写进渲染代码 · 复刻 DSH 像素 ·

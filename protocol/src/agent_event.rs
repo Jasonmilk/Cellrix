@@ -45,6 +45,31 @@ impl AgentEvent {
         out
     }
 
+    /// **工具轨迹**：把 `ToolCallStart/End` 归并成"每次调用一行"。
+    /// 返回 `(call_id, tool, 是否已结束, 是否成功)`：**结束前 `ok = None`**（"运行中"不等于"失败"）。
+    /// 面板只是这份数据的投影 —— 先有可对账的行，再谈显示（避免"看起来有轨迹"）。
+    pub fn tool_trail(events: &[AgentEvent]) -> Vec<(String, String, bool, Option<bool>)> {
+        let mut out: Vec<(String, String, bool, Option<bool>)> = Vec::new();
+        for e in events {
+            match e {
+                AgentEvent::ToolCallStart { call_id, tool } => {
+                    out.push((call_id.clone(), tool.clone(), false, None));
+                }
+                AgentEvent::ToolCallEnd { call_id, ok } => {
+                    if let Some(row) = out.iter_mut().find(|r| &r.0 == call_id && !r.2) {
+                        row.2 = true;
+                        row.3 = Some(*ok);
+                    } else {
+                        // 只有 End 没有 Start ⇒ 不得凭空造一条"成功"的工具行
+                        out.push((call_id.clone(), String::new(), true, Some(*ok)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
     /// 生命周期左端是否已出现、右端是否已出现（M-1 ①）。
     pub fn lifecycle_bounds(events: &[AgentEvent]) -> (bool, bool) {
         let started = events.iter().any(|e| matches!(e, AgentEvent::RunStarted { .. }));

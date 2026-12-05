@@ -65,3 +65,39 @@ fn streamed_deltas_accumulate_to_the_final_body() {
     // 反样本意义：若把 delta 当全量，累加结果只会剩最后一段
     assert_ne!(AgentEvent::accumulate_text(&events), "world");
 }
+
+/// **M-1 ③（数据层）：工具轨迹必须是"可对账的行"**，不是一段日志。
+///
+/// 判据：每次调用一行；**结束前 `ok = None`**（运行中 ≠ 失败）；
+/// 反样本：只有 End 没有 Start 时**不得**凭空造出一条带 tool 名的"成功"行。
+#[test]
+fn tool_calls_become_rows_that_can_be_reconciled() {
+    let started = |id: &str, tool: &str| AgentEvent::ToolCallStart {
+        call_id: id.into(),
+        tool: tool.into(),
+    };
+    let ended = |id: &str, ok: bool| AgentEvent::ToolCallEnd { call_id: id.into(), ok };
+
+    // 运行中：ok 必须是 None
+    let live = AgentEvent::tool_trail(&[started("c1", "calc")]);
+    assert_eq!(live, vec![("c1".into(), "calc".into(), false, None)]);
+
+    // 正常收尾：同一行被更新，不新增行
+    let done = AgentEvent::tool_trail(&[started("c1", "calc"), ended("c1", true)]);
+    assert_eq!(done, vec![("c1".into(), "calc".into(), true, Some(true))]);
+
+    // 两次调用 ⇒ 两行，按出现顺序
+    let two = AgentEvent::tool_trail(&[
+        started("c1", "calc"),
+        ended("c1", false),
+        started("c2", "weather"),
+    ]);
+    assert_eq!(two.len(), 2);
+    assert_eq!(two[0].3, Some(false), "失败的调用必须记成 false，不是省略");
+    assert_eq!(two[1].3, None, "第二次仍在运行中");
+
+    // 反样本：只有 End ⇒ 行里**不得**带 tool 名（不能凭空造"某工具成功"）
+    let orphan = AgentEvent::tool_trail(&[ended("c9", true)]);
+    assert_eq!(orphan.len(), 1);
+    assert_eq!(orphan[0].1, "", "没有 Start 就没有工具名：{:?}", orphan);
+}
