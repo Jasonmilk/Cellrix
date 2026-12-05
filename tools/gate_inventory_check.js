@@ -41,6 +41,10 @@ const LOCAL_ONLY = [
   'tools/surface-count.js',
   /* 2026-12-05：跨仓版本矩阵 + append-only 基线。CI 单仓 ⇒ 真比对 rc=4；CI 跑的是 --selftest。 */
   'tools/version_matrix_check.js',
+  /* 2026-12-05：两个**只读普查**（硬编码 / 正则）。它们**不进 rc**（只给清单），
+   * 但仍登记在此 —— 未登记的仪器会悄悄消失，而"没接线的仪器"本身就是本季反复抓的那一族。 */
+  'tools/hardcode_census.js',
+  'tools/regex_census.js',
 ];
 
 const text = fs.readFileSync(CI, 'utf8');
