@@ -47,3 +47,27 @@ All keybindings must respect professional developer habits (Vim, Tmux, Claude Co
   - A maximum limit of 256 nodes per snapshot and 1MB content size per node must be strictly enforced.
 - **Hermetic Hermit Tests**:
   - All integration tests under `tests/` and crate-level `tests/*_test.rs` must be hermetic. No network I/O, no reliance on global system states.
+
+
+---
+
+## 4. 正则使用纪律（owner 2026-12-05；append-only 追加）
+
+> 起因：一轮工具改动里，**我自己写错了两处正则** —— ① `/ADR-\d{4}/` 把 `ADR-20261025-…` 截成 `2026`，
+> 凭空报"悬空引用"；② 去掉左边界后 `XADR-0048` 被当成真引用。**正则的错误是静默的**：它不报错，只给错答案。
+
+**规则（S1–S4，从属"事实单源"与"确定性优先"）**
+
+| 条 | 规则 | 验收 |
+|---|---|---|
+| **S1 引擎** | 处理**不可信输入**的 MUST 用线性时间引擎（Rust `regex` / Go `regexp` / RE2）；禁 PCRE / C++ `std::regex` / V8 `RegExp` 解析用户输入 | 选型写在 README 或 ADR 里 |
+| **S2 模式** | MUST NOT 写嵌套量词 `(X+)+` / 互斥重叠分支；SHOULD 复用既有校验模式库 | 每条正则带**来源注释或测试** |
+| **S3 测试** | 每条正则 MUST 有测试：**应匹配 ≥3 · 应拒绝 ≥3 · 10^4 量级长输入性能基线（<100ms）· 失败分支的反向断言** | 测试入 CI，超时即 fail |
+| **S4 边界** | **解析结构化数据（JSON/URL/邮箱/HTML）禁正则**，用专用库或 parser；字面量 grep / split 优先 | 代码评审 |
+
+**本仓的落地形状**（已做，不是承诺）：
+- `tools/adr_anchor.js` 的 ADR 号正则带 **4 类 check**（匹配 3 / 拒绝 4 / 长输入 / 反向断言），并把**样本用拼接生成**——
+  否则工具扫到自己的源码，会把测试用的假号当成"悬空引用"（实测踩过）。
+- `tools/version_matrix_check.js` 读 `PROTOCOL_VERSION` **不用正则**（定长前缀 + `indexOf`），因为那是结构化读取。
+
+**一句话**：**能用字符串操作就不用正则；非用不可，就带测试与左/右边界，并记住"它不报错，只给错答案"。**

@@ -202,7 +202,7 @@ function adrRefs(files) {
        * 旧正则 `ADR-\d{4}` 会把 `ADR-20261025-…` 截成 `2026` ⇒ 凭空报"每条 ADR 都要能解析"的红。
        * 八位日期号属**方法论仓**的约定（不在本仓 ecosystem roots 里）⇒ 记为 external note，**不判红**；
        * 四位号仍走原判据（所以真悬空的短引用照样会红）。 */
-      for (const m of (line.match(/ADR-(?:\d{8}|\d{4})/g) || [])) {
+      for (const m of (line.match(/(?<![A-Za-z0-9_])ADR-(?:\d{8}|\d{4})/g) || [])) {
         const n = m.slice(4);
         if (n.length === 8) continue; // 日期式 id：外部约定，见上方注释
         if (!refs.has(n)) refs.set(n, []);
@@ -243,6 +243,26 @@ function selfTest() {
   check('an incomplete row is caught', a.incomplete.length === 1, JSON.stringify(a.incomplete));
   check('a resolvable reference is NOT reported',
     auditRefs(new Map([['0022', ['x']]]), { '0022': ['Cellrix'] }, true).length === 0);
+  /* 正则自测（owner 2026-12-05：正则易错 ⇒ 用时必带验证；S3：匹配 / 拒绝 / 长输入 / 反向断言）
+   * 注意：样本**不写字面量**，用拼接生成 —— 否则本工具扫描到自己的源码，
+   * 把测试用的假 ADR 号当成"悬空引用"（实测踩过：本文件自身被扫出悬空引用）。 */
+  {
+    const RE = /(?<![A-Za-z0-9_])ADR-(?:\d{8}|\d{4})/g;
+    const tag = 'ADR-';
+    const takes = (t) => (t.match(RE) || []).slice();
+    const shouldMatch = [tag + '0048', tag + '20261025', '见 ' + tag + '9999 与 ' + tag + '20261014-x'];
+    const shouldReject = [tag, tag + 'abcd', tag.toLowerCase() + '0048', 'X' + tag + '0048x'];
+    check('日期式/四位 ADR 号被识别（≥3 样本）', shouldMatch.every((t) => takes(t).length > 0), shouldMatch.join(' · '));
+    check('非法形态被拒绝（≥3 样本）', shouldReject.every((t) => takes(t).length === 0), shouldReject.join(' · '));
+    /* 长输入的**失败分支**才是回溯高发区：10^4 量级不匹配串必须在 100ms 内返回 */
+    const t0 = Date.now();
+    takes('x'.repeat(10000) + tag);
+    const ms = Date.now() - t0;
+    check('长输入（10^4）性能基线 < 100ms', ms < 100, `${ms}ms`);
+    /* 反向断言：长输入里真有一个合法 id 时必须抓到（防"快"是因为根本没匹配） */
+    check('长输入中的合法 id 仍被抓到', takes('y'.repeat(10000) + ' ' + tag + '20261025').length === 1);
+  }
+
   check('an unresolvable reference IS reported',
     auditRefs(new Map([['0099', ['x']]]), { '0022': ['Cellrix'] }, true).length === 1);
   check('cross-repo resolution is skipped, not failed, when siblings are absent',

@@ -96,6 +96,9 @@ jobs:
           exit "$rc"
       - name: 门清单完整性（判红：硬门缺失 / notice 步骤被写成硬门 / 仅本地门文件丢失）
         run: node tools/gate_inventory_check.js
+      - name: ADR 锚定 + 正则自测（判红：悬空 ADR / 正则匹配-拒绝-长输入-反向断言任一不符）
+        # 工具自带 20 条 check（含本仓 19 行锚定表与 6 条正则 check）；全绿才 exit 0。
+        run: node tools/adr_anchor.js
       - name: trace 默认状态一致性（判红；无活体 ⇒ rc=4 记 notice）
         run: |
           set +e

@@ -33,11 +33,23 @@ function liveSha(repoPath, branch) {
   return r.stdout.trim();
 }
 
+/* 不用正则：这是**定长前缀 + 数字 + 分号**的结构化读取，字符串扫描更稳且不可能回溯。
+ * （owner 2026-12-05：正则易错 ⇒ 能不用就不用；必须用时按 S3 带测试。） */
 function protocolVersion() {
   const p = path.join(ROOT, 'transport/src/version.rs');
   if (!fs.existsSync(p)) return null;
-  const m = /pub const PROTOCOL_VERSION: u32 = (\d+);/.exec(fs.readFileSync(p, 'utf8'));
-  return m ? parseInt(m[1], 10) : null;
+  const NEEDLE = 'pub const PROTOCOL_VERSION: u32 = ';
+  for (const line of fs.readFileSync(p, 'utf8').split('\n')) {
+    const i = line.indexOf(NEEDLE);
+    if (i < 0) continue;
+    const rest = line.slice(i + NEEDLE.length);
+    const end = rest.indexOf(';');
+    if (end <= 0) continue;
+    const digits = rest.slice(0, end).trim();
+    if (!/^\d+$/.test(digits)) return null; // 单字符类判据，非解析
+    return parseInt(digits, 10);
+  }
+  return null;
 }
 
 function checkMatrix(matrix, root) {
