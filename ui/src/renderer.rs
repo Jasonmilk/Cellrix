@@ -902,12 +902,16 @@ mod tests {
                 .iter()
                 .map(|n| {
                     if n.id() == "trail_1" {
-                        cellrix_protocol::IntentApplier::node(
+                        /* **重建节点会丢 slot_binding** —— 实测：不补这行，`trail_1` 会静默落进第一个槽位
+                         * 并把侧栏横向劈成两半（矩 x=0 w=12 / x=12 w=13）。这正是"节点必须声明 slot"那条。 */
+                        let mut rebuilt = cellrix_protocol::IntentApplier::node(
                             "trail_1",
                             n.node_type().clone(),
                             "Trajectory",
                             serde_json::json!({"text": "c3 rate failed"}),
-                        )
+                        );
+                        cellrix_protocol::IntentApplier::set_slot_binding(&mut rebuilt, Some("trajectory".into()));
+                        rebuilt
                     } else {
                         n.clone()
                     }
@@ -926,6 +930,23 @@ mod tests {
                 r4.nodes_repainted
             );
             assert_ne!(before, r4.painted_rows(), "内容变了画面必须变");
+
+            /* **交互层也认得四区**（2026-12-06）：命中测试必须按**声明**的边界分，
+             * 不是按隐式比例。侧栏声明 25% ⇒ 第 27 列属于 `conversation`（隐式下侧栏是 30% ⇒ 会命中 `tree_1`）。
+             * 这就是"声明到达引擎"在**点击**这一层的读数。 */
+            assert_eq!(
+                r4.hit_test(27, 1).as_deref(),
+                Some("text_1"),
+                "第 27 列（>25%）必须落在 conversation 区"
+            );
+            assert_eq!(r4.hit_test(10, 1).as_deref(), Some("tree_1"), "第 10 列必须落在 sidebar 区");
+            // chat 带：按钮整行；trajectory 带：轨迹节点
+            let chat_row = r4
+                .last_layout
+                .as_ref()
+                .and_then(|l| l.node_rects.iter().find(|(id, _)| id == "button_1").map(|(_, r)| r.y + 1))
+                .expect("button_1 必须有矩形");
+            assert_eq!(r4.hit_test(50, chat_row).as_deref(), Some("button_1"), "chat 带中心必须命中按钮");
         }
 
         let snap_a = tree();
