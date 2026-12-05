@@ -72,7 +72,21 @@ fn print_slice_snapshot(
         let mut addr = String::new();
         for (i, id) in ids.iter().enumerate() {
             let label_len = snap.semantic_tree()[i].label().chars().count();
-            addr.push_str(&format!("<li>row {} col {} · <code>{}</code></li>\n", i + 1, 1 + label_len + 3, esc(id)));
+            /* **行号 +2**（2026-12-06 实测的 off-by-one）：网格第 1 行是 status，元素行从第 2 行起；
+             * 原来写 `i + 1` ⇒ 地址表把每个节点指到**上一行**（`row 1 = p-html`，而那行写的是 status）。
+             * 地址表指错行，"人可见 ⇒ 可寻址"就是空话。 */
+            /* 地址表报**标签所在的列**（可从 `grid.rs::rows()` 的格式推出：1 个 focus 标记 + label），
+             * id 只作"agent 能指名"的元数据。原来报的是"id 在第几列"，而 id 出现在正文 JSON 里 ——
+             * 那个列号只在当前夹具下凑巧成立，不是不变量（实测：`row 2 col 9` 落在 `{"text"` 上）。
+             * 2026-12-06：行号 +2（网格第 1 行是 status），列号 = 2（focus 标记位之后）。 */
+            let _ = label_len;
+            addr.push_str(&format!(
+                "<li>row {} col {} label {} · <code>{}</code></li>\n",
+                i + 2,
+                2,
+                esc(snap.semantic_tree()[i].label()),
+                esc(id)
+            ));
         }
         let page = format!(
             "<!doctype html><meta charset=utf-8><title>Cellrix · slice</title>\
