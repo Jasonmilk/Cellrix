@@ -459,3 +459,23 @@ Cellrix 侧是 `mock-agent/src/main.rs:324`，那**是夹具 agent（不是生�
 | 灰态（日志） | `unconfigured_and_empty_are_not_the_same_line` | `../anaphase-helix/src/run_cycle/memory_retrieval/memory_status_tests.rs` | 没配渲染成 `reachable` ⇒ 红 |
 
 **维护规则**：加/删判据时**只改本表坐标**；不要把期望值、断言正文抄进来（那会让表变成第二份事实）。
+
+---
+
+# 附录 D · CI 环境能跑什么（2026-12-06 只读盘点）
+
+> 用途：CI 是**单仓、无活链、无兄弟仓**的。哪些测试在那里会真跑、哪些只是声明"缺输入"，必须一眼可查 ——
+> 否则"CI 绿"会被读成"活链也验过了"。
+
+**总数（当轮实测）**：integration 目标 **25** 个 = 可跑 **23** + 依赖活链/兄弟仓 **2**。
+可跑的 23 个里有 **5** 个需要 pty（CI 提供 `forkpty`，本地也一样跑）。
+
+| 类 | 目标 | 在 CI 里的行为 |
+|---|---|---|
+| **纯离线**（18 个） | 其余 integration 目标 + 各 crate 的 lib 测试 | **必跑必绿** |
+| **需真 TTY**（5 个） | `transport::p3_bridge_pty` · `p3_pty_contracts` · `p3_real_tui` · `cli::tui_smoke` · `cli::mode_stream_e2e` | **必跑必绿**（CI 有 pty） |
+| **需活链 / 兄弟仓**（2 个） | `transport::ci144_anaphase_live`（`#[ignore]`）· `transport::anaphase_live`（缺 `chain.json` ⇒ `NEEDS-INPUT` 后通过） | **不判红**，但**显式声明缺输入** |
+
+**具名已知（不是"已守住"）**：`anaphase_live` 在 CI 里"绿"只表示**它没有输入**，不表示链路通过；
+设 `ANAPHASE_REQUIRED=1` 会让它**真红**——这是给 ring-check 用的，CI 不设。
+
