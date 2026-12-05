@@ -816,6 +816,118 @@ mod tests {
             renderer.painted_rows().to_vec()
         }
 
+        /* ===== **四区真生效后的同一读数**（2026-12-06）=====
+         * 上面的读数是在 `manifest: None`（隐式三槽）下取的。本轮起声明式 grid 真的到达引擎，
+         * **分母变了 ⇒ 口径必须重测**：同样三问（首帧 / 同内容 / 只改 1 个）在四区下再取一遍。 */
+        let grid = cellrix_protocol::GridDefinition {
+            rows: vec![
+                cellrix_protocol::GridSlot {
+                    id: "middle".into(),
+                    constraint: cellrix_protocol::SlotConstraint::Percentage(100.0),
+                    columns: vec![
+                        cellrix_protocol::GridSlot {
+                            id: "sidebar".into(),
+                            constraint: cellrix_protocol::SlotConstraint::Percentage(25.0),
+                            columns: vec![],
+                        },
+                        cellrix_protocol::GridSlot {
+                            id: "conversation".into(),
+                            constraint: cellrix_protocol::SlotConstraint::Percentage(75.0),
+                            columns: vec![],
+                        },
+                    ],
+                },
+                cellrix_protocol::GridSlot {
+                    id: "trajectory".into(),
+                    constraint: cellrix_protocol::SlotConstraint::FixedLines(6),
+                    columns: vec![],
+                },
+                cellrix_protocol::GridSlot {
+                    id: "chat".into(),
+                    constraint: cellrix_protocol::SlotConstraint::FixedLines(4),
+                    columns: vec![],
+                },
+            ],
+        };
+        let manifest = cellrix_protocol::CapabilityManifest {
+            agent_name: "four-regions".into(),
+            version: "0".into(),
+            actions: vec![],
+            layout_hints: Some(cellrix_protocol::LayoutHints {
+                preferred_panels: vec![],
+                grid: Some(grid),
+            }),
+        };
+        let mut four = cellrix_protocol::IntentApplier::snapshot("ready");
+        for (id, ty, label, slot) in [
+            ("tree_1", cellrix_protocol::NodeType::StateTree, "Tree", "sidebar"),
+            ("text_1", cellrix_protocol::NodeType::TextPanel, "Conversation", "conversation"),
+            ("trail_1", cellrix_protocol::NodeType::TextPanel, "Trajectory", "trajectory"),
+            ("button_1", cellrix_protocol::NodeType::ActionButton, "Send", "chat"),
+        ] {
+            let mut n = cellrix_protocol::IntentApplier::node(
+                id,
+                ty,
+                label,
+                serde_json::json!({"text": format!("{label} body")}),
+            );
+            cellrix_protocol::IntentApplier::set_slot_binding(&mut n, Some(slot.into()));
+            cellrix_protocol::IntentApplier::push_node(&mut four, n);
+        }
+        {
+            let backend = TestBackend::new(100, 30);
+            let mut terminal = Terminal::new(backend).unwrap();
+            let focus = FocusManager::default();
+            let mut r4 = Renderer::new();
+            terminal
+                .draw(|f| {
+                    let _ = r4.render(f, &four, Some(&manifest), (100, 30), &focus, HashMap::new(), None, None, false, None);
+                })
+                .unwrap();
+            let first_all = r4.nodes_repainted;
+            assert!(first_all >= 4, "四区首帧必须画出**四个**节点（实得 {first_all}）");
+
+            terminal
+                .draw(|f| {
+                    let _ = r4.render(f, &four, Some(&manifest), (100, 30), &focus, HashMap::new(), None, None, false, None);
+                })
+                .unwrap();
+            assert_eq!(r4.nodes_repainted, 0, "四区同内容重画 ⇒ 0（实得 {}）", r4.nodes_repainted);
+            assert!(r4.nodes_reused >= 4, "四区应复用四个节点（实得 {}）", r4.nodes_reused);
+
+            // 只改 `trail_1` 的正文 ⇒ **恰好 1 次重画**，其余三区复用（四区下同一问）
+            let mut four_b = four.clone();
+            let nodes_b: Vec<_> = four_b
+                .semantic_tree()
+                .iter()
+                .map(|n| {
+                    if n.id() == "trail_1" {
+                        cellrix_protocol::IntentApplier::node(
+                            "trail_1",
+                            n.node_type().clone(),
+                            "Trajectory",
+                            serde_json::json!({"text": "c3 rate failed"}),
+                        )
+                    } else {
+                        n.clone()
+                    }
+                })
+                .collect();
+            cellrix_protocol::IntentApplier::set_semantic_tree(&mut four_b, nodes_b);
+            let before = r4.painted_rows().to_vec();
+            terminal
+                .draw(|f| {
+                    let _ = r4.render(f, &four_b, Some(&manifest), (100, 30), &focus, HashMap::new(), None, None, false, None);
+                })
+                .unwrap();
+            assert_eq!(
+                r4.nodes_repainted, 1,
+                "只改 1 个节点 ⇒ 恰好重画 1 个（实得 {}）",
+                r4.nodes_repainted
+            );
+            assert_ne!(before, r4.painted_rows(), "内容变了画面必须变");
+        }
+
         let snap_a = tree();
         // 只改一个节点的正文（其余节点原样）：重建一棵树，仅 text_1 的载荷不同
         let mut snap_b = tree();
