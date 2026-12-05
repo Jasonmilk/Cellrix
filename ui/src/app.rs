@@ -44,9 +44,12 @@ pub struct App {
     /// P2-1：交互模式（事实层状态；进事件流供 agent 读取）。
     pub interaction_mode: cellrix_protocol::InteractionMode,
     /// P2-1：写模式事实的落点（None ⇒ 不写，测试可注入临时路径）。
-    pub mode_events_path: Option<std::path::PathBuf>,
+    /// **模式事件的落点由调用方显式注入**（`--mode-stream` + `--intent-period` + `--intent-time`）。
+    /// 不再读 env、不再自持 `seq` 计数器 —— 编号由 `mode_event::next_mode_seq` 按流内 max+1 分配
+    /// （`VISION` 边界判读 §2：写入方读流；视图层不得自持计数器）。
+    pub mode_sink: Option<(std::path::PathBuf, String, String)>,
     /// 模式事件的序号（单调；append-only）。
-    pub mode_seq: u64,
+
     pub heartbeat_timeout: Duration,
     /// Candidate G: cockpit projection channel (poller -> UI).
     cockpit_rx: Option<mpsc::Receiver<AgentSnapshot>>,
@@ -168,6 +171,11 @@ pub trait CockpitSource: Send + Sync {
 impl App {
     /// 显式注入「人确认」落点（2026-12-03 件乙''·格 B）。**新增式**公开方法，
     /// 不改既有字段与签名；参数由 CLI 的参数分支提供，不经 env、不读钟。
+    /// 显式注入模式事件的落点（`(path, period, time)`）；`None` ⇒ 不写（默认）。
+    pub fn set_mode_sink(&mut self, v: Option<(std::path::PathBuf, String, String)>) {
+        self.mode_sink = v;
+    }
+
     pub fn set_intent_sink(
         &mut self,
         v: Option<(std::path::PathBuf, String, String, Option<String>)>,
@@ -212,11 +220,8 @@ impl App {
             key_map: KeyMap::default(),
             keymap_data: crate::keymap::KeyMap::default_map(),
             interaction_mode: cellrix_protocol::InteractionMode::Normal,
-            mode_events_path: std::env::var("CELLRIX_MODE_EVENTS")
-                .ok()
-                .filter(|p| !p.trim().is_empty())
-                .map(std::path::PathBuf::from),
-            mode_seq: 0,
+            mode_sink: None, // 由 `set_mode_sink` 显式注入；**默认不写**
+
             heartbeat_timeout: Duration::from_secs(DEFAULT_HEARTBEAT_TIMEOUT_SECS),
         })
     }
@@ -492,11 +497,14 @@ impl App {
                                         dispatch::Handled::CycleMode => {
                                             let next = dispatch::next_mode(self.interaction_mode);
                                             self.interaction_mode = next;
-                                            if let Some(path) = self.mode_events_path.clone() {
+                                            /* 写入**只在调用方显式注入时发生**（形状与 `intent/applied` 同一套：
+                                             * path / period / time 全部由外部给）。`seq` 按流内 max+1 分配；
+                                             * `period#seq` 因此不再与假键（`run-ui` / epoch）撞车。 */
+                                            if let Some((path, period, time)) = self.mode_sink.clone() {
+                                                let seq = cellrix_protocol::mode_event::next_mode_seq(&path);
                                                 let _ = cellrix_protocol::mode_event::append_mode_event(
-                                                    &path, "run-ui", self.mode_seq, "1970-01-01T00:00:00Z", next,
+                                                    &path, &period, seq, &time, next,
                                                 );
-                                                self.mode_seq += 1;
                                             }
                                             handled = true;
                                         }

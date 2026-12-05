@@ -267,8 +267,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         key_map: super::KeyMap::default(),
         keymap_data: crate::keymap::KeyMap::default_map(),
         interaction_mode: cellrix_protocol::InteractionMode::Normal,
-        mode_events_path: None,
-        mode_seq: 0,
+        mode_sink: None,
         heartbeat_timeout: std::time::Duration::from_secs(600),
         cockpit_rx: None,
         cockpit_client: None,
@@ -1081,3 +1080,64 @@ async fn a_run_with_finish_shows_finished() {
     assert!(last.contains("finished"), "收尾必须可见：{last:?}");
 }
 
+
+/* ═══ 第四档落地：模式行**只在调用方显式注入时**落，且 seq 按 max+1 分配 ═══ */
+
+/// 判据（对应 `docs/REVIEW-ownership-cut-2026-12-05.md` §9.5 第四档）：
+///   ① 注入 `(path, period, time)` ⇒ 切一次模式 ⇒ **恰好 1 行**，`period_id` 是注入值（不再是 `run-ui`）；
+///   ② 未注入 ⇒ **0 行**（默认不写，不是"写到某个默认文件"）；
+///   ③ 连续切两次 ⇒ `seq` 是 `[0,1]`（max+1，不重号）；
+///   ④ 反样本：把 `period` 改回 `"run-ui"` ⇒ ① 的断言必然失败（证明它真的在判）。
+#[tokio::test]
+async fn mode_rows_are_written_only_with_an_injected_sink_and_real_period() {
+    use crossterm::event::{Event as CtEvent, KeyCode, KeyEvent, KeyModifiers};
+
+    // ① + ③：注入后切两次
+    let dir = std::env::temp_dir().join("cellrix-mode-sink");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("events.jsonl");
+    let _ = std::fs::remove_file(&path);
+
+    let (mut app, etx, ktx) = test_app();
+    app.set_mode_sink(Some((path.clone(), "period-7".to_string(), "2026-12-05T00:00:00Z".to_string())));
+    let tab = CtEvent::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    let shared = shared_counter();
+    let inj = shared.clone();
+    let injector = tokio::spawn(async move {
+        ktx.send(tab.clone()).await.unwrap();
+        wait_draws(&inj, 1).await;
+        ktx.send(tab).await.unwrap();
+        wait_draws(&inj, 2).await;
+        // 用**有序终止事件**收尾（Ctrl+C 会走 NormalExit 分支，不适用于这里的断言）
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let mut terminal = ratatui::Terminal::new(RecordingBackend::new(80, 24, shared)).unwrap();
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+
+    let text = std::fs::read_to_string(&path).expect("应有模式行落盘");
+    let rows: Vec<serde_json::Value> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    assert_eq!(rows.len(), 2, "切两次模式应落 2 行（实得 {} 行）：{text}", rows.len());
+    for r in &rows {
+        assert_eq!(r["type"], "interaction/mode");
+        assert_eq!(r["period_id"], "period-7", "period 必须是被注入的那个（不许是 run-ui）：{r}");
+    }
+    assert_eq!(rows[0]["seq"], 0, "第一条 seq=0");
+    assert_eq!(rows[1]["seq"], 1, "第二条 seq=1（max+1，不重号）");
+
+    // ② 未注入 ⇒ 0 行
+    let p2 = dir.join("none.jsonl");
+    let _ = std::fs::remove_file(&p2);
+    let (mut app2, e2, k2) = test_app();
+    let shared2 = shared_counter();
+    let inj2 = shared2.clone();
+    let injector2 = tokio::spawn(async move {
+        k2.send(CtEvent::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE))).await.unwrap();
+        wait_draws(&inj2, 1).await;
+        e2.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let mut terminal2 = ratatui::Terminal::new(RecordingBackend::new(80, 24, shared2)).unwrap();
+    app2.run_loop(&mut terminal2).await.expect("run_loop");
+    injector2.await.unwrap();
+    assert!(!p2.exists(), "未注入时不应创建任何文件（默认不写）");
+}

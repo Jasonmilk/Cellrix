@@ -468,6 +468,10 @@ enum Command {
         #[arg(long, help = "TUI 确认落点：period id（行地址前缀）")]
         intent_period: Option<String>,
         #[arg(long, help = "TUI 确认落点：显式时间（必填，CLI 不读钟）")]
+        /// 模式事件的落点（**显式注入**；缺省 ⇒ 不写）。形状与 `--intent-stream` 同一套：
+        /// path 由调用方给，`period`/`time` 必须同时给（CLI 不读钟）。
+        #[arg(long)]
+        mode_stream: Option<PathBuf>,
         intent_time: Option<String>,
         #[arg(long, help = "TUI 确认门：allow（默认）/ cancel / reject:<理由>")]
         intent_confirm: Option<String>,
@@ -572,7 +576,7 @@ async fn main() -> anyhow::Result<()> {
             })?;
             println!("{}", serde_json::to_string(&got)?);
         }
-        Command::Run { mode, exec, socket, anaphase_endpoint, tuck_endpoint, tuck_key, tuck_limit, enable_pollers, slice_file, intent_stream, intent_period, intent_time, intent_confirm } => {
+        Command::Run { mode, exec, socket, anaphase_endpoint, tuck_endpoint, tuck_key, tuck_limit, mode_stream, enable_pollers, slice_file, intent_stream, intent_period, intent_time, intent_confirm } => {
             let transport: Box<dyn CapTransport> = match slice_file {
                 Some(path) => Box::new(SliceTransport::new(&path)?),
                 None => create_transport(mode, exec, socket, UdsRole::Server).await?,
@@ -580,12 +584,27 @@ async fn main() -> anyhow::Result<()> {
             let mut app = App::new(transport).await?;
             /* 格 B：确认落点**显式注入**（不读 env、不读钟）。三件必须同时给；
              * 缺一就报错而不是悄悄不落行 —— 静默不落行与"确认了"无法区分。 */
+            // 供模式事件复用（`--intent-*` 被 move 进 intent_sink 之前先留一份）
+            let mode_period = intent_period.clone();
+            let mode_time = intent_time.clone();
             if let Some(stream) = intent_stream {
                 let period = intent_period.ok_or_else(|| anyhow::anyhow!("--intent-period 与 --intent-stream 必须同时给"))?;
                 let time = intent_time.ok_or_else(|| anyhow::anyhow!("--intent-time 必填：事件流的时间只能由调用方注入，TUI 不读钟"))?;
                 app.set_intent_sink(Some((stream, period, time, intent_confirm)));
             } else if intent_period.is_some() || intent_time.is_some() {
                 anyhow::bail!("--intent-period / --intent-time 必须与 --intent-stream 一起给");
+            }
+            /* 模式事件：**同一套形状**（调用方注入 path/period/time）。
+             * 注意 period/time 与 `--intent-*` 共用：两类事件因此落在**同一个 period_id** 下
+             * （可 join 成全貌），但**各自分配自己类型的 seq**（`mode_event::next_mode_seq` 按 max+1）。 */
+            if let Some(stream) = mode_stream {
+                let period = mode_period.clone().ok_or_else(|| {
+                    anyhow::anyhow!("--mode-stream 需要 --intent-period：模式行必须落在同一 period 下")
+                })?;
+                let time = mode_time.clone().ok_or_else(|| {
+                    anyhow::anyhow!("--mode-stream 需要 --intent-time：事件时间只能由调用方注入")
+                })?;
+                app.set_mode_sink(Some((stream, period, time)));
             }
             // 格 B：默认 0 个后台任务；`--enable-pollers` 才回退到旧的两条 interval。
             if enable_pollers {

@@ -52,6 +52,26 @@ pub fn append_mode_event(
     Ok(())
 }
 
+/// 下一个 `seq`：**按流内最大 mode 行 + 1 分配**（`VISION` 边界判读 §2：编号由写入方读流分配）。
+///
+/// 为什么不放在视图层自己数：一旦同一文件里还有别类事件行（例如 `intent/applied`），
+/// 视图层的内存计数器就不再是"max+1"，`period#seq` 会与别类行撞号。
+/// 本函数**只数 mode 行**，拿到的就是该类型的最大号 + 1。
+pub fn next_mode_seq(path: &Path) -> u64 {
+    let Ok(text) = std::fs::read_to_string(path) else { return 0 };
+    let mut max: Option<u64> = None;
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        if v.get("type").and_then(|t| t.as_str()) != Some(MODE_EVENT_TYPE) {
+            continue;
+        }
+        if let Some(seq) = v.get("seq").and_then(|s| s.as_u64()) {
+            max = Some(match max { Some(m) => m.max(seq), None => seq });
+        }
+    }
+    max.map(|m| m + 1).unwrap_or(0)
+}
+
 /// 读当前模式：**最后一条**有效行；没有 ⇒ `None`（不返回默认值）。
 pub fn read_mode(path: &Path) -> std::io::Result<Option<InteractionMode>> {
     let text = std::fs::read_to_string(path)?;
@@ -76,6 +96,37 @@ pub fn read_mode(path: &Path) -> std::io::Result<Option<InteractionMode>> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod next_seq_tests {
+    use super::*;
+    use crate::InteractionMode;
+
+    /// `next_mode_seq` 必须按**该类型**的最大号 +1 分配；空 ⇒ 0；别的类型行不得影响它。
+    /// 反样本：若实现改成"文件行数"，混入一条 intent 行后它会跳到 2 —— 那条断言就是为此写的。
+    #[test]
+    fn seq_is_max_plus_one_over_mode_rows_only() {
+        let dir = std::env::temp_dir().join("cellrix-mode-seq");
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("m.jsonl");
+        let _ = std::fs::remove_file(&p);
+
+        assert_eq!(next_mode_seq(&p), 0, "文件不存在 ⇒ 0");
+
+        append_mode_event(&p, "p1", next_mode_seq(&p), "t0", InteractionMode::Normal).unwrap();
+        assert_eq!(next_mode_seq(&p), 1, "写过一条 ⇒ 1");
+
+        // 反样本：混入一条**别类**行（intent/applied 形状），seq 不得被它抬高
+        let mut f = std::fs::OpenOptions::new().append(true).open(&p).unwrap();
+        use std::io::Write;
+        writeln!(f, r#"{{"type":"intent/applied","period_id":"p1","seq":7,"time":"t","data":{{"key":"k"}}}}"#).unwrap();
+        drop(f);
+        assert_eq!(next_mode_seq(&p), 1, "别类行的 seq 不参与 mode 的 max+1");
+
+        append_mode_event(&p, "p1", next_mode_seq(&p), "t1", InteractionMode::Pane).unwrap();
+        assert_eq!(next_mode_seq(&p), 2, "再写一条 ⇒ 2（既没跳号也没重号）");
+    }
 }
 
 #[cfg(test)]

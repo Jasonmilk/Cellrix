@@ -2,11 +2,13 @@
   "version": 1,
   "note": "P2 · keymap is data: swap this file to change keys, no fact-layer change; hints are derived from it",
   "bindings": [
-    { "mode": "normal", "chord": "ctrl+e", "action": "switch_view", "hint": "Ctrl+E view" },
-    { "mode": "normal", "chord": "tab", "action": "cycle_interaction_mode", "hint": "Tab mode" },
-    { "mode": "normal", "chord": "enter", "action": "execute_focused", "hint": "Enter run" },
-    { "mode": "normal", "chord": "f3", "action": "select_frame", "hint": "F3 frame" },
-    { "mode": "pane", "chord": "ctrl+w", "action": "detach_pane", "hint": "Ctrl+W detach" },
-    { "mode": "locked", "chord": "esc", "action": "unlock", "hint": "Esc unlock" }
+    {"mode": "normal", "chord": "ctrl+e", "action": "switch_view", "hint": "Ctrl+E view"},
+    {"mode": "normal", "chord": "tab", "action": "cycle_interaction_mode", "hint": "Tab mode"},
+    {"mode": "normal", "chord": "enter", "action": "execute_focused", "hint": "Enter run"},
+    {"mode": "normal", "chord": "f3", "action": "select_frame", "hint": "F3 frame"},
+    {"mode": "pane", "chord": "ctrl+w", "action": "detach_pane", "hint": "Ctrl+W detach"},
+    {"mode": "locked", "chord": "esc", "action": "unlock", "hint": "Esc unlock"},
+    {"mode": "pane", "chord": "tab", "action": "cycle_interaction_mode", "hint": "Tab mode"},
+    {"mode": "tab", "chord": "tab", "action": "cycle_interaction_mode", "hint": "Tab mode"}
   ]
 }
