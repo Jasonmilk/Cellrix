@@ -11,13 +11,13 @@
       "name": "Cellrix",
       "path": ".",
       "branch": "rs",
-      "sha": "bdb431b9713bcac008e33eeacc79091c2efed404"
+      "sha": "4e37e2a27fa2979b3d8a44363145ade03626cf3a"
     },
     {
       "name": "anaphase-helix",
       "path": "../anaphase-helix",
       "branch": "rs",
-      "sha": "669f52c2f3ebf9b122fd99f3528948b326146b49"
+      "sha": "bdcdbf353079edc3171e8a4179dde4fca47c0de2"
     },
     {
       "name": "Tuck",

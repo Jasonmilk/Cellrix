@@ -855,7 +855,7 @@ mod tests {
             actions: vec![],
             layout_hints: Some(cellrix_protocol::LayoutHints {
                 preferred_panels: vec![],
-                grid: Some(grid),
+                grid: Some(grid.clone()),
             }),
         };
         let mut four = cellrix_protocol::IntentApplier::snapshot("ready");
@@ -947,6 +947,42 @@ mod tests {
                 .and_then(|l| l.node_rects.iter().find(|(id, _)| id == "button_1").map(|(_, r)| r.y + 1))
                 .expect("button_1 必须有矩形");
             assert_eq!(r4.hit_test(50, chat_row).as_deref(), Some("button_1"), "chat 带中心必须命中按钮");
+
+            /* **反样本：行号不许写死**（2026-12-06）。同一个按钮在**另一种几何**下必须仍然命中 ——
+             * 若判据里把 `chat_row` 写成常数（如 26），换高度后必然错位。这里换 `chat` 的行数再取一次。 */
+            let mut grid2 = grid.clone();
+            if let Some(chat) = grid2.rows.iter_mut().find(|r| r.id == "chat") {
+                chat.constraint = cellrix_protocol::SlotConstraint::FixedLines(2);
+            }
+            let manifest2 = cellrix_protocol::CapabilityManifest {
+                layout_hints: Some(cellrix_protocol::LayoutHints {
+                    preferred_panels: vec![],
+                    grid: Some(grid2),
+                }),
+                ..manifest.clone()
+            };
+            terminal
+                .draw(|f| {
+                    let _ = r4.render(f, &four_b, Some(&manifest2), (100, 30), &focus, HashMap::new(), None, None, false, None);
+                })
+                .unwrap();
+            let chat_row2 = r4
+                .last_layout
+                .as_ref()
+                .and_then(|l| l.node_rects.iter().find(|(id, _)| id == "button_1").map(|(_, r)| r.y + 1))
+                .expect("button_1 必须有矩形（几何 2）");
+            assert_ne!(chat_row2, chat_row, "换 chat 行数后按钮的 y 必须变（否则反样本没有区分力）");
+            // 几何 A 里属于 chat 的那一行，在几何 B 里必须已经属于**轨迹带**（写死行号会在这里错）
+            assert_eq!(
+                r4.hit_test(50, chat_row).as_deref(),
+                Some("trail_1"),
+                "几何 B 下几何 A 的按钮行必须变成轨迹带（这一条让写死行号可红）"
+            );
+            assert_eq!(
+                r4.hit_test(50, chat_row2).as_deref(),
+                Some("button_1"),
+                "几何 2 下 chat 带中心仍必须命中按钮（写死行号会在这里错）"
+            );
         }
 
         let snap_a = tree();
