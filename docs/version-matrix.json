@@ -11,13 +11,13 @@
       "name": "Cellrix",
       "path": ".",
       "branch": "rs",
-      "sha": "146f7d620ce6099567f8ff7fc1004cfdbc9d7648"
+      "sha": "c80b271c1afe48d55a3f4ec5543307b3a46d55db"
     },
     {
       "name": "anaphase-helix",
       "path": "../anaphase-helix",
       "branch": "rs",
-      "sha": "79a62bfd8e0f18563a55392d338825e95ac2bd3b"
+      "sha": "669f52c2f3ebf9b122fd99f3528948b326146b49"
     },
     {
       "name": "Tuck",
@@ -29,7 +29,7 @@
       "name": "helix-mind",
       "path": "../helix-mind",
       "branch": "rs",
-      "sha": "5297202855274a61e5b2327ea39eaf1c11a6d6e9"
+      "sha": "99e70dec436b88f4586256af01cf350b5f925825"
     },
     {
       "name": "phyt-DNA",
