@@ -82,6 +82,15 @@ for (const n of NOTICE) {
   if (!b) { red.push(`缺 notice 步骤：${n}`); continue; }
   if (!b.body.includes('::notice::')) red.push(`notice 步骤未含 ::notice:: 兜底：${n}`);
 }
+/* 判据不许被调用方"调松"：`surface-count.js` 的期望值可从 `--expect` 覆盖，
+ * 于是「面计数变了却没同步」这条机械约束**可能被一条参数绕开**。
+ * 这里只查一件事：**CI 里的调用不带 `--expect`**（带默认期望才叫对账）。 */
+for (const line of text.split('\n')) {
+  if (/node\s+tools\/surface-count\.js[^\n]*--expect/.test(line)) {
+    red.push(`CI 里 surface-count 带了 --expect（期望值被调用方覆盖 ⇒ 对账失效）：${line.trim().slice(0, 80)}`);
+  }
+}
+
 if (!/cargo test --(workspace|all-features)/.test(text)) red.push('CI 里没有 cargo test（workspace/all-features 门缺失）');
 for (const f of LOCAL_ONLY) {
   if (!fs.existsSync(path.resolve(__dirname, '..', f))) red.push(`仅本地门文件不见了：${f}`);
