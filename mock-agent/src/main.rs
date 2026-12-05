@@ -16,7 +16,8 @@ use cellrix_protocol::{
     IntentApplier,
     CapabilityManifest, Action,
     SemanticSnapshot, NodeType,
-    ActionRequest, ActionResponse, AgentEvent
+    ActionRequest, ActionResponse, AgentEvent,
+    LayoutHints, GridDefinition, GridSlot, SlotConstraint,
 };
 use rmp_serde::from_slice;
 use serde::Serialize;
@@ -315,16 +316,41 @@ fn make_manifest() -> CapabilityManifest {
                 parameters: serde_json::json!({ "path": { "type": "string" } }),
             },
         ],
-        layout_hints: None,
+        /* **五区布局由 agent 声明**（2026-12-06）：区域是数据，不是界面里的常量。
+         * 一行 `middle` 横分成 侧栏 25% / 主区 75%，其下依次是 证轨条 / 聊天 / 状态栏。
+         * 没有 columns 时引擎只能竖着堆（侧栏会变成"上面一条"），所以这是契约能力，不是审美。 */
+        layout_hints: Some(LayoutHints {
+            preferred_panels: Vec::new(),
+            grid: Some(GridDefinition {
+                rows: vec![
+                    GridSlot {
+                        id: "middle".into(),
+                        constraint: SlotConstraint::Percentage(100.0),
+                        columns: vec![
+                            GridSlot { id: "sidebar".into(), constraint: SlotConstraint::Percentage(25.0), columns: Vec::new() },
+                            GridSlot { id: "conversation".into(), constraint: SlotConstraint::Percentage(75.0), columns: Vec::new() },
+                        ],
+                    },
+                    GridSlot { id: "trajectory".into(), constraint: SlotConstraint::FixedLines(6), columns: Vec::new() },
+                    GridSlot { id: "chat".into(), constraint: SlotConstraint::FixedLines(6), columns: Vec::new() },
+                    GridSlot { id: "status".into(), constraint: SlotConstraint::FixedLines(1), columns: Vec::new() },
+                ],
+            }),
+        }),
     }
 }
 
 fn make_snapshot() -> SemanticSnapshot {
     let mut snap = IntentApplier::snapshot("ready");
-    let tree = IntentApplier::node("tree_1", NodeType::StateTree, "System State", serde_json::json!({"branches": ["cpu", "mem"]}));
+    let mut tree = IntentApplier::node("tree_1", NodeType::StateTree, "System State", serde_json::json!({"branches": ["cpu", "mem"]}));
     let mut text = IntentApplier::node("text_1", NodeType::TextPanel, "Instructions", serde_json::json!({"text": "# Hello from mock agent\n\nThis is a **test** snapshot."}));
     IntentApplier::set_focused(&mut text, true);
-    let button = IntentApplier::node("button_1", NodeType::ActionButton, "Scrape", serde_json::json!({"action_id": "scrape"}));
+    let mut button = IntentApplier::node("button_1", NodeType::ActionButton, "Scrape", serde_json::json!({"action_id": "scrape"}));
+    /* 三个节点各自声明槽位：显式网格的槽位名与类型启发式不同名，
+     * 不声明就会全部落到"第一个槽位"（实测过的静默降级）。 */
+    IntentApplier::set_slot_binding(&mut tree, Some("sidebar".into()));
+    IntentApplier::set_slot_binding(&mut text, Some("conversation".into()));
+    IntentApplier::set_slot_binding(&mut button, Some("chat".into()));
     IntentApplier::push_node(&mut snap, tree);
     IntentApplier::push_node(&mut snap, text);
     IntentApplier::push_node(&mut snap, button);

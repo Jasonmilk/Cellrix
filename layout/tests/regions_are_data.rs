@@ -156,3 +156,86 @@ fn five_regions_can_be_expressed_as_sidebar_plus_main() {
     let flat_ids: Vec<&str> = flat.iter().map(|(n, _)| n.as_str()).collect();
     assert!(!flat_ids.contains(&"sidebar"), "无 columns 时不该凭空出现 sidebar：{flat_ids:?}");
 }
+
+/// **节点声明槽位 ⇒ 落在声明的区域里**（2026-12-06）。
+///
+/// 显式网格的槽位名（`sidebar` / `conversation` / `chat`）与按类型启发式的默认名（`sidebar`/`main`/`bottom`）
+/// 不同名；节点不声明 `slot_binding` 时会**全部落到第一个槽位**（实测过的静默降级）。
+/// 这条判据把"声明了就去那儿"钉住，反样本：把 binding 去掉 ⇒ 三节点全进 sidebar。
+#[test]
+fn a_node_with_a_slot_binding_lands_in_that_region() {
+    use cellrix_protocol::{CapabilityManifest, GridDefinition, GridSlot, IntentApplier, LayoutHints, NodeType, SemanticSnapshot};
+
+    let slot = |id: &str, c: SlotConstraint| GridSlot { id: id.to_string(), constraint: c, columns: Vec::new() };
+    let manifest = CapabilityManifest {
+        agent_name: "five".into(),
+        version: "0".into(),
+        actions: vec![],
+        layout_hints: Some(LayoutHints {
+            preferred_panels: vec![],
+            grid: Some(GridDefinition {
+                rows: vec![
+                    GridSlot {
+                        id: "middle".into(),
+                        constraint: SlotConstraint::Percentage(100.0),
+                        columns: vec![
+                            slot("sidebar", SlotConstraint::Percentage(25.0)),
+                            slot("conversation", SlotConstraint::Percentage(75.0)),
+                        ],
+                    },
+                    slot("chat", SlotConstraint::FixedLines(3)),
+                ],
+            }),
+        }),
+    };
+
+    let build = |with_binding: bool| {
+        let mut s: SemanticSnapshot = IntentApplier::snapshot("ready");
+        for (id, ty, slot_name) in [
+            ("tree", NodeType::StateTree, "sidebar"),
+            ("text", NodeType::TextPanel, "conversation"),
+            ("btn", NodeType::ActionButton, "chat"),
+        ] {
+            let mut n = IntentApplier::node(id, ty, id, serde_json::json!({"text": id}));
+            if with_binding {
+                IntentApplier::set_slot_binding(&mut n, Some(slot_name.into()));
+            }
+            IntentApplier::push_node(&mut s, n);
+        }
+        s
+    };
+
+    let run = |snap: SemanticSnapshot| {
+        let mut engine = LayoutEngine::new();
+        engine
+            .compute(&LayoutRequest {
+                snapshot: snap,
+                manifest: Some(manifest.clone()),
+                terminal_width: 100,
+                terminal_height: 30,
+                zen_focus_node_id: None,
+                active_overrides: Default::default(),
+                config: LayoutConfig::default(),
+            })
+            .expect("五区布局")
+    };
+
+    let out = run(build(true));
+    let slot_of = |want: &str| {
+        out.active_node_per_slot
+            .iter()
+            .find(|(_, n)| n.as_str() == want)
+            .map(|(s, _)| s.clone())
+    };
+    assert_eq!(slot_of("tree").as_deref(), Some("sidebar"), "tree 应落在 sidebar");
+    assert_eq!(slot_of("text").as_deref(), Some("conversation"), "text 应落在 conversation");
+    assert_eq!(slot_of("btn").as_deref(), Some("chat"), "button 应落在 chat");
+
+    // 反样本：不声明 binding ⇒ 三节点都落到第一个槽位（sidebar），不会凭空分散
+    let flat = run(build(false));
+    assert!(
+        flat.active_node_per_slot.values().all(|n| n.as_str() != "conversation"),
+        "无 binding 时不该有节点落到 conversation：{:?}",
+        flat.active_node_per_slot
+    );
+}
