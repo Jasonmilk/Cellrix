@@ -17,7 +17,7 @@ impl<'a> ProgressBarWidget<'a> {
 
 impl<'a> Widget for ProgressBarWidget<'a> {
     fn render(self, area: ratatui::layout::Rect, buf: &mut ratatui::buffer::Buffer) {
-        /* **缺字段必须看得出来**（phyt `ADR-20261025`：信号要正面说，不许用合法值反推）。
+        /* **缺字段必须看得出来**（phyt-DNA `ADR-20261025-failure-diagnosis-must-be-positive`：信号要正面说，不许用合法值反推）。
          * 以前 key 不在就画 0% —— 与「真的是 0%」不可区分，属于静默降级。
          * 现在画一条具名提示，既不崩也不冒充数据。 */
         let percent = match self.node.content().get("percent").and_then(|v| v.as_f64()) {

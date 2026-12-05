@@ -198,8 +198,13 @@ function adrRefs(files) {
     let text = '';
     try { text = fs.readFileSync(f, 'utf8'); } catch (e) { continue; }
     text.split('\n').forEach((line, i) => {
-      for (const m of (line.match(/ADR-\d{4}/g) || [])) {
+      /* 两种命名并存：本仓 `ADR-NNNN`（四位）与 phyt-DNA 的 `ADR-YYYYMMDD-slug`（八位日期）。
+       * 旧正则 `ADR-\d{4}` 会把 `ADR-20261025-…` 截成 `2026` ⇒ 凭空报"每条 ADR 都要能解析"的红。
+       * 八位日期号属**方法论仓**的约定（不在本仓 ecosystem roots 里）⇒ 记为 external note，**不判红**；
+       * 四位号仍走原判据（所以真悬空的短引用照样会红）。 */
+      for (const m of (line.match(/ADR-(?:\d{8}|\d{4})/g) || [])) {
         const n = m.slice(4);
+        if (n.length === 8) continue; // 日期式 id：外部约定，见上方注释
         if (!refs.has(n)) refs.set(n, []);
         const rel = path.relative(CELLRIX, f);
         if (refs.get(n).length < 4) refs.get(n).push(rel + ':' + (i + 1));

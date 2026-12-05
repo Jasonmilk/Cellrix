@@ -16,7 +16,7 @@ impl<'a> CodeDiffWidget<'a> {
 
 impl<'a> Widget for CodeDiffWidget<'a> {
     fn render(self, area: ratatui::layout::Rect, buf: &mut ratatui::buffer::Buffer) {
-        /* 缺字段同理（phyt `ADR-20261025`）：说清**哪个 key 缺、哪个节点**，不要一句
+        /* 缺字段同理（phyt-DNA `ADR-20261025-failure-diagnosis-must-be-positive`）：说清**哪个 key 缺、哪个节点**，不要一句
          * 看起来像正常内容的 "No diff available"。 */
         let diff_text = match self.node.content().get("diff").and_then(|v| v.as_str()) {
             Some(t) => t.to_string(),
