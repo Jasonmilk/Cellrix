@@ -16,12 +16,20 @@ fn the_manifest_grid_reaches_the_layout_engine_end_to_end() {
         .parent()
         .expect("target/debug")
         .join("mock-agent");
+    // `cargo test` **不会**为别的包构建 bin ⇒ 这条端到端默认会"具名跳过"。先自己把它编出来（幂等）。
     if !agent.exists() {
-        eprintln!(
-            "NEEDS-INPUT: mock-agent 二进制不存在（{}）—— 单目标跑法不会构建它；本文件此轮**未验**任何东西",
-            agent.display()
-        );
-        return;
+        let built = std::process::Command::new(env!("CARGO"))
+            .args(["build", "-q", "-p", "mock-agent"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !built || !agent.exists() {
+            eprintln!(
+                "NEEDS-INPUT: 无法构建或找到 mock-agent（{}）⇒ 本文件此轮**未验**任何东西",
+                agent.display()
+            );
+            return;
+        }
     }
 
     let out = Command::new(bin)
