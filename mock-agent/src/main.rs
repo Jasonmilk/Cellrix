@@ -333,7 +333,6 @@ fn make_manifest() -> CapabilityManifest {
                     },
                     GridSlot { id: "trajectory".into(), constraint: SlotConstraint::FixedLines(6), columns: Vec::new() },
                     GridSlot { id: "chat".into(), constraint: SlotConstraint::FixedLines(6), columns: Vec::new() },
-                    GridSlot { id: "status".into(), constraint: SlotConstraint::FixedLines(1), columns: Vec::new() },
                 ],
             }),
         }),

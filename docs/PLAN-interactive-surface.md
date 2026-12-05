@@ -479,3 +479,42 @@ Cellrix 侧是 `mock-agent/src/main.rs:324`，那**是夹具 agent（不是生�
 **具名已知（不是"已守住"）**：`anaphase_live` 在 CI 里"绿"只表示**它没有输入**，不表示链路通过；
 设 `ANAPHASE_REQUIRED=1` 会让它**真红**——这是给 ring-check 用的，CI 不设。
 
+
+## 4.13 读数：`status` **不进 grid**（2026-12-06，四区定稿）
+
+**起因**：五区里的 `status`（1 行）我试着放节点进去，真 pty 读数：
+
+```
+行27: ┌Status──────────────────────────────────────────────────────────────
+行28:  ^C Exit  │ Tab Focus  │ …（app 自己的状态栏）
+```
+
+⇒ **1 行高 + 有边框的 widget 只能画出上边框**，内容不可见，还比不留更丑。
+
+**根因**：**状态栏本来就存在**，而且不是 grid 的一部分 —— `renderer.rs:117`
+`layout_height = terminal_height - 1 - cockpit_h`：那一行由 app 直接画（`[run:]` / `[tool:]` / `[confirm:]` 都在上面）。
+
+⇒ 在 grid 里再声明一个 `status` 区 = **同一条状态线画两次**（一物二名）。
+
+**决议**：**四区 + app 状态栏**：
+| 区 | 来源 |
+|---|---|
+| `sidebar` / `conversation` / `trajectory` / `chat` | agent 声明的 grid（**真生效**，见 §4.14） |
+| 状态行 | **app 直接画的那一行**（不进 grid，不参与表达式） |
+
+两个生产者（`mock-agent`、`anaphase make_manifest`）同步去掉 `status` 行；anaphase 的判据
+`the_manifest_declares_five_regions` 改名后的期望值改为四区（`sidebar, conversation, trajectory, chat`）。
+
+**反样本**：把 `status` 行加回 grid ⇒ 判据红（区域名与声明不符）。
+
+## 4.14 更正：声明过的 grid 曾**根本没到达引擎**（2026-12-06）
+
+| 路径 | 缺陷 |
+|---|---|
+| `cli` 离屏 `snapshot` | 硬写 `manifest: None` |
+| TUI `renderer.render(f, snap, None, …)` | manifest 在作用域里却没用 |
+
+⇒ 上一轮"五区可见"的读数是**隐式三槽**，不是声明式布局 —— **「像」被当成了「是」**。
+
+修好后 pty 读数：侧栏 25%（声明值）· **Trajectory 带出现**（`c1 calc ended`）· chat 带 · 状态行由 app 提供。
+判据：`cli/tests/declared_grid_reaches_the_renderer.rs`（离屏；要求声明区名出现、隐式 `main`/`bottom` 不出现）；任一处改回 `None` ⇒ 红。
