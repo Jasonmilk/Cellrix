@@ -353,6 +353,57 @@ fn apply_intent_file(
 ///   · **不读钟**：行里的 `time` 是调用方注入的，展示侧不补、不改（`VISION:442` 分轴）。
 ///   · **不新造展示逻辑**：行投影复用库层 `project()`，格子/两 painter/hash 复用 `cellrix_ui`。
 ///   · **不改库层签名**：`physical_intent.rs` 本件一个字节不动。
+/// 把 **AG-UI 事件行**渲染成静态页里的一节「证轨」（2026-12-06）。
+///
+/// 判据要能回答的三件事，全部来自事件行本身（不重算、不猜）：
+///   ① 这轮**收尾了没有**（`RUN_FINISHED` 有/无）；② 跑了哪些工具（`TOOL_CALL_START`/`END`）；
+///   ③ 两者都只作页码上的字，**不启服务、不开端口**（面计数 0）。
+fn append_agui_section(agui: &std::path::Path, html: &std::path::Path) -> anyhow::Result<()> {
+    let text = std::fs::read_to_string(agui)?;
+    let (mut started, mut finished) = (false, false);
+    let mut tools: Vec<(String, Option<bool>)> = Vec::new();
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        match v.get("type").and_then(|t| t.as_str()).unwrap_or("") {
+            "RUN_STARTED" => started = true,
+            "RUN_FINISHED" => finished = true,
+            "TOOL_CALL_START" => {
+                let id = v.get("toolCallId").or_else(|| v.get("tool_call_id"))
+                    .and_then(|x| x.as_str()).unwrap_or("?").to_string();
+                tools.push((id, None));
+            }
+            "TOOL_CALL_END" | "TOOL_CALL_RESULT" => {
+                let id = v.get("toolCallId").or_else(|| v.get("tool_call_id"))
+                    .and_then(|x| x.as_str()).unwrap_or("?").to_string();
+                if let Some(t) = tools.iter_mut().find(|t| t.0 == id && t.1.is_none()) {
+                    t.1 = Some(true);
+                } else {
+                    tools.push((id, Some(true)));
+                }
+            }
+            _ => {}
+        }
+    }
+    let state = if !started {
+        "未开始".to_string()
+    } else if finished {
+        "finished".to_string()
+    } else {
+        "started（未收尾）".to_string()
+    };
+    let rows: String = tools
+        .iter()
+        .map(|(id, done)| format!("<li><code>{}</code> · {}</li>", id, if done.is_some() { "ended" } else { "running" }))
+        .collect();
+    let section = format!(
+        "<div id=agui><h2>证轨（AG-UI 事件行）</h2><div>run: <span class=k>{state}</span></div><ul>{rows}</ul></div>"
+    );
+    let mut page = std::fs::read_to_string(html)?;
+    page.push_str(&section);
+    std::fs::write(html, page)?;
+    Ok(())
+}
+
 fn print_intent_stream(
     path: &std::path::Path,
     width: u16,
@@ -533,6 +584,9 @@ enum Command {
         html: Option<PathBuf>,
         #[arg(long, help = "Render a fact-layer intent stream (intent/applied rows) in the display path instead of a slice")]
         intent_stream: Option<PathBuf>,
+        /// 可选的 **AG-UI JSONL**（`anaphase --bin agui` 的产出）：给出时静态页多一节「生命周期 + 工具轨迹」；不启服务、不开端口。
+        #[arg(long)]
+        agui: Option<PathBuf>,
     },
     /// Test action sending (via connect then send_action)
     Action {
@@ -655,13 +709,16 @@ async fn main() -> anyhow::Result<()> {
             let (manifest, _stream) = transport.connect().await?;
             println!("{:#?}", manifest);
         }
-        Command::Snapshot { mode, exec, socket, width, height, slice_file, slice_clock, html, intent_stream } => {
+        Command::Snapshot { mode, exec, socket, width, height, slice_file, slice_clock, html, intent_stream, agui } => {
             if let Some(path) = intent_stream {
                 print_intent_stream(&path, width, height, slice_clock, html.as_deref())?;
                 return Ok(());
             }
             if let Some(path) = slice_file {
                 print_slice_snapshot(&path, width, height, slice_clock, html.as_deref())?;
+                if let (Some(a), Some(h)) = (agui.as_deref(), html.as_deref()) {
+                    append_agui_section(a, h)?;
+                }
                 return Ok(());
             }
             let mut transport = create_transport(mode, exec, socket, UdsRole::Client).await?;

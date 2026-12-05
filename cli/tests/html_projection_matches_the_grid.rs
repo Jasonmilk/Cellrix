@@ -83,3 +83,46 @@ fn every_addressable_row_names_a_label_that_is_really_there() {
     assert!(checked > 0, "地址表必须至少有一条（否则这条判据空转）");
     assert!(rows.iter().any(|r| r.contains("中文作业")), "中文必须原样出现：{rows:?}");
 }
+
+/// **静态页的证轨一节来自事件行本身**（2026-12-06）：给一份**没有** `RUN_FINISHED` 的 AG-UI 文件，
+/// 页面必须写「未收尾」，且工具按 id 列出。这条判据守的是「界面关掉也能看到生命周期」——
+/// 也就是 M-5 的口径：判据不依赖 TUI。
+#[test]
+fn the_agui_section_says_unfinished_when_no_finish_event_exists() {
+    let bin = env!("CARGO_BIN_EXE_cellrix-cli");
+    let dir = std::env::temp_dir().join("cellrix-agui-page");
+    std::fs::create_dir_all(&dir).unwrap();
+    let slice = dir.join("s.json");
+    std::fs::write(&slice, r#"[{"period_id":"p-a","job_id":"j","first_ts":"t","last_ts":"t","count":1}]"#).unwrap();
+
+    let write_page = |agui_body: &str| {
+        let agui = dir.join("events.jsonl");
+        std::fs::write(&agui, agui_body).unwrap();
+        let html = dir.join("p.html");
+        let _ = std::fs::remove_file(&html);
+        let ok = Command::new(bin)
+            .args([
+                "snapshot", "--mode", "stdio",
+                "--slice-file", slice.to_string_lossy().as_ref(),
+                "--html", html.to_string_lossy().as_ref(),
+                "--agui", agui.to_string_lossy().as_ref(),
+            ])
+            .status()
+            .expect("run snapshot").success();
+        assert!(ok, "snapshot --agui 必须成功");
+        std::fs::read_to_string(&html).expect("html")
+    };
+
+    let unfinished = r#"{"type":"RUN_STARTED","threadId":"t1","runId":"r1"}
+{"type":"TOOL_CALL_START","toolCallId":"c1","toolCallName":"calc"}
+{"type":"TOOL_CALL_END","toolCallId":"c1"}"#;
+    let page = write_page(unfinished);
+    assert!(page.contains("started（未收尾）"), "没有 RUN_FINISHED ⇒ 页面必须说未收尾：{page:.300}");
+    assert!(page.contains("<code>c1</code>"), "工具必须按 id 列出");
+
+    // 反样本的另一半：补上 RUN_FINISHED ⇒ 同一页必须改口说 finished
+    let finished = format!("{unfinished}\n{{\"type\":\"RUN_FINISHED\",\"threadId\":\"t1\",\"runId\":\"r1\"}}");
+    let page2 = write_page(&finished);
+    assert!(page2.contains("run: <span class=k>finished</span>"), "有收尾事件 ⇒ 必须说 finished：{page2:.300}");
+    assert!(!page2.contains("未收尾"), "收尾之后不得仍写未收尾");
+}
