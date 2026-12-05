@@ -308,3 +308,42 @@
 ---
 
 *预案 v2 · 2026-12-04 · 七行草案改动已并入；附录 A/B 为结论与意图存档，防止知识腐烂。*
+
+---
+
+# 附录 C · 判据索引（**指针级**，2026-12-05）
+
+> **这是什么**：一张**门牌号索引** —— "哪一格由哪条判据守着、反样本叫什么"。
+> **这不是什么**：不是判据正文、不是期望读数、不进 rc、不进门清单、不计面计数。
+> 为什么这么限定：任何"把判据内容再抄一遍"的索引都会随测试漂移，成为 `VISION:196` 禁的第二份事实
+> （即"刚否掉的 `writers.json` 换皮"）。**索引只写坐标，读数为准看测试本身。**
+>
+> **谁读它**：接手者/下一个 agent 在**要加新门之前**先查"是不是已有";以及 `HANDOFF` 的指针块（已挂）。
+> 若哪天没人读 ⇒ 它就是第二个 `ports.json`，应当删掉而不是留着。
+
+| 格 | 判据（测试/工具名） | 位置 | 反样本（变异） |
+|---|---|---|---|
+| S1 ① | `an_unknown_event_tag_is_a_named_error_not_a_silent_skip` | `protocol/tests/unknown_event_tag.rs` | 加 `#[serde(other)]` ⇒ 红 |
+| S1 ②③ | `an_unknown_tag_ends_the_stream_and_wakes_a_pending_request` | `transport/tests/unknown_event_stops_the_stream.rs` | `break→continue` ⇒ 红；只发一条 channel ⇒ 红 |
+| S2 | `the_same_events_from_two_sources_paint_identically` | `ui/src/app/render_on_demand_tests.rs` | first-wins ⇒ 红 |
+| M-5 | `the_grid_can_be_judged_without_any_terminal` | `cli/tests/headless_reconciliation.rs` | 两画家分叉 ⇒ 红 |
+| S6/M-2 | `five_regions_come_from_data_and_the_engine_is_untouched` | `layout/tests/regions_are_data.rs` | `slots.truncate(3)` ⇒ 红 |
+| M-1 ① | `a_run_without_finish_stays_visibly_unfinished` | `ui/src/app/render_on_demand_tests.rs` | 收尾分支置空 ⇒ 红 |
+| M-1 ①（正） | `a_run_with_finish_shows_finished` | 同上 | — |
+| M-1 ② | `streamed_deltas_accumulate_to_the_final_body` | `protocol/tests/unknown_event_tag.rs` | delta 当全量 ⇒ 红 |
+| M-1 ③ | `tool_calls_become_rows_that_can_be_reconciled` | 同上 | 运行中填 `Some(true)` ⇒ 红 |
+| M-3 | `only_the_changed_node_is_repainted_and_the_result_is_identical` | `ui/src/renderer.rs`（内联） | 恒脏 ⇒ 红；不拷单元格 ⇒ 红 |
+| M-3（集成） | `a_single_node_change_repaints_one_node_and_nothing_else` | `ui/src/app/render_on_demand_tests.rs` | — |
+| 模式行 e2e | `two_tab_presses_write_two_rows_with_the_injected_period` · `without_a_period_the_run_refuses_by_name` | `cli/tests/mode_stream_e2e.rs` | period 写死 ⇒ 红；守卫换默认值 ⇒ 红 |
+| 模式行 seq | `seq_is_max_plus_one_over_mode_rows_only` | `protocol/src/mode_event.rs` | 混入 intent 行 ⇒ 断言失败 |
+| 模式行（UI） | `mode_rows_are_written_only_with_an_injected_sink_and_real_period` | `ui/src/app/render_on_demand_tests.rs` | — |
+| 空转断言 | `no_vacuous_assertions_in_the_repository` | `cli/tests/no_vacuous_assertions.rs` | 塞 `assert!(true)` ⇒ 红 |
+| 字节切片 | `no_byte_slices_on_text_in_production_code` | `cli/tests/no_byte_slices_on_text.rs` | 塞 `t[..4]` ⇒ 红 |
+| 绘制层时钟 | `nobody_in_the_paint_layer_reads_the_clock_on_its_own` | `ui/tests/painters_do_not_read_the_clock.rs` | 塞 `SystemTime::now()` ⇒ 红 |
+| 面计数口径 | `--selftest` | `tools/surface-count.js` | 期望值改错 ⇒ 红 |
+| 版本矩阵 | `--selftest` | `tools/version_matrix_check.js` | 改一位 sha ⇒ 红 |
+| ADR 锚定 + 正则 | 内置 20 条 check | `tools/adr_anchor.js` | 去左边界 ⇒ 红 |
+| 跨仓端口 | `--selftest` + 组件落地 | `../helix-mind/tools/canon-drift.py` | 删 `planned` ⇒ 红 |
+| 灰态（日志） | `unconfigured_and_empty_are_not_the_same_line` | `../anaphase-helix/src/run_cycle/memory_retrieval/memory_status_tests.rs` | 没配渲染成 `reachable` ⇒ 红 |
+
+**维护规则**：加/删判据时**只改本表坐标**；不要把期望值、断言正文抄进来（那会让表变成第二份事实）。
