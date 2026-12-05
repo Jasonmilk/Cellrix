@@ -39,6 +39,8 @@ const LOCAL_ONLY = [
   /* 2026-12-04：面计数要跨仓读 anaphase/Tuck（CI 只 checkout 本仓 ⇒ 必为 rc=4）⇒ 仅本地。
    * 它守的是「没有口径的数是假读数」：手写 grep 今天给出过 6/3/3，真值是 5/0/4。 */
   'tools/surface-count.js',
+  /* 2026-12-05：跨仓版本矩阵 + append-only 基线。CI 单仓 ⇒ 真比对 rc=4；CI 跑的是 --selftest。 */
+  'tools/version_matrix_check.js',
 ];
 
 const text = fs.readFileSync(CI, 'utf8');
