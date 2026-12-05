@@ -45,6 +45,15 @@ const LOCAL_ONLY = [
    * 但仍登记在此 —— 未登记的仪器会悄悄消失，而"没接线的仪器"本身就是本季反复抓的那一族。 */
   'tools/hardcode_census.js',
   'tools/regex_census.js',
+  /* 2026-12-05：清点"看起来像死工具"的五条 —— **实测都能跑**（0/1/4 语义），只是没进 CI。
+   * 记在这里，是因为"不在 CI"与"已经死掉"在清单外长得一样；删掉它们才是误伤。
+   * 它们各有对象：l1_manifest_test=manifest 新增不触核心；l2_render_test=入口②缺口可见性；
+   * l3_prefs_test=偏好写读回；r5_switch_test=切项目不产生账本事件；l2_agui_consume=AG-UI 投影符合官方形状。 */
+  'tools/l1_manifest_test.js',
+  'tools/l2_render_test.js',
+  'tools/l3_prefs_test.js',
+  'tools/r5_switch_test.js',
+  'tools/l2_agui_consume.js',
 ];
 
 const text = fs.readFileSync(CI, 'utf8');
