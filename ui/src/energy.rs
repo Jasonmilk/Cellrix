@@ -26,11 +26,16 @@ impl EnergyMode {
         }
     }
 
+    /// 帧间隔（**命名 + 理由**）：`16ms` ≈ 60fps（连续档）；`150ms` = 反应档（有变化才动）。
+    /// 两者都是"体验档位"的一部分，改这里等价于改手感 ⇒ 必须有名字，不许散落成字面量。
+    pub const FRAME_MS_CONTINUOUS: u64 = 16;
+    pub const FRAME_MS_REACTIVE: u64 = 150;
+
     pub fn frame_interval(&self) -> Option<Duration> {
         match self {
             EnergyMode::Discrete => None,
-            EnergyMode::Reactive => Some(Duration::from_millis(150)),
-            EnergyMode::Continuous => Some(Duration::from_millis(16)),
+            EnergyMode::Reactive => Some(Duration::from_millis(Self::FRAME_MS_REACTIVE)),
+            EnergyMode::Continuous => Some(Duration::from_millis(Self::FRAME_MS_CONTINUOUS)),
         }
     }
 

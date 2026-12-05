@@ -3,6 +3,12 @@ use std::collections::HashMap;
 use tokio::sync::{mpsc, oneshot, Mutex};
 use tokio_stream::StreamExt;
 use std::time::Duration;
+
+/// 输入采集的两个时间常量（**命名 + 理由**，不再内联）：
+/// `POLL` 是 crossterm 的"等多久看一次键盘"，`NAP` 是两次轮询之间的让出。
+/// 它们属**输入设备采集**（第三类时间轴），不是业务节律 —— 但也必须是可定位的唯一源。
+pub const INPUT_POLL_MS: u64 = 50;
+pub const INPUT_NAP_MS: u64 = 10;
 use cellrix_transport::{AgentEvent, TransportStream};
 use cellrix_protocol::ActionResponse;
 
@@ -33,12 +39,12 @@ impl EventDispatcher {
     /// Background task to capture hardware input events.
     pub async fn capture_key_events(key_tx: mpsc::Sender<crossterm::event::Event>) {
         loop {
-            if crossterm::event::poll(Duration::from_millis(50)).unwrap_or(false) {
+            if crossterm::event::poll(Duration::from_millis(INPUT_POLL_MS)).unwrap_or(false) {
                 if let Ok(evt) = crossterm::event::read() {
                     let _ = key_tx.send(evt).await;
                 }
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            tokio::time::sleep(Duration::from_millis(INPUT_NAP_MS)).await;
         }
     }
 }
