@@ -18,6 +18,10 @@ cargo build --release --workspace                                      # 1. 构�
 cargo test --all-features                                              # 4. 自证：判据是否仍绿（CI 同一条命令）
 ```
 
+**事件流要落盘时，落点一律由调用方注入（CLI 不读钟、不读 env）**：
+`--intent-stream/--intent-period/--intent-time`（确认行）· `--mode-stream`（模式行，**必须与 `--intent-period/--intent-time` 一起给**）。
+三类行同 `period_id`、各自按"该类已有最大 `seq` + 1"编号 ⇒ 按单号可拼成全貌（边界判读见 `docs/VISION.md` 文末 §附）。
+
 **`--exec` 填二进制路径，不要填 `cargo run …`** —— CLI 会自动给子进程 argv 补 `--mode stdio`，填 cargo 会把参数吞掉（实测 `Invalid handshake response`）。
 **第 3 条是本仓当前唯一的 UI 入口**（`cellrix-cli run` / `audit`，见 `cli/src/main.rs:20`、`:37`）；无 TTY 时第 2 条即为该链路的 headless 等价自检。
 旧的「一键直达浏览器」入口 **`up` 不在本仓** —— 它在 `anaphase-helix` 仓（`anaphase-helix/src/bin/up.rs`，`cargo run --bin up -- --cockpit`），前提是该仓 checkout 在侧。
@@ -71,7 +75,7 @@ node tools/surface-count.js
 
 - CLI 子命令：`--help` 的 Commands 段，**排除** clap 自动生成的 `help`
 - anaphase 路由：`src/main.rs` 的 `.route(` 计数
-- Tuck 路由：`lib.rs` + `router.rs` 的 `.route("…")`，**按路径去重**
+- Tuck 路由： +  的 `.route("…")`，**按路径去重**
 - Cellrix HTTP 监听面：`TcpListener::bind`／`axum::serve`，**排除** `#[cfg(test)]` 之后的行与 UDS 的 `UnixListener`
 
 退出码：`0` 与账本一致 · `1` 不一致 · `4` 兄弟仓不在（**不可量，不是绿**）。
