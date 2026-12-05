@@ -70,6 +70,30 @@ impl AgentEvent {
         out
     }
 
+    /// 工具轨迹的**文本投影**（每个调用一行）：`"<call_id> <tool> <ended|running|failed>"`。
+    ///
+    /// 为什么在这里：面板/页/static 页都要同一份文本，**渲染规则只能有一处**（否则三份实现漂）。
+    /// 它只是 `tool_trail()` 的格式化，不含判断。
+    pub fn tool_trail_lines(events: &[AgentEvent]) -> Vec<String> {
+        Self::tool_trail(events)
+            .into_iter()
+            .map(|(id, tool, finished, ok)| {
+                let state = if !finished {
+                    "running"
+                } else if ok == Some(true) {
+                    "ended"
+                } else {
+                    "failed"
+                };
+                if tool.is_empty() {
+                    format!("{id} {state}")
+                } else {
+                    format!("{id} {tool} {state}")
+                }
+            })
+            .collect()
+    }
+
     /// 生命周期左端是否已出现、右端是否已出现（M-1 ①）。
     pub fn lifecycle_bounds(events: &[AgentEvent]) -> (bool, bool) {
         let started = events.iter().any(|e| matches!(e, AgentEvent::RunStarted { .. }));

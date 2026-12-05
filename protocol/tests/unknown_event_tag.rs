@@ -101,3 +101,17 @@ fn tool_calls_become_rows_that_can_be_reconciled() {
     assert_eq!(orphan.len(), 1);
     assert_eq!(orphan[0].1, "", "没有 Start 就没有工具名：{:?}", orphan);
 }
+
+/// **轨迹文本只有一处渲染规则**（2026-12-06）：面板 / 静态页 / 生产者都用它。
+/// 判据：三态各一行；反样本：把"失败"写成 "ended" ⇒ 红。
+#[test]
+fn tool_trail_lines_render_the_three_states_distinctly() {
+    let s = |id: &str, tool: &str| AgentEvent::ToolCallStart { call_id: id.into(), tool: tool.into() };
+    let e = |id: &str, ok: bool| AgentEvent::ToolCallEnd { call_id: id.into(), ok };
+    let lines = AgentEvent::tool_trail_lines(&[s("c1", "calc"), e("c1", true), s("c2", "weather")]);
+    assert_eq!(lines, vec!["c1 calc ended", "c2 weather running"]);
+
+    let failed = AgentEvent::tool_trail_lines(&[s("c3", "rate"), e("c3", false)]);
+    assert_eq!(failed, vec!["c3 rate failed"], "失败必须与成功可区分");
+    assert_ne!(failed, vec!["c3 rate ended"], "反样本：失败不得渲染成 ended");
+}

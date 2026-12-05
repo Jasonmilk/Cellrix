@@ -77,6 +77,12 @@ async fn run_stdio() -> anyhow::Result<()> {
     // 1. Push manifest (stdio contract: little-endian + AgentEvent)
     write_event(&writer, AgentEvent::Manifest(make_manifest()), Endian::Le).await?;
 
+    // 1b. **同一份工具轨迹来源**也照实发事件（不只是写进快照文本）：
+    //     上游的 `[tool:…]` 与面板里的三行因此是**同一事实的两种投影**，不是两处编造。
+    for ev in trail_events() {
+        write_event(&writer, ev, Endian::Le).await?;
+    }
+
     // 2. Spawn heartbeat task (BIND-19 19s prime number interval)
     let heartbeat_writer = Arc::clone(&writer);
     tokio::spawn(async move {
@@ -339,6 +345,16 @@ fn make_manifest() -> CapabilityManifest {
     }
 }
 
+/// 夹具里"已经发生过的工具调用"（**唯一来源**：快照文本与事件行都从它派生）。
+fn trail_events() -> Vec<cellrix_protocol::AgentEvent> {
+    use cellrix_protocol::AgentEvent as E;
+    vec![
+        E::ToolCallStart { call_id: "c1".into(), tool: "calc".into() },
+        E::ToolCallEnd { call_id: "c1".into(), ok: true },
+        E::ToolCallStart { call_id: "c2".into(), tool: "weather".into() },
+    ]
+}
+
 fn make_snapshot() -> SemanticSnapshot {
     let mut snap = IntentApplier::snapshot("ready");
     let mut tree = IntentApplier::node("tree_1", NodeType::StateTree, "System State", serde_json::json!({"branches": ["cpu", "mem"]}));
@@ -350,7 +366,10 @@ fn make_snapshot() -> SemanticSnapshot {
         "trail_1",
         NodeType::TextPanel,
         "Trajectory",
-        serde_json::json!({"text": "c1 calc ended\nc2 weather running"}),
+        serde_json::json!({
+            // **同一份来源**：下面要发的事件行与这里的文本都从 `TRAIL` 派生（不写两遍）
+            "text": cellrix_protocol::AgentEvent::tool_trail_lines(&trail_events()).join("\n"),
+        }),
     );
     let mut button = IntentApplier::node("button_1", NodeType::ActionButton, "Scrape", serde_json::json!({"action_id": "scrape"}));
     /* 三个节点各自声明槽位：显式网格的槽位名与类型启发式不同名，
