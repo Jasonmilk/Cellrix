@@ -11,7 +11,7 @@
       "name": "Cellrix",
       "path": ".",
       "branch": "rs",
-      "sha": "c80b271c1afe48d55a3f4ec5543307b3a46d55db"
+      "sha": "bdb431b9713bcac008e33eeacc79091c2efed404"
     },
     {
       "name": "anaphase-helix",
@@ -29,7 +29,7 @@
       "name": "helix-mind",
       "path": "../helix-mind",
       "branch": "rs",
-      "sha": "99e70dec436b88f4586256af01cf350b5f925825"
+      "sha": "2254e6e4352773c41dedb1abdf93aed0a15a438c"
     },
     {
       "name": "phyt-DNA",
