@@ -22,7 +22,7 @@ fn slots_for(rows: Vec<(&str, SlotConstraint)>) -> Vec<(String, cellrix_layout::
         grid: Some(GridDefinition {
             rows: rows
                 .into_iter()
-                .map(|(id, constraint)| GridSlot { id: id.to_string(), constraint })
+                .map(|(id, constraint)| GridSlot { id: id.to_string(), constraint, columns: Vec::new() })
                 .collect(),
         }),
     };
@@ -73,4 +73,86 @@ fn five_regions_come_from_data_and_the_engine_is_untouched() {
         ("status", SlotConstraint::FixedLines(1)),
     ]);
     assert_eq!(four.len(), 4, "区域数量必须跟着数据走，而不是跟着常量走");
+}
+
+/// **五区必须能用数据表达**（2026-12-06）。纯竖行表达不了"侧栏 + 主区"——实测只能把 sidebar
+/// 变成上面一条。`GridSlot.columns` 让一行在自己的高度里再横向切分：
+/// 侧栏与主区并排，下方是证轨条 / 聊天 / 状态。
+///
+/// 判据：① 五个区域都出现且**互不重叠**（x 区间两两不相交，除非 y 不同）；
+///      ② 侧栏在左、主区在右；③ 反样本：把 `columns` 清空 ⇒ 侧栏与主区变成同一个整行（挤在一起）。
+#[test]
+fn five_regions_can_be_expressed_as_sidebar_plus_main() {
+    use cellrix_protocol::{CapabilityManifest, GridDefinition, GridSlot, LayoutHints, SemanticSnapshot};
+
+    let slot = |id: &str, constraint: SlotConstraint, columns: Vec<GridSlot>| GridSlot {
+        id: id.to_string(),
+        constraint,
+        columns,
+    };
+    let mid = slot(
+        "middle",
+        SlotConstraint::Percentage(100.0),
+        vec![
+            slot("sidebar", SlotConstraint::Percentage(25.0), vec![]),
+            slot("conversation", SlotConstraint::Percentage(75.0), vec![]),
+        ],
+    );
+    let rows = vec![
+        mid,
+        slot("trajectory", SlotConstraint::FixedLines(6), vec![]),
+        slot("chat", SlotConstraint::FixedLines(9), vec![]),
+        slot("status", SlotConstraint::FixedLines(1), vec![]),
+    ];
+
+    let compute = |rows: Vec<GridSlot>| {
+        let mut engine = LayoutEngine::new();
+        let manifest = CapabilityManifest {
+            agent_name: "grid5".into(),
+            version: "0".into(),
+            actions: vec![],
+            layout_hints: Some(LayoutHints {
+                preferred_panels: vec![],
+                grid: Some(GridDefinition { rows }),
+            }),
+        };
+        engine
+            .compute(&LayoutRequest {
+                snapshot: SemanticSnapshot::new(0, "ok".into()),
+                manifest: Some(manifest),
+                terminal_width: 100,
+                terminal_height: 40,
+                zen_focus_node_id: None,
+                active_overrides: Default::default(),
+                config: LayoutConfig::default(),
+            })
+            .expect("五区布局必须算得出来")
+            .slot_rects
+    };
+
+    let slots = compute(rows);
+    let get = |id: &str| slots.iter().find(|(n, _)| n == id).map(|(_, r)| *r).expect(id);
+    let ids: Vec<&str> = slots.iter().map(|(n, _)| n.as_str()).collect();
+    for want in ["sidebar", "conversation", "trajectory", "chat", "status"] {
+        assert!(ids.contains(&want), "缺区域 {want}：{ids:?}");
+    }
+
+    // ② 侧栏在左、主区在右，且两者并排（同一 y、不同 x）
+    let (side, conv) = (get("sidebar"), get("conversation"));
+    assert_eq!(side.y, conv.y, "侧栏与主区必须同高起（并排）");
+    assert!(side.x < conv.x, "侧栏必须在主区左边：{side:?} vs {conv:?}");
+    assert_eq!(side.x + side.width, conv.x, "两者必须紧挨，不重叠不留缝");
+
+    // ① 下方的三条依次在下面
+    assert!(get("trajectory").y > side.y, "证轨条在主区下方");
+    assert!(get("chat").y >= get("trajectory").y + get("trajectory").height, "聊天在证轨下方");
+    assert!(get("status").y >= get("chat").y + get("chat").height, "状态栏在聊天下方");
+
+    // ③ 反样本：没有 columns 时，这一行只能给出一个整行槽位（侧栏/主区挤成一条）
+    let flat = compute(vec![
+        slot("middle", SlotConstraint::Percentage(100.0), vec![]),
+        slot("status", SlotConstraint::FixedLines(1), vec![]),
+    ]);
+    let flat_ids: Vec<&str> = flat.iter().map(|(n, _)| n.as_str()).collect();
+    assert!(!flat_ids.contains(&"sidebar"), "无 columns 时不该凭空出现 sidebar：{flat_ids:?}");
 }

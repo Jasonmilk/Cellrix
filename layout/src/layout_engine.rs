@@ -256,61 +256,105 @@ impl LayoutEngine {
     }
 
     /// Build slot rectangles from a GridDefinition.
+    ///
+    /// **按声明顺序**排布（2026-12-06 修正）：旧实现先放 `FixedLines`/`Min` 行、再把 `Percentage`
+    /// 行**追加在后面** ⇒ 声明里的第一行会跑到屏幕最下方（实测：五区布局里"侧栏+主区"整块被挤到
+    /// 底部）。现在先按顺序算出每行高度，再按顺序累加 y；没有网格生产者时无人受影响（实测 0 个），
+    /// 有生产者时"声明顺序 = 视觉顺序"才是可预测的。
     fn build_slots_from_grid(
         grid: &GridDefinition,
         width: u16,
         height: u16,
     ) -> Result<Vec<(String, LayoutRect)>, LayoutError> {
-        let mut slots = Vec::with_capacity(grid.rows.len());
         let total_rows = grid.rows.len();
         if total_rows == 0 {
             return Err(LayoutError::InvalidGrid("Grid has no rows".into()));
         }
 
-        // Calculate height for each row based on constraints.
-        let mut remaining_height = height as i32;
-        let mut y = 0u16;
-        let mut percentage_rows: Vec<(usize, f64)> = Vec::new();
-        
-        // 完美修复：将 Min 和 Percentage 匹配变体彻底归位，消灭所有 unused 与 unreachable 编译警告！
+        // ① 先定高度：定长行先扣，剩余按 Percentage 归一分配
+        let mut heights: Vec<u16> = vec![0; total_rows];
+        let mut remaining = height as i32;
+        let mut perc_idx: Vec<usize> = Vec::new();
         for (idx, row) in grid.rows.iter().enumerate() {
-            match &row.constraint {
+            match row.constraint {
                 SlotConstraint::FixedLines(lines) => {
-                    if remaining_height < *lines as i32 {
+                    if remaining < lines as i32 {
                         return Err(LayoutError::NoSpace);
                     }
-                    slots.push((row.id.clone(), LayoutRect { x: 0, y, width, height: *lines }));
-                    y += lines;
-                    remaining_height -= *lines as i32;
+                    heights[idx] = lines;
+                    remaining -= lines as i32;
                 }
                 SlotConstraint::Min(min) => {
-                    if remaining_height < *min as i32 {
+                    if remaining < min as i32 {
                         return Err(LayoutError::NoSpace);
                     }
-                    slots.push((row.id.clone(), LayoutRect { x: 0, y, width, height: *min }));
-                    y += min;
-                    remaining_height -= *min as i32;
+                    heights[idx] = min;
+                    remaining -= min as i32;
                 }
-                SlotConstraint::Percentage(p) => {
-                    percentage_rows.push((idx, *p));
-                }
+                SlotConstraint::Percentage(_) => perc_idx.push(idx),
+            }
+        }
+        if !perc_idx.is_empty() {
+            let total: f64 = perc_idx
+                .iter()
+                .map(|i| match grid.rows[*i].constraint {
+                    SlotConstraint::Percentage(p) => p,
+                    _ => 1.0,
+                })
+                .sum();
+            let mut left = remaining.max(0) as u16;
+            for (n, idx) in perc_idx.iter().enumerate() {
+                let p = match grid.rows[*idx].constraint {
+                    SlotConstraint::Percentage(p) => p,
+                    _ => 1.0,
+                };
+                let h = if n + 1 == perc_idx.len() {
+                    left
+                } else {
+                    (((remaining.max(0) as f64) * (p / total)) as u16).min(left)
+                };
+                heights[*idx] = h;
+                left -= h;
             }
         }
 
-        // Execute the verified fix for potential negative remaining height overflow
-        if !percentage_rows.is_empty() {
-            let total_perc: f64 = percentage_rows.iter().map(|(_, p)| p).sum();
-            for (idx, perc) in percentage_rows {
-                let h = ((remaining_height as f64) * (perc / total_perc)) as u16;
-                // Defensive guard: prevent negative remaining_height overflow under float rounding
-                let h = h.min(remaining_height.max(0) as u16);
-                slots.push((grid.rows[idx].id.clone(), LayoutRect { x: 0, y, width, height: h }));
-                y += h;
-                remaining_height -= h as i32;
+        // ② 再按**声明顺序**累加 y，逐行做横向再分
+        let mut out: Vec<(String, LayoutRect)> = Vec::with_capacity(total_rows + 2);
+        let mut y = 0u16;
+        for (idx, row) in grid.rows.iter().enumerate() {
+            let h = heights[idx];
+            let rect = LayoutRect { x: 0, y, width, height: h };
+            y += h;
+            if row.columns.is_empty() || width == 0 {
+                out.push((row.id.clone(), rect));
+                continue;
+            }
+            let total: f64 = row
+                .columns
+                .iter()
+                .map(|c| match c.constraint {
+                    SlotConstraint::Percentage(p) => p,
+                    _ => 1.0,
+                })
+                .sum();
+            let mut x = rect.x;
+            let mut used = 0u16;
+            for (i, col) in row.columns.iter().enumerate() {
+                let w = if i + 1 == row.columns.len() {
+                    width.saturating_sub(used)
+                } else {
+                    let p = match col.constraint {
+                        SlotConstraint::Percentage(p) => p,
+                        _ => 1.0,
+                    };
+                    (((width as f64) * (p / total)) as u16).min(width - used)
+                };
+                out.push((col.id.clone(), LayoutRect { x, y: rect.y, width: w, height: h }));
+                x += w;
+                used += w;
             }
         }
-
-        Ok(slots)
+        Ok(out)
     }
 
     /// Build implicit slots based on node types (fallback).
