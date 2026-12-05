@@ -345,14 +345,24 @@ fn make_snapshot() -> SemanticSnapshot {
     let mut tree = IntentApplier::node("tree_1", NodeType::StateTree, "System State", serde_json::json!({"branches": ["cpu", "mem"]}));
     let mut text = IntentApplier::node("text_1", NodeType::TextPanel, "Instructions", serde_json::json!({"text": "# Hello from mock agent\n\nThis is a **test** snapshot."}));
     IntentApplier::set_focused(&mut text, true);
+    /* 证轨条：**用已有数据**（工具轨迹 + 生命周期）填 `trajectory` 区，不新增面/协议。
+     * 内容就是 M-1 ③ 的那份行（call_id / tool / 状态），面板只是它的投影。 */
+    let mut trail = IntentApplier::node(
+        "trail_1",
+        NodeType::TextPanel,
+        "Trajectory",
+        serde_json::json!({"text": "c1 calc ended\nc2 weather running"}),
+    );
     let mut button = IntentApplier::node("button_1", NodeType::ActionButton, "Scrape", serde_json::json!({"action_id": "scrape"}));
     /* 三个节点各自声明槽位：显式网格的槽位名与类型启发式不同名，
      * 不声明就会全部落到"第一个槽位"（实测过的静默降级）。 */
     IntentApplier::set_slot_binding(&mut tree, Some("sidebar".into()));
     IntentApplier::set_slot_binding(&mut text, Some("conversation".into()));
+    IntentApplier::set_slot_binding(&mut trail, Some("trajectory".into()));
     IntentApplier::set_slot_binding(&mut button, Some("chat".into()));
     IntentApplier::push_node(&mut snap, tree);
     IntentApplier::push_node(&mut snap, text);
+    IntentApplier::push_node(&mut snap, trail);
     IntentApplier::push_node(&mut snap, button);
     IntentApplier::set_active_focus(&mut snap, Some("text_1".to_string()));
     snap

@@ -722,7 +722,7 @@ async fn main() -> anyhow::Result<()> {
                 return Ok(());
             }
             let mut transport = create_transport(mode, exec, socket, UdsRole::Client).await?;
-            let (_manifest, mut stream) = transport.connect().await?;
+            let (manifest, mut stream) = transport.connect().await?;
 
             let snapshot = loop {
                 match stream.next().await {
@@ -742,7 +742,10 @@ async fn main() -> anyhow::Result<()> {
             let mut layout_engine = LayoutEngine::new();
             let req = LayoutRequest {
                 snapshot: snapshot.clone(),
-                manifest: None,
+                /* **manifest 必须传**（2026-12-06 实测）：漏传时引擎只能走隐式三槽，
+                 * 于是"离屏快照"看到的布局**不是 TUI 看到的布局** —— 声明过的 grid 在这一路上
+                 * 从未生效，而 M-5 的"无界面判定"正是靠这条路。 */
+                manifest: Some(manifest.clone()),
                 terminal_width: width,
                 terminal_height: height,
                 zen_focus_node_id: None,

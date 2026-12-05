@@ -48,6 +48,10 @@ pub struct App {
     /// 不再读 env、不再自持 `seq` 计数器 —— 编号由 `mode_event::next_mode_seq` 按流内 max+1 分配
     /// （`VISION` 边界判读 §2：写入方读流；视图层不得自持计数器）。
     pub mode_sink: Option<(std::path::PathBuf, String, String)>,
+    /// **agent 声明的 manifest**（2026-12-06）：布局引擎要靠它拿到 `layout_hints.grid`。
+    /// 以前 `render(..., None, ...)` 把它丢了 ⇒ **声明过的五区在 TUI 里从未生效**，
+    /// 屏幕一直是隐式三槽（实测：`System State`、`Scrape`、状态栏，没有 trajectory 带）。
+    pub manifest: cellrix_protocol::CapabilityManifest,
     /// 模式事件的序号（单调；append-only）。
 
     pub heartbeat_timeout: Duration,
@@ -221,6 +225,7 @@ impl App {
             keymap_data: crate::keymap::KeyMap::default_map(),
             interaction_mode: cellrix_protocol::InteractionMode::Normal,
             mode_sink: None, // 由 `set_mode_sink` 显式注入；**默认不写**
+            manifest: manifest.clone(),
 
             heartbeat_timeout: Duration::from_secs(DEFAULT_HEARTBEAT_TIMEOUT_SECS),
         })
@@ -685,7 +690,7 @@ impl App {
                         self.render_calls += 1; // 强度分项：每调用一次 render 计一次
                     }
                     match self.renderer.render(
-                        f, snap, None, (main_area.width, main_area.height), &self.state.focus_manager(),
+                        f, snap, Some(&self.manifest), (main_area.width, main_area.height), &self.state.focus_manager(),
                         self.state.active_slot_nodes().clone(), zen_node_id.as_deref(),
                         self.state.cockpit(),
                         self.state.mouse_capture(),
