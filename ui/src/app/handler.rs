@@ -147,7 +147,12 @@ impl InputHandler {
                     let response = Self::send_action_request(transport, req_map, req).await;
                     match response {
                         Ok(ActionResponse::Success { message }) => {
-                            crate::app::writers::set_last_response(&mut state, Some(message.clone()));
+                            /* 状态行**不重复正文**（记录里已经有了）：它只报"收到了一条回复"。
+                             * 实测：把 reply 原文写进状态行 ⇒ 同一段话在面板里出现两次（第二处还被截断）。 */
+                            crate::app::writers::set_last_response(
+                                &mut state,
+                                Some(format!("[chat:reply] {} 字", message.chars().count())),
+                            );
                             /* **权威回复覆盖流式草稿**（2026-12-06）：同一句话只占一条记录。
                              * 流式是预览、`Success.message` 是定稿 —— 谁在最后谁说了算，不做字符串比对。
                              * （实测过两种坏形态：草稿为空而回复另起一行；以及正文出现两遍。） */
@@ -798,7 +803,8 @@ mod tests {
         assert_eq!(state.chat_history()[0].text, "ping");
         assert_eq!(state.chat_history()[1].who, crate::app::state::ChatWho::Helix);
         assert_eq!(state.chat_history()[1].text, "ok");
-        assert_eq!(state.last_response().as_deref(), Some("ok"));
+        // 状态行现在只报"收到回复"与字数（正文在记录里），不再重复正文
+        assert_eq!(state.last_response().as_deref(), Some("[chat:reply] 2 字"));
         assert_eq!(*sent.lock().unwrap(), vec!["ping"]);
     }
 }

@@ -59,20 +59,24 @@ fn manifest() -> CapabilityManifest {
         layout_hints: Some(LayoutHints {
             preferred_panels: Vec::new(),
             grid: Some(GridDefinition {
-                rows: vec![GridSlot {
-                    id: "middle".into(),
-                    constraint: SlotConstraint::Percentage(100.0),
-                    columns: vec![
-                        slot("sidebar", SlotConstraint::Percentage(26.0)),
-                        slot("chat", SlotConstraint::Percentage(74.0)),
-                    ],
-                }],
+                rows: vec![
+                    GridSlot {
+                        id: "middle".into(),
+                        constraint: SlotConstraint::Percentage(100.0),
+                        columns: vec![
+                            slot("sidebar", SlotConstraint::Percentage(26.0)),
+                            slot("chat", SlotConstraint::Percentage(74.0)),
+                        ],
+                    },
+                    /* 计划（`{"calls":[…]}`）**归这里**，不进对话记录 —— 一事实两处表达，各归其位。 */
+                    slot("trajectory", SlotConstraint::FixedLines(4)),
+                ],
             }),
         }),
     }
 }
 
-fn snapshot(turn: u64) -> cellrix_protocol::SemanticSnapshot {
+fn snapshot(turn: u64, plan: &str) -> cellrix_protocol::SemanticSnapshot {
     let mut snap = IntentApplier::snapshot("ready");
     let mut tree = IntentApplier::node(
         "tree_1",
@@ -92,8 +96,16 @@ fn snapshot(turn: u64) -> cellrix_protocol::SemanticSnapshot {
         }),
     );
     IntentApplier::set_slot_binding(&mut chat, Some("chat".into()));
+    let mut trail = IntentApplier::node(
+        "trail_1",
+        NodeType::TextPanel,
+        "Plan",
+        serde_json::json!({ "text": if plan.is_empty() { "（本轮还没有计划）" } else { plan } }),
+    );
+    IntentApplier::set_slot_binding(&mut trail, Some("trajectory".into()));
     IntentApplier::push_node(&mut snap, tree);
     IntentApplier::push_node(&mut snap, chat);
+    IntentApplier::push_node(&mut snap, trail);
     snap
 }
 
@@ -134,7 +146,13 @@ fn reply_of(line: &str) -> Option<String> {
     v.get("reply").and_then(|r| r.as_str()).map(str::to_string)
 }
 
-async fn answer(w: &Writer, endpoint: &str, message: &str, turn: u64) -> Result<String> {
+async fn answer(
+    w: &Writer,
+    plan_slot: &std::sync::Arc<Mutex<String>>,
+    endpoint: &str,
+    message: &str,
+    turn: u64,
+) -> Result<String> {
     let resp = reqwest::Client::new()
         .post(format!("{endpoint}/v1/chat"))
         .header("Accept", "text/event-stream")
@@ -175,7 +193,8 @@ async fn answer(w: &Writer, endpoint: &str, message: &str, turn: u64) -> Result<
         if full.is_empty() { reply.clone().unwrap_or_default() } else { full.clone() }
     };
     let _ = &answer;   // 答案优先取收尾帧的 reply（answer 已按此规则算好）
-    write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1))).await?;
+    *plan_slot.lock().await = full.trim().to_string();
+    write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full))).await?;
     Ok(answer)
 }
 
@@ -214,8 +233,10 @@ async fn main() -> Result<()> {
 
     writer.lock().await.write_all(FORMAT_HEADER.as_bytes()).await?;
     writer.lock().await.flush().await?;
+    let plan: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
+    let plan_for_ticker = std::sync::Arc::clone(&plan);
     write_msg(&writer, &AgentEvent::Manifest(manifest())).await?;
-    write_msg(&writer, &AgentEvent::Snapshot(snapshot(0))).await?;
+    write_msg(&writer, &AgentEvent::Snapshot(snapshot(0, ""))).await?;
 
     let beat = std::sync::Arc::clone(&writer);
     tokio::spawn(async move {
@@ -232,11 +253,13 @@ async fn main() -> Result<()> {
     /* 快照节拍：流不能有 >5s 的静默（读端超时是 5s）。内容不变也照发——
      * 这是"保活"，不是"内容更新"；界面靠视图身份判重，不会因此重画。 */
     let ticker = std::sync::Arc::clone(&writer);
+    let ticker_plan = plan_for_ticker;
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_millis(SNAPSHOT_TICK_MS));
         loop {
             tick.tick().await;
-            if write_msg(&ticker, &AgentEvent::Snapshot(snapshot(0))).await.is_err() {
+            let text = ticker_plan.lock().await.clone();
+            if write_msg(&ticker, &AgentEvent::Snapshot(snapshot(0, &text))).await.is_err() {
                 break;
             }
         }
@@ -275,7 +298,7 @@ async fn main() -> Result<()> {
         }
         eprintln!("[live-agent] 收到请求 action={} message={:?}", req.action_id, message.chars().take(20).collect::<String>());
         turn += 1;
-        let answer = answer(&writer, &endpoint, &message, turn).await;
+        let answer = answer(&writer, &plan, &endpoint, &message, turn).await;
         let resp = match answer {
             Ok(text) => ActionResponse::Success { message: text },
             Err(e) => ActionResponse::Failure { error: format!("anaphase: {e}"), recoverable: true },
