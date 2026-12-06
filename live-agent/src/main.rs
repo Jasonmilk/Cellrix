@@ -76,13 +76,18 @@ fn manifest() -> CapabilityManifest {
     }
 }
 
-fn snapshot(turn: u64, plan: &str, model: &str) -> cellrix_protocol::SemanticSnapshot {
+fn snapshot(turn: u64, plan: &str, model: &str, memory: &str) -> cellrix_protocol::SemanticSnapshot {
     let mut snap = IntentApplier::snapshot("ready");
     let mut tree = IntentApplier::node(
         "tree_1",
         NodeType::StateTree,
         "Session",
-        serde_json::json!({ "branches": ["anaphase", if model.is_empty() { "（未报告）" } else { model }, format!("turn {turn}")] }),
+        serde_json::json!({ "branches": [
+                "anaphase",
+                if model.is_empty() { "（未报告）" } else { model },
+                if memory.is_empty() { "记忆（未报告）" } else { memory },
+                format!("turn {turn}"),
+            ] }),
     );
     IntentApplier::set_slot_binding(&mut tree, Some("sidebar".into()));
     let mut chat = IntentApplier::node(
@@ -155,6 +160,17 @@ fn job_of(line: &str) -> Option<String> {
     v.get("job_id").and_then(|j| j.as_str()).map(str::to_string)
 }
 
+/// 收尾帧里的记忆摘要（`reachable(nodes=20, newest=…)`）：只**显示**，不进 prompt。
+fn memory_of(line: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
+    let m: serde_json::Value = serde_json::from_str(v.get("memory")?.as_str()?).ok()?;
+    let nodes = m.get("nodes")?.as_u64()?;
+    let clock = m.get("newest").and_then(|t| t.as_str())
+        .and_then(|t| t.split('T').nth(1)).map(|t| t.chars().take(5).collect::<String>())
+        .unwrap_or_else(|| "-".to_string());
+    Some(format!("记忆 {nodes} · {clock}"))
+}
+
 fn reply_of(line: &str) -> Option<String> {
     let payload = line.strip_prefix("data:")?.trim();
     let v: serde_json::Value = serde_json::from_str(payload).ok()?;
@@ -166,6 +182,7 @@ async fn answer(
     plan_slot: &std::sync::Arc<Mutex<String>>,
     model_slot: &std::sync::Arc<Mutex<String>>,
     job_slot: &std::sync::Arc<Mutex<Option<String>>>,
+    mem_slot: &std::sync::Arc<Mutex<String>>,
     endpoint: &str,
     message: &str,
     turn: u64,
@@ -194,6 +211,7 @@ async fn answer(
     let mut reply: Option<String> = None;
     let mut model: Option<String> = None;
     let mut job: Option<String> = None;
+    let mut memory: Option<String> = None;
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
         rest.push_str(&String::from_utf8_lossy(&chunk?));
@@ -214,6 +232,9 @@ async fn answer(
             if let Some(id) = job_of(line.trim_end()) {
                 job = Some(id);
             }
+            if let Some(m) = memory_of(line.trim_end()) {
+                memory = Some(m);
+            }
         }
     }
     let answer = if full.trim().starts_with('{') && full.contains("\"calls\"") {
@@ -226,9 +247,13 @@ async fn answer(
     if let Some(name) = &model {
         *model_slot.lock().await = name.clone();
     }
+    if let Some(m) = &memory {
+        *mem_slot.lock().await = m.clone();
+    }
     *job_slot.lock().await = job.clone();
     let who = model.unwrap_or_default();
-    write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full, &who))).await?;
+    let mem = memory.unwrap_or_default();
+    write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full, &who, &mem))).await?;
     Ok(answer)
 }
 
@@ -272,8 +297,10 @@ async fn main() -> Result<()> {
     let model_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
     let job_slot: std::sync::Arc<Mutex<Option<String>>> = std::sync::Arc::new(Mutex::new(None));
     let ticker_model = std::sync::Arc::clone(&model_slot);
+    let mem_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
+    let ticker_mem = std::sync::Arc::clone(&mem_slot);
     write_msg(&writer, &AgentEvent::Manifest(manifest())).await?;
-    write_msg(&writer, &AgentEvent::Snapshot(snapshot(0, "", ""))).await?;
+    write_msg(&writer, &AgentEvent::Snapshot(snapshot(0, "", "", ""))).await?;
 
     let beat = std::sync::Arc::clone(&writer);
     tokio::spawn(async move {
@@ -297,7 +324,8 @@ async fn main() -> Result<()> {
             tick.tick().await;
             let text = ticker_plan.lock().await.clone();
             let who = ticker_model.lock().await.clone();
-            if write_msg(&ticker, &AgentEvent::Snapshot(snapshot(0, &text, &who))).await.is_err() {
+            let mem = ticker_mem.lock().await.clone();
+            if write_msg(&ticker, &AgentEvent::Snapshot(snapshot(0, &text, &who, &mem))).await.is_err() {
                 break;
             }
         }
@@ -338,7 +366,7 @@ async fn main() -> Result<()> {
         turn += 1;
         let prev_job = job_slot.lock().await.clone();
         let answer = answer(
-            &writer, &plan, &model_slot, &job_slot, &endpoint, &message, turn, prev_job.as_deref(),
+            &writer, &plan, &model_slot, &job_slot, &mem_slot, &endpoint, &message, turn, prev_job.as_deref(),
         )
         .await;
         let resp = match answer {
