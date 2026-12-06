@@ -6,7 +6,9 @@ use rmp_serde::{encode, decode};
 use serde::{Serialize, Deserialize};
 use std::time::Duration;
 
-pub const DEFAULT_TIMEOUT_MS: u64 = 5000;
+/// 默认等待上限 **15s**（2026-12-06 由 5s 上调）：实测云端模型一次 7–12s，
+/// 5s 会把**正在返回的答案**显示成"✗ 发送失败 (无法连接 agent)"。代价：真断线时要等 15s 才报。
+pub const DEFAULT_TIMEOUT_MS: u64 = 15_000;
 
 /// 动作响应的等待上限：默认 5s，可用 `CELLRIX_ACTION_TIMEOUT_MS` 覆盖。
 /// 为什么要有这个口子（2026-12-06 实测）：云端模型一次回答常 7–15s，5s 硬上限会把

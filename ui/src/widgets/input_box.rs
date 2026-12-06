@@ -60,8 +60,10 @@ impl<'a> Widget for InputBoxWidget<'a> {
 
         // Content rows adapt to the slot height: status + input lines are
         // fixed, everything else belongs to the conversation record.
+        /* 底部固定占 3 行：**分隔线 + 输入 + 状态**（<5 行的矮面板退回 2 行，不画线）。 */
         let inner_h = area.height.saturating_sub(2).max(2) as usize;
-        let record_rows = inner_h.saturating_sub(2).max(1);
+        let tail_rows = if inner_h >= 5 { 3 } else { 2 };
+        let record_rows = inner_h.saturating_sub(tail_rows).max(1);
 
         let mut lines: Vec<ratatui::text::Line> = Vec::new();
         /* 记录比可见行多时**说出丢了多少**（"跳过必须被计数"，不静默截断）。 */
@@ -154,13 +156,33 @@ impl<'a> Widget for InputBoxWidget<'a> {
         block.render(area, buf);
         let (input_line, status_line) = (lines.pop(), lines.pop());
         if inner.height >= 3 {
-            let record_area = ratatui::layout::Rect { height: inner.height - 2, ..inner };
-            let tail_area = ratatui::layout::Rect { y: inner.y + inner.height - 2, height: 2, ..inner };
+            let record_area = ratatui::layout::Rect { height: inner.height - tail_rows as u16, ..inner };
+            let tail_area = ratatui::layout::Rect {
+                y: inner.y + inner.height - tail_rows as u16,
+                height: tail_rows as u16,
+                ..inner
+            };
             let style = self.ctx.theme.style_default();
+            if tail_rows == 3 {
+                // 记录与输入之间的**分隔线**（对话式版式：两块视觉分离，不靠留白猜）
+                let rule = "─".repeat(tail_area.width as usize);
+                Paragraph::new(Text::from(vec![ratatui::text::Line::from(ratatui::text::Span::styled(
+                    rule,
+                    self.ctx.theme.style_secondary(),
+                ))])).style(style).render(
+                    ratatui::layout::Rect { height: 1, ..tail_area },
+                    buf,
+                );
+            }
             /* 长消息**折行**（默认会按列硬截断 ⇒ 读不到后半句）。记录区自己折，不动数据。 */
             Paragraph::new(Text::from(lines)).style(style).render(record_area, buf);
             let pinned: Vec<_> = status_line.into_iter().rev().chain(input_line).collect();
-            Paragraph::new(Text::from(pinned)).style(style).render(tail_area, buf);
+            let pinned_area = if tail_rows == 3 {
+                ratatui::layout::Rect { y: tail_area.y + 1, height: 2, ..tail_area }
+            } else {
+                tail_area
+            };
+            Paragraph::new(Text::from(pinned)).style(style).render(pinned_area, buf);
         } else {
             let mut all = lines;
             all.extend(input_line);
