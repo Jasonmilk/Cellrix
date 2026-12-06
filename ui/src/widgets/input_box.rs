@@ -47,8 +47,9 @@ impl<'a> Widget for InputBoxWidget<'a> {
         } else {
             self.ctx.theme.style_secondary()
         };
+        /* 标题**恒定**：基础名不变，输入态只加后缀（"同一位置只能有一个语义"）。 */
         let title = if active {
-            format!(" [ {} — Enter 发送 · Esc 退出 ] ", self.node.label())
+            format!(" [ {}{} ] ", self.node.label(), " · 输入中")
         } else {
             format!(" [ {} ] ", self.node.label())
         };

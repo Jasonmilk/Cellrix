@@ -58,6 +58,7 @@ pub struct App {
     pub tool_names: std::collections::HashMap<String, String>,
     /// 对话记录的滚动量（0 = 贴底）。**可丢弃视图状态** ⇒ 放 App，不进 `AppState`。
     pub chat_scroll: usize,
+    /// 翻页步长（半屏量级）。**改动只需这一处**。
     /// 模式事件的序号（单调；append-only）。
 
     pub heartbeat_timeout: Duration,
@@ -179,6 +180,9 @@ pub trait CockpitSource: Send + Sync {
 }
 
 impl App {
+    /// 对话翻页步长（半屏量级）。**改动只需这一处**。
+    const CHAT_SCROLL_STEP: usize = 5;
+
     /// 显式注入「人确认」落点（2026-12-03 件乙''·格 B）。**新增式**公开方法，
     /// 不改既有字段与签名；参数由 CLI 的参数分支提供，不经 env、不读钟。
     /// 显式注入模式事件的落点（`(path, period, time)`）；`None` ⇒ 不写（默认）。
@@ -516,11 +520,11 @@ impl App {
                                 match scroll {
                                     Some("scroll_back") => {
                                         let n = self.state.chat_history().len();
-                                        self.chat_scroll = (self.chat_scroll + 2).min(n);
+                                        self.chat_scroll = (self.chat_scroll + Self::CHAT_SCROLL_STEP).min(n);
                                         handled = true;
                                     }
                                     Some("scroll_forward") => {
-                                        self.chat_scroll = self.chat_scroll.saturating_sub(2);
+                                        self.chat_scroll = self.chat_scroll.saturating_sub(Self::CHAT_SCROLL_STEP);
                                         handled = true;
                                     }
                                     _ => {}
