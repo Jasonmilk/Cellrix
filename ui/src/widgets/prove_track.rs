@@ -66,7 +66,7 @@ impl ProveTrackViewState {
 }
 
 /// Renders the ProveTrack panel into `area`.
-pub fn render_prove_track(state: &ProveTrackViewState, area: Rect, buf: &mut Buffer) {
+pub fn render_prove_track(state: &ProveTrackViewState, attached: bool, area: Rect, buf: &mut Buffer) {
     // Grid by proportion: overview strip / timeline+detail row.
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -74,7 +74,7 @@ pub fn render_prove_track(state: &ProveTrackViewState, area: Rect, buf: &mut Buf
         .split(area);
 
     render_overview(state, chunks[0], buf);
-    render_body(state, chunks[1], buf);
+    render_body(state, attached, chunks[1], buf);
 }
 
 fn render_overview(state: &ProveTrackViewState, area: Rect, buf: &mut Buffer) {
@@ -106,9 +106,15 @@ fn render_overview(state: &ProveTrackViewState, area: Rect, buf: &mut Buffer) {
     block.render(area, buf);
 }
 
-fn render_body(state: &ProveTrackViewState, area: Rect, buf: &mut Buffer) {
+fn render_body(state: &ProveTrackViewState, attached: bool, area: Rect, buf: &mut Buffer) {
     if filtered_len(state) == 0 && state.error.is_none() && !state.loading {
-        let para = Paragraph::new("no imprints yet — run a governed call (the gateway /v1/audit will record it)")
+        /* **三态**：没接审计源 ≠ 接了还没记录（本季"灰态"同族：没有的东西要说出"没有"）。 */
+        let text = if attached {
+            "no imprints yet — the audit source is attached; run a governed call and it will appear"
+        } else {
+            "未接审计源（需要 Tuck 的 /v1/audit；本次未配置）—— 证轨为空不是\"没有记录\"，是\"没有人送记录\""
+        };
+        let para = Paragraph::new(text)
             .block(Block::default().borders(Borders::ALL).title(" ProveTrack "))
             .wrap(Wrap { trim: true });
         para.render(area, buf);

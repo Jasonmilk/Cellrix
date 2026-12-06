@@ -735,7 +735,7 @@ impl App {
                     // The audit imprint panel owns the whole main area (its
                     // own grid by proportion); the snapshot-driven renderer
                     // is bypassed. Status bar + chat box still render below.
-                    crate::widgets::prove_track::render_prove_track(&self.state.prove_track(), main_area, f.buffer_mut());
+                    crate::widgets::prove_track::render_prove_track(&self.state.prove_track(), self.prove_track_rx.is_some(), main_area, f.buffer_mut());
                 } else if let Some(snap) = &self.state.snapshot() {
                     let zen_node_id = if self.state.is_zen_mode() {
                         self.state.focus_manager().current_focus()
