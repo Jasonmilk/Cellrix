@@ -60,7 +60,7 @@ impl<'a> Widget for InputBoxWidget<'a> {
         // Content rows adapt to the slot height: status + input lines are
         // fixed, everything else belongs to the conversation record.
         let inner_h = area.height.saturating_sub(2).max(2) as usize;
-        let record_rows = inner_h.saturating_sub(2);
+        let record_rows = inner_h.saturating_sub(2).max(1);
 
         let mut lines: Vec<ratatui::text::Line> = Vec::new();
         /* 记录比可见行多时**说出丢了多少**（"跳过必须被计数"，不静默截断）。 */
@@ -133,9 +133,22 @@ impl<'a> Widget for InputBoxWidget<'a> {
             status_style,
         )));
 
-        let para = Paragraph::new(Text::from(lines))
-            .block(block)
-            .style(self.ctx.theme.style_default());
-        para.render(area, buf);
+        /* 记录在上、**输入与状态钉在列底**（对话式版式：输入框永远在最下方）。
+         * 行数不够时退化为"上到下"，不 panic。 */
+        let inner = block.inner(area);
+        block.render(area, buf);
+        let (input_line, status_line) = (lines.pop(), lines.pop());
+        if inner.height >= 3 {
+            let record_area = ratatui::layout::Rect { height: inner.height - 2, ..inner };
+            let tail_area = ratatui::layout::Rect { y: inner.y + inner.height - 2, height: 2, ..inner };
+            Paragraph::new(Text::from(lines)).render(record_area, buf);
+            let pinned: Vec<_> = status_line.into_iter().rev().chain(input_line).collect();
+            Paragraph::new(Text::from(pinned)).render(tail_area, buf);
+        } else {
+            let mut all = lines;
+            all.extend(input_line);
+            all.extend(status_line);
+            Paragraph::new(Text::from(all)).render(inner, buf);
+        }
     }
 }

@@ -333,15 +333,15 @@ fn make_manifest() -> CapabilityManifest {
                     GridSlot {
                         id: "middle".into(),
                         constraint: SlotConstraint::Percentage(100.0),
+                        /* 对话式版式（对齐 DSH / llama.cpp / 各家 web chat）：**左边栏 + 右边主对话**，
+                         * 对话记录与输入行同在右列（输入钉在列底），不再让对话带横在底部占掉整行。
+                         * 轨迹带保留为窄条（4 行）—— 它是我们的附加信息，不占主对话高度。 */
                         columns: vec![
-                            GridSlot { id: "sidebar".into(), constraint: SlotConstraint::Percentage(25.0), columns: Vec::new() },
-                            GridSlot { id: "conversation".into(), constraint: SlotConstraint::Percentage(75.0), columns: Vec::new() },
+                            GridSlot { id: "sidebar".into(), constraint: SlotConstraint::Percentage(26.0), columns: Vec::new() },
+                            GridSlot { id: "chat".into(), constraint: SlotConstraint::Percentage(74.0), columns: Vec::new() },
                         ],
                     },
                     GridSlot { id: "trajectory".into(), constraint: SlotConstraint::FixedLines(4), columns: Vec::new() },
-                    /* 对话带 12 行：边框+输入+状态占 5，剩 7 行给记录（一轮 2 行）⇒ **3 轮可见**。
-                     * 旧值 6 ⇒ 记录只剩 2 行 ⇒ 只看得见最后一轮（读数见提交说明）。 */
-                    GridSlot { id: "chat".into(), constraint: SlotConstraint::FixedLines(12), columns: Vec::new() },
                 ],
             }),
         }),
@@ -383,16 +383,14 @@ fn make_snapshot() -> SemanticSnapshot {
         "button_1",
         NodeType::ActionButton,
         "Send",
-        serde_json::json!({"text": "Type a message, then Enter", "needs_input": true}),
+        serde_json::json!({"text": "Type a message, then Enter", "needs_input": true, "action_id": "send_message"}),
     );
     /* 三个节点各自声明槽位：显式网格的槽位名与类型启发式不同名，
      * 不声明就会全部落到"第一个槽位"（实测过的静默降级）。 */
     IntentApplier::set_slot_binding(&mut tree, Some("sidebar".into()));
-    IntentApplier::set_slot_binding(&mut text, Some("conversation".into()));
     IntentApplier::set_slot_binding(&mut trail, Some("trajectory".into()));
     IntentApplier::set_slot_binding(&mut button, Some("chat".into()));
     IntentApplier::push_node(&mut snap, tree);
-    IntentApplier::push_node(&mut snap, text);
     IntentApplier::push_node(&mut snap, trail);
     IntentApplier::push_node(&mut snap, button);
     IntentApplier::set_active_focus(&mut snap, Some("text_1".to_string()));

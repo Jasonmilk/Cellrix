@@ -43,7 +43,7 @@ fn the_manifest_grid_reaches_the_layout_engine_end_to_end() {
     assert!(out.status.success(), "snapshot 必须成功");
     let text = String::from_utf8_lossy(&out.stdout).to_string();
 
-    for want in ["conversation:", "trajectory:", "sidebar:", "chat:"] {
+    for want in ["sidebar:", "chat:", "trajectory:"] {
         assert!(text.contains(want), "整条路上必须使用声明的区域 {want}：\n{text}");
     }
     for implicit in ["main:", "bottom:"] {
