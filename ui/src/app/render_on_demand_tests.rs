@@ -271,6 +271,9 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         tool_names: std::collections::HashMap::new(),
         chat_scroll: 0,
         anaphase_configured: false,
+        health_checks: Vec::new(),
+        health_tx: { let (tx, _rx) = tokio::sync::mpsc::channel(1); tx },
+        health_rx: { let (_tx, rx) = tokio::sync::mpsc::channel(1); rx },
         tuck_configured: false,
         manifest: cellrix_protocol::CapabilityManifest {
             agent_name: "test".into(),

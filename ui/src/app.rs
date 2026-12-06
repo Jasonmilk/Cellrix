@@ -62,6 +62,11 @@ pub struct App {
     pub anaphase_configured: bool,
     /// 是否配置了 Tuck 审计源（灯用）
     pub tuck_configured: bool,
+    /// 各组件健康（来自 anaphase `/v1/health` 的 checks）：`(name, ok)`。**只显示报上来的**。
+    pub health_checks: Vec<(String, bool)>,
+    /// 健康检查的发送端（与 `health_checks` 配对；`run()` 每轮 drain）。
+    pub health_tx: mpsc::Sender<Vec<(String, bool)>>,
+    health_rx: mpsc::Receiver<Vec<(String, bool)>>,
     /// 翻页步长（半屏量级）。**改动只需这一处**。
     /// 模式事件的序号（单调；append-only）。
 
@@ -203,6 +208,7 @@ impl App {
 
     pub async fn new(mut transport: Box<dyn CapTransport>) -> Result<Self, UiError> {
         let (manifest, raw_stream) = transport.connect().await?;
+        let (health_tx, health_rx) = mpsc::channel::<Vec<(String, bool)>>(8);
 
         let (event_tx, event_rx) = mpsc::channel(32);
         let (key_tx, key_rx) = mpsc::channel(32);
@@ -244,6 +250,9 @@ impl App {
             chat_scroll: 0,
             anaphase_configured: false,
             tuck_configured: false,
+            health_checks: Vec::new(),
+            health_tx: health_tx.clone(),
+            health_rx,
 
             heartbeat_timeout: Duration::from_secs(DEFAULT_HEARTBEAT_TIMEOUT_SECS),
         })
@@ -271,6 +280,11 @@ impl App {
             }
             None => false, // 瞬时失败：不假装取到，也不阻塞
         }
+    }
+
+    /// 健康检查通道的发送端（CLI 的轮询任务用它推最新检查结果）。
+    pub fn health_handle(&self) -> mpsc::Sender<Vec<(String, bool)>> {
+        self.health_tx.clone()
     }
 
     pub fn attach_cockpit(&mut self, client: Arc<dyn AnaphaseClient>, poll_interval: Duration) {
@@ -643,6 +657,11 @@ impl App {
                 }
             }
 
+            // 组件健康：只留最新一批（灯是"现在"，不是历史）
+            while let Ok(checks) = self.health_rx.try_recv() {
+                self.health_checks = checks;
+            }
+
             // Candidate G: drain the latest cockpit projection before drawing.
             if let Some(rx) = &mut self.cockpit_rx {
                 while let Ok(snap) = rx.try_recv() {
@@ -814,9 +833,34 @@ impl App {
                     };
                     /* mind 的灯：本轮记忆摘要还没并进状态（**具名未接**）⇒ 一律灰，不冒充绿。 */
                     let mind = Lamp::Off;
-                    for (name, lamp) in [("anaphase", anaphase), ("tuck", tuck), ("mind", mind)] {
+                    let mut lamps: Vec<(String, Lamp)> = vec![
+                        ("anaphase".into(), anaphase),
+                        ("tuck".into(), tuck),
+                        ("mind".into(), mind),
+                    ];
+                    /* 其它组件（tentacle / flowmodus / mcp / glove…）**按需显示**：
+                     * 只有 anaphase 的健康检查报了名字才出现；**亮的在前，没报的在后**。 */
+                    /* 只挑"值得一提"的组件：其余检查（trace/ledger/judge…）是内部细节，
+                     * 全铺到状态栏会把真正要看的灯挤掉（实测过一次，9 盏挤成一排）。 */
+                    const WANT: [&str; 4] = ["tentacle", "flowmodus", "mcp", "glove"];
+                    for (name, ok) in &self.health_checks {
+                        let n = name.to_lowercase();
+                        let wanted = WANT.iter().any(|w| n.contains(w));
+                        if !wanted || lamps.iter().any(|(l, _)| *l == n) {
+                            continue;
+                        }
+                        lamps.push((n.clone(), if *ok { Lamp::Ok } else { Lamp::Fail }));
+                    }
+                    lamps.sort_by_key(|(_, l)| match l {
+                        Lamp::Fail => 0,
+                        Lamp::Secure => 1,
+                        Lamp::Ok => 2,
+                        Lamp::Connecting => 3,
+                        Lamp::Off => 4,
+                    });
+                    for (name, lamp) in lamps {
                         status_spans.push(ratatui::text::Span::styled(
-                            lamp.label(name),
+                            lamp.label(&name),
                             ratatui::style::Style::default().fg(lamp.color()),
                         ));
                     }

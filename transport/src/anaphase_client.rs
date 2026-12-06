@@ -33,6 +33,12 @@ use std::sync::Mutex;
 /// Anaphase 客户端 trait
 #[async_trait]
 pub trait AnaphaseClient: Send + Sync {
+    /// 各组件健康（`/v1/health` 的 `checks[]`）：`(name, ok, detail)`。
+    /// 默认空 ⇒ 旧实现不用改；**灯只显示真正报上来的**（没有就不装绿）。
+    async fn health_checks(&self) -> Result<Vec<(String, bool, String)>, ClientError> {
+        Ok(Vec::new())
+    }
+
     /// 获取综合状态
     async fn get_state(&self) -> Result<AnaphaseState, ClientError>;
 
@@ -466,6 +472,33 @@ impl HttpAnaphaseClient {
 
 #[async_trait]
 impl AnaphaseClient for HttpAnaphaseClient {
+    async fn health_checks(&self) -> Result<Vec<(String, bool, String)>, ClientError> {
+        let url = format!("{}/v1/health", self.base_url.trim_end_matches('/'));
+        let v: serde_json::Value = self
+            .client
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| ClientError::ConnectionFailed(e.to_string()))?
+            .json()
+            .await
+            .map_err(|e| ClientError::Other(e.to_string()))?;
+        Ok(v.get("checks")
+            .and_then(|c| c.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|c| {
+                        Some((
+                            c.get("name")?.as_str()?.to_string(),
+                            c.get("ok")?.as_bool()?,
+                            c.get("detail").and_then(|d| d.as_str()).unwrap_or("").to_string(),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
     async fn get_state(&self) -> Result<AnaphaseState, ClientError> {
         Err(ClientError::Other(
             "AnaphaseState is not served by the snapshot endpoint".to_string(),

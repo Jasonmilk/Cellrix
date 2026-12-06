@@ -681,6 +681,27 @@ async fn main() -> anyhow::Result<()> {
                 // Candidate G: attach the cockpit poller when an endpoint is given.
                 if let Some(ep) = anaphase_endpoint.as_deref().filter(|s| !s.is_empty()) {
                     app.anaphase_configured = true;
+                    /* 组件健康（tentacle / mind / flowmodus …）走**同一个** anaphase 端点，
+                     * 一次拉取；灯只显示真正报上来的（没报=不出现，灰的排最后）。 */
+                    {
+                        let client = std::sync::Arc::new(
+                            cellrix_transport::anaphase_client::HttpAnaphaseClient::new(ep),
+                        );
+                        let app_health = app.health_handle();
+                        tokio::spawn(async move {
+                            use cellrix_transport::anaphase_client::AnaphaseClient as _;
+                            let mut tick = tokio::time::interval(std::time::Duration::from_secs(COCKPIT_POLL_SECS));
+                            loop {
+                                tick.tick().await;
+                                if let Ok(checks) = client.health_checks().await {
+                                    let now: Vec<(String, bool)> = checks.into_iter().map(|(n, ok, _)| (n, ok)).collect();
+                                    if app_health.send(now).await.is_err() {
+                                        break;
+                                    }
+                                }
+                            }
+                        });
+                    }
                     app.attach_cockpit(
                         std::sync::Arc::new(cellrix_transport::anaphase_client::HttpAnaphaseClient::new(ep)),
                         std::time::Duration::from_secs(COCKPIT_POLL_SECS),
