@@ -6,6 +6,33 @@ use crate::FocusManager;
 
 /// 取前 `n` 个**字符**（不加省略号）。用于 id / hash 这类短标签：
 /// 屏幕上要的是"前几个字"，而 `&s[..n]` 是"前几个字节"——后者遇到中文会 panic。
+/// **按显示宽度折行，续行挂缩进**（`indent` 与首行前缀等宽）。
+///
+/// 为什么自己折：`ratatui` 的 wrap 只能顶格续行，聊天记录里续行与"谁说的"错位，
+/// 读者分不清那是同一句的下一行还是下一条。中文按**列**算（`unicode-width`），不按字符数。
+pub(crate) fn wrap_with_indent(text: &str, width: usize, indent: &str) -> Vec<String> {
+    use unicode_width::UnicodeWidthChar;
+    let mut rows: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut used = 0usize;
+    for ch in text.chars() {
+        let w = UnicodeWidthChar::width(ch).unwrap_or(0);
+        if used + w > width && !cur.is_empty() {
+            rows.push(std::mem::take(&mut cur));
+            used = 0;
+        }
+        cur.push(ch);
+        used += w;
+    }
+    if !cur.is_empty() || rows.is_empty() {
+        rows.push(cur);
+    }
+    rows.into_iter()
+        .enumerate()
+        .map(|(i, r)| if i == 0 { r } else { format!("{indent}{r}") })
+        .collect()
+}
+
 pub(crate) fn take_chars(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
@@ -184,7 +211,20 @@ mod hex_color_tests {
 
 #[cfg(test)]
 mod truncate_tests {
-    use super::truncate_chars;
+    use super::{truncate_chars, wrap_with_indent};
+
+    /// 折行：**按列**（中文 2 列）、续行挂缩进。反样本：把宽度当字符数 ⇒ 中文行会超宽。
+    #[test]
+    fn wrapping_counts_columns_and_indents_continuations() {
+        assert_eq!(wrap_with_indent("abcdef", 3, "  "), vec!["abc", "  def"]);
+        // 汉字各占 2 列 ⇒ 宽 4 只能放 2 个
+        assert_eq!(wrap_with_indent("中文测试", 4, ">> "), vec!["中文", ">> 测试"]);
+        // 放得下就一行，别乱加缩进
+        assert_eq!(wrap_with_indent("短", 10, "  "), vec!["短"]);
+        // 空串给一行空（不吞掉条目）
+        assert_eq!(wrap_with_indent("", 10, "  "), vec![""]);
+    }
+
 
     /// 按**字符**截断：中文不 panic，且不切在字节中间（旧实现 `&s[..40]` 会 panic）。
     #[test]

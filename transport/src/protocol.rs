@@ -8,6 +8,16 @@ use std::time::Duration;
 
 pub const DEFAULT_TIMEOUT_MS: u64 = 5000;
 
+/// 动作响应的等待上限：默认 5s，可用 `CELLRIX_ACTION_TIMEOUT_MS` 覆盖。
+/// 为什么要有这个口子（2026-12-06 实测）：云端模型一次回答常 7–15s，5s 硬上限会把
+/// **正在返回的答案**报成"无法连接 agent"（假失败比慢更糟）。
+pub fn action_timeout_ms() -> u64 {
+    std::env::var("CELLRIX_ACTION_TIMEOUT_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(DEFAULT_TIMEOUT_MS)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WireFormat {
     MessagePack,

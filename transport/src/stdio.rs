@@ -146,7 +146,7 @@ impl CapTransport for StdioTransport {
         let rx = self.response_rx.as_mut()
             .ok_or(TransportError::Protocol("transport not connected".to_string()))?;
         match tokio::time::timeout(
-            std::time::Duration::from_millis(DEFAULT_TIMEOUT_MS),
+            std::time::Duration::from_millis(crate::protocol::action_timeout_ms()),
             rx.recv(),
         )
         .await

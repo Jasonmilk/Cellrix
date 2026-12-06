@@ -96,22 +96,26 @@ impl<'a> Widget for InputBoxWidget<'a> {
                         .bg(self.ctx.theme.background)
                 }
             };
-            lines.push(ratatui::text::Line::from(vec![
-                ratatui::text::Span::styled(format!("{who} "), who_style),
-                ratatui::text::Span::styled(
-                    entry.ts.clone(),
-                    Style::default()
-                        .fg(self.ctx.theme.secondary)
-                        .bg(self.ctx.theme.background),
-                ),
-                ratatui::text::Span::raw("  "),
-                ratatui::text::Span::styled(
-                    entry.text.clone(),
-                    Style::default()
-                        .fg(self.ctx.theme.foreground)
-                        .bg(self.ctx.theme.background),
-                ),
-            ]));
+            // 前缀与正文分开：续行用**与前缀等宽的缩进**挂上去（同一句的下一行不冒充下一条）
+            let prefix = format!("{who} {}  ", entry.ts);
+            let indent = " ".repeat(unicode_width::UnicodeWidthStr::width(prefix.as_str()));
+            let text_w = (area.width as usize).saturating_sub(indent.len() + 2).max(8);
+            for (i, row) in crate::widgets::wrap_with_indent(&entry.text, text_w, &indent).into_iter().enumerate() {
+                let mut spans = Vec::new();
+                if i == 0 {
+                    spans.push(ratatui::text::Span::styled(format!("{who} "), who_style));
+                    spans.push(ratatui::text::Span::styled(
+                        entry.ts.clone(),
+                        Style::default().fg(self.ctx.theme.secondary).bg(self.ctx.theme.background),
+                    ));
+                    spans.push(ratatui::text::Span::raw("  "));
+                }
+                spans.push(ratatui::text::Span::styled(
+                    row.clone(),
+                    Style::default().fg(self.ctx.theme.foreground).bg(self.ctx.theme.background),
+                ));
+                lines.push(ratatui::text::Line::from(spans));
+            }
         }
 
         let input_text = if active {
@@ -152,10 +156,7 @@ impl<'a> Widget for InputBoxWidget<'a> {
             let tail_area = ratatui::layout::Rect { y: inner.y + inner.height - 2, height: 2, ..inner };
             let style = self.ctx.theme.style_default();
             /* 长消息**折行**（默认会按列硬截断 ⇒ 读不到后半句）。记录区自己折，不动数据。 */
-            Paragraph::new(Text::from(lines))
-                .style(style)
-                .wrap(ratatui::widgets::Wrap { trim: false })
-                .render(record_area, buf);
+            Paragraph::new(Text::from(lines)).style(style).render(record_area, buf);
             let pinned: Vec<_> = status_line.into_iter().rev().chain(input_line).collect();
             Paragraph::new(Text::from(pinned)).style(style).render(tail_area, buf);
         } else {

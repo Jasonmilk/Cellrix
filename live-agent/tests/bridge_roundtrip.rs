@@ -12,6 +12,8 @@ async fn a_message_round_trips_through_the_real_transport() {
         eprintln!("NEEDS-INPUT: anaphase 不可达（{endpoint}）⇒ 本判据此轮**未验**任何东西");
         return;
     }
+    // 云端模型一次回答常 7–15s：把等待上限调到 30s（**只影响本测试进程**）
+    std::env::set_var("CELLRIX_ACTION_TIMEOUT_MS", "30000");
     let bin = env!("CARGO_BIN_EXE_live-agent");
     let mut t = StdioTransport::new(bin, &["--mode".into(), "stdio".into()]).await.expect("spawn");
     let (manifest, mut events) = t.connect().await.expect("connect");
