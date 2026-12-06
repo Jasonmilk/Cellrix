@@ -25,21 +25,20 @@ async fn a_message_round_trips_through_the_real_transport() {
         })
         .await
         .expect("response");
-    match reply {
+    let reply_text = match reply {
         cellrix_protocol::ActionResponse::Success { message } => {
             assert!(!message.trim().is_empty(), "回复不能是空串");
             eprintln!("  回答: {message}");
+            message
         }
         other => panic!("必须成功返回：{other:?}"),
-    }
-    // 事件流里必须出现过流式正文（不是只有收尾）
-    let mut saw_text = false;
-    for _ in 0..40 {
-        match tokio::time::timeout(std::time::Duration::from_millis(200), futures_util::StreamExt::next(&mut events)).await {
-            Ok(Some(Ok(cellrix_protocol::AgentEvent::TextMessageContent { .. }))) => saw_text = true,
-            Ok(Some(Ok(_))) => {}
-            _ => break,
-        }
-    }
-    assert!(saw_text, "流式正文必须出现在事件流里");
+    };
+    /* **不上屏推理计划**（2026-12-06 决定）：delta 是 `{"calls":[…]}` 计划，答案在 `reply` 里。
+     * 判据改为"回复必须是人能读的答案，不是计划 JSON"。反样本：把 answer 选择改回 `full` ⇒ 红。 */
+    let text = match reply_text.as_str() {
+        t if t.trim_start().starts_with('{') => panic!("回复不得是推理计划 JSON：{t}"),
+        t => t,
+    };
+    assert!(!text.trim().is_empty());
+    let _ = &mut events;
 }

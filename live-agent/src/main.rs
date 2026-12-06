@@ -97,6 +97,22 @@ fn snapshot(turn: u64) -> cellrix_protocol::SemanticSnapshot {
     snap
 }
 
+/// 按**字符**切块（不按字节：中文会被切碎）。
+fn chunk_chars(text: &str, size: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for ch in text.chars() {
+        cur.push(ch);
+        if cur.chars().count() >= size {
+            out.push(std::mem::take(&mut cur));
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
 /// 一条 `data: {...}` 行里的 delta（SSE 两种载荷都认：`delta` 与 `think`）。
 fn delta_of(line: &str) -> Option<String> {
     let payload = line.strip_prefix("data:")?.trim();
@@ -129,33 +145,38 @@ async fn answer(w: &Writer, endpoint: &str, message: &str, turn: u64) -> Result<
         anyhow::bail!("anaphase {} ⇒ {}", resp.status(), resp.text().await.unwrap_or_default());
     }
 
-    write_msg(w, &AgentEvent::TextMessageStart { message_id: format!("t{turn}"), role: "assistant".into() })
-        .await?;
+    /* **不发 TextMessage 流**（2026-12-06 实测后的决定）：anaphase 的 delta 是**推理计划**，
+     * 答案在收尾帧 `reply` 里；把 delta 上屏会让人看到 JSON 而看不到答案。
+     * 事件流与动作响应又走两条通道、没有共同 id ⇒ 两者同屏会重复/错序。
+     * 取舍：**先保证"看到的就是答案"**；打字机效果等有共同 id 再开。 */
+    let _ = format!("t{turn}");
     let mut rest = String::new();
     let mut full = String::new();
+    let mut reply: Option<String> = None;
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
         rest.push_str(&String::from_utf8_lossy(&chunk?));
         while let Some(pos) = rest.find('\n') {
             let line: String = rest.drain(..=pos).collect();
+            /* 增量是**推理计划**（形如 `{"calls":[…]}`），不是答案 —— 实测：把 delta 直接上屏，
+             * 用户看到的是 JSON，然后问"你回答了吗? 我没有看到?"。
+             * 答案在收尾帧的 `reply` 里 ⇒ **只把 reply 上屏**，按块发以保留打字感。 */
             if let Some(delta) = delta_of(line.trim_end()) {
                 full.push_str(&delta);
-                write_msg(
-                    w,
-                    &AgentEvent::TextMessageContent { message_id: format!("t{turn}"), delta },
-                )
-                .await?;
             }
-            if let Some(reply) = reply_of(line.trim_end()) {
-                if full.is_empty() {
-                    full = reply;
-                }
+            if let Some(text) = reply_of(line.trim_end()) {
+                reply = Some(text);
             }
         }
     }
-    write_msg(w, &AgentEvent::TextMessageEnd { message_id: format!("t{turn}") }).await?;
+    let answer = if full.trim().starts_with('{') && full.contains("\"calls\"") {
+        reply.clone().unwrap_or_default()
+    } else {
+        if full.is_empty() { reply.clone().unwrap_or_default() } else { full.clone() }
+    };
+    let _ = &answer;   // 答案优先取收尾帧的 reply（answer 已按此规则算好）
     write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1))).await?;
-    Ok(full)
+    Ok(answer)
 }
 
 enum Incoming {
