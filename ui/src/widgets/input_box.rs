@@ -144,7 +144,11 @@ impl<'a> Widget for InputBoxWidget<'a> {
             let record_area = ratatui::layout::Rect { height: inner.height - 2, ..inner };
             let tail_area = ratatui::layout::Rect { y: inner.y + inner.height - 2, height: 2, ..inner };
             let style = self.ctx.theme.style_default();
-            Paragraph::new(Text::from(lines)).style(style).render(record_area, buf);
+            /* 长消息**折行**（默认会按列硬截断 ⇒ 读不到后半句）。记录区自己折，不动数据。 */
+            Paragraph::new(Text::from(lines))
+                .style(style)
+                .wrap(ratatui::widgets::Wrap { trim: false })
+                .render(record_area, buf);
             let pinned: Vec<_> = status_line.into_iter().rev().chain(input_line).collect();
             Paragraph::new(Text::from(pinned)).style(style).render(tail_area, buf);
         } else {
