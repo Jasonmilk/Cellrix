@@ -375,7 +375,14 @@ fn make_snapshot() -> SemanticSnapshot {
             "text": cellrix_protocol::AgentEvent::tool_trail_lines(&trail_events()).join("\n"),
         }),
     );
-    let mut button = IntentApplier::node("button_1", NodeType::ActionButton, "Scrape", serde_json::json!({"action_id": "scrape"}));
+    /* chat 区必须是 **needs_input** 动作节点：`Enter` 一到，渲染器就把它画成输入框（对话记录 + 输入行）。
+     * 没有它，打字无处显示 —— 实测：沙盒里"键入 ping，屏幕无变化"。 */
+    let mut button = IntentApplier::node(
+        "button_1",
+        NodeType::ActionButton,
+        "Send",
+        serde_json::json!({"text": "Type a message, then Enter", "needs_input": true}),
+    );
     /* 三个节点各自声明槽位：显式网格的槽位名与类型启发式不同名，
      * 不声明就会全部落到"第一个槽位"（实测过的静默降级）。 */
     IntentApplier::set_slot_binding(&mut tree, Some("sidebar".into()));
