@@ -69,7 +69,12 @@ impl<'a> Widget for InputBoxWidget<'a> {
         /* 记录比可见行多时**说出丢了多少**（"跳过必须被计数"，不静默截断）。 */
         /* 窗口 = 从"底 − scroll"往上取 `second` 条；`older` 只报**还看不见**的条数。 */
         // **夹紧**：窗口高度变化时旧偏移可能超过可滚量 ⇒ 会露出空白记录区。显示层夹紧，不改状态。
-        let scroll = self.chat.scroll.min(self.chat.history.len().saturating_sub(record_rows));
+        let mut scroll = self.chat.scroll.min(self.chat.history.len().saturating_sub(record_rows));
+        /* 刚发出的一句（末条是"你"）⇒ **贴底**：否则用户在自己翻着旧记录时发话，
+         * 看不到自己的消息，也看不到回复（对话式界面的通行行为）。只影响显示，不改偏移状态。 */
+        if matches!(self.chat.history.last().map(|e| e.who), Some(crate::app::state::ChatWho::Driver)) {
+            scroll = 0;
+        }
         let end = self.chat.history.len().saturating_sub(scroll);
         let older = end.saturating_sub(record_rows);
         let mut second = record_rows;
