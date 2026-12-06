@@ -338,8 +338,10 @@ fn make_manifest() -> CapabilityManifest {
                             GridSlot { id: "conversation".into(), constraint: SlotConstraint::Percentage(75.0), columns: Vec::new() },
                         ],
                     },
-                    GridSlot { id: "trajectory".into(), constraint: SlotConstraint::FixedLines(6), columns: Vec::new() },
-                    GridSlot { id: "chat".into(), constraint: SlotConstraint::FixedLines(6), columns: Vec::new() },
+                    GridSlot { id: "trajectory".into(), constraint: SlotConstraint::FixedLines(4), columns: Vec::new() },
+                    /* 对话带 12 行：边框+输入+状态占 5，剩 7 行给记录（一轮 2 行）⇒ **3 轮可见**。
+                     * 旧值 6 ⇒ 记录只剩 2 行 ⇒ 只看得见最后一轮（读数见提交说明）。 */
+                    GridSlot { id: "chat".into(), constraint: SlotConstraint::FixedLines(12), columns: Vec::new() },
                 ],
             }),
         }),

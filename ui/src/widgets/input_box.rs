@@ -63,7 +63,17 @@ impl<'a> Widget for InputBoxWidget<'a> {
         let record_rows = inner_h.saturating_sub(2);
 
         let mut lines: Vec<ratatui::text::Line> = Vec::new();
-        let tail: Vec<_> = self.chat.history.iter().rev().take(record_rows).collect();
+        /* 记录比可见行多时**说出丢了多少**（"跳过必须被计数"，不静默截断）。 */
+        let older = self.chat.history.len().saturating_sub(record_rows);
+        let mut second = record_rows;
+        if older > 0 {
+            lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
+                format!("… 更早 {older} 条未显示"),
+                self.ctx.theme.style_secondary(),
+            )));
+            second = record_rows.saturating_sub(1);
+        }
+        let tail: Vec<_> = self.chat.history.iter().rev().take(second).collect();
         for entry in tail.iter().rev() {
             let who = match entry.who {
                 crate::app::state::ChatWho::Driver => "你",
