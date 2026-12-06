@@ -599,6 +599,7 @@ mod tests {
             buffer: "hel",
             last_response: Some("pong"),
             input_active: true,
+            scroll: 0,
         };
 
         let mut renderer = Renderer::new();
@@ -645,6 +646,7 @@ mod tests {
             buffer: "",
             last_response: Some("pong"),
             input_active: false,
+            scroll: 0,
         };
         let mut renderer = Renderer::new();
 

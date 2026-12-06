@@ -64,16 +64,18 @@ impl<'a> Widget for InputBoxWidget<'a> {
 
         let mut lines: Vec<ratatui::text::Line> = Vec::new();
         /* 记录比可见行多时**说出丢了多少**（"跳过必须被计数"，不静默截断）。 */
-        let older = self.chat.history.len().saturating_sub(record_rows);
+        /* 窗口 = 从"底 − scroll"往上取 `second` 条；`older` 只报**还看不见**的条数。 */
+        let end = self.chat.history.len().saturating_sub(self.chat.scroll);
+        let older = end.saturating_sub(record_rows);
         let mut second = record_rows;
         if older > 0 {
             lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
-                format!("… 更早 {older} 条未显示"),
+                format!("… 更早 {older} 条未显示（PgUp/PgDn 翻）"),
                 self.ctx.theme.style_secondary(),
             )));
             second = record_rows.saturating_sub(1);
         }
-        let tail: Vec<_> = self.chat.history.iter().rev().take(second).collect();
+        let tail: Vec<_> = self.chat.history.iter().take(end).rev().take(second).collect();
         for entry in tail.iter().rev() {
             let who = match entry.who {
                 crate::app::state::ChatWho::Driver => "你",

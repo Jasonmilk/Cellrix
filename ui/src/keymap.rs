@@ -117,6 +117,21 @@ mod tests {
     }"#;
 
     #[test]
+    fn pageup_is_declared_in_the_default_document() {
+        use cellrix_protocol::InteractionMode;
+        let km = KeyMap::default_map();
+        for (code, want) in [
+            (crossterm::event::KeyCode::PageUp, "scroll_back"),
+            (crossterm::event::KeyCode::PageDown, "scroll_forward"),
+        ] {
+            assert_eq!(
+                km.action_for(InteractionMode::Normal, &code, crossterm::event::KeyModifiers::NONE),
+                Some(want)
+            );
+        }
+    }
+
+    #[test]
     fn swapping_the_data_changes_the_keys() {
         let a = KeyMap::default_map();
         let b = KeyMap::from_json(SWAPPED).unwrap();

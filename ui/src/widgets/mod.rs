@@ -114,6 +114,8 @@ pub struct ChatUiState<'a> {
     pub buffer: &'a str,
     pub last_response: Option<&'a str>,
     pub input_active: bool,
+    /// 记录向上翻了多少行（0 = 贴底）。**视图参数**，由 App 持有，不进 `AppState`。
+    pub scroll: usize,
 }
 
 #[allow(dead_code)]

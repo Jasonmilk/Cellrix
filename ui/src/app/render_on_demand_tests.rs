@@ -269,6 +269,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         interaction_mode: cellrix_protocol::InteractionMode::Normal,
         mode_sink: None,
         tool_names: std::collections::HashMap::new(),
+        chat_scroll: 0,
         manifest: cellrix_protocol::CapabilityManifest {
             agent_name: "test".into(),
             version: "0".into(),

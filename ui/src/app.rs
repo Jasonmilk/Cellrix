@@ -56,6 +56,8 @@ pub struct App {
     /// 于是状态栏收尾只写得出 `[tool:c1] ended` —— 读了却不知道是哪个工具结束。
     /// 它不属事实面（事实在事件流里），丢了最多少一个名字 ⇒ 放 App，不进 `AppState`。
     pub tool_names: std::collections::HashMap<String, String>,
+    /// 对话记录的滚动量（0 = 贴底）。**可丢弃视图状态** ⇒ 放 App，不进 `AppState`。
+    pub chat_scroll: usize,
     /// 模式事件的序号（单调；append-only）。
 
     pub heartbeat_timeout: Duration,
@@ -231,6 +233,7 @@ impl App {
             mode_sink: None, // 由 `set_mode_sink` 显式注入；**默认不写**
             manifest: manifest.clone(),
             tool_names: std::collections::HashMap::new(),
+            chat_scroll: 0,
 
             heartbeat_timeout: Duration::from_secs(DEFAULT_HEARTBEAT_TIMEOUT_SECS),
         })
@@ -496,6 +499,21 @@ impl App {
                                  * 都改可见状态（`active_view` / `interaction_mode` / `last_response`）
                                  * ⇒ 必须落到本轮 draw，**不得 continue**（2026-12-04 件丑·格 A）。 */
                                 let mut handled = false;
+                                let scroll = self.keymap_data.action_for(
+                                    self.interaction_mode, &key.code, key.modifiers,
+                                );
+                                match scroll {
+                                    Some("scroll_back") => {
+                                        let n = self.state.chat_history().len();
+                                        self.chat_scroll = (self.chat_scroll + 2).min(n);
+                                        handled = true;
+                                    }
+                                    Some("scroll_forward") => {
+                                        self.chat_scroll = self.chat_scroll.saturating_sub(2);
+                                        handled = true;
+                                    }
+                                    _ => {}
+                                }
                                 if let Some(action) = self.keymap_data.action_for(
                                     self.interaction_mode, &key.code, key.modifiers,
                                 ) {
@@ -701,6 +719,7 @@ impl App {
                         buffer: &self.state.input_buffer(),
                         last_response: self.state.last_response(),
                         input_active: self.state.chat_focused(),
+                        scroll: self.chat_scroll,
                     };
                     #[cfg(test)]
                     {
