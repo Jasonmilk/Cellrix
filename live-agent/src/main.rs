@@ -76,13 +76,13 @@ fn manifest() -> CapabilityManifest {
     }
 }
 
-fn snapshot(turn: u64, plan: &str) -> cellrix_protocol::SemanticSnapshot {
+fn snapshot(turn: u64, plan: &str, model: &str) -> cellrix_protocol::SemanticSnapshot {
     let mut snap = IntentApplier::snapshot("ready");
     let mut tree = IntentApplier::node(
         "tree_1",
         NodeType::StateTree,
         "Session",
-        serde_json::json!({ "branches": ["anaphase", "coder-3b", format!("turn {turn}")] }),
+        serde_json::json!({ "branches": ["anaphase", if model.is_empty() { "（未报告）" } else { model }, format!("turn {turn}")] }),
     );
     IntentApplier::set_slot_binding(&mut tree, Some("sidebar".into()));
     let mut chat = IntentApplier::node(
@@ -140,6 +140,12 @@ fn delta_of(line: &str) -> Option<String> {
     None
 }
 
+/// 收尾帧里的 `model`（**上游自报**，ADR-0036：物理模型名不来自配置）。
+fn model_of(line: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
+    v.get("model").and_then(|m| m.as_str()).map(str::to_string)
+}
+
 fn reply_of(line: &str) -> Option<String> {
     let payload = line.strip_prefix("data:")?.trim();
     let v: serde_json::Value = serde_json::from_str(payload).ok()?;
@@ -149,6 +155,7 @@ fn reply_of(line: &str) -> Option<String> {
 async fn answer(
     w: &Writer,
     plan_slot: &std::sync::Arc<Mutex<String>>,
+    model_slot: &std::sync::Arc<Mutex<String>>,
     endpoint: &str,
     message: &str,
     turn: u64,
@@ -171,6 +178,7 @@ async fn answer(
     let mut rest = String::new();
     let mut full = String::new();
     let mut reply: Option<String> = None;
+    let mut model: Option<String> = None;
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
         rest.push_str(&String::from_utf8_lossy(&chunk?));
@@ -185,6 +193,9 @@ async fn answer(
             if let Some(text) = reply_of(line.trim_end()) {
                 reply = Some(text);
             }
+            if let Some(name) = model_of(line.trim_end()) {
+                model = Some(name);
+            }
         }
     }
     let answer = if full.trim().starts_with('{') && full.contains("\"calls\"") {
@@ -194,7 +205,11 @@ async fn answer(
     };
     let _ = &answer;   // 答案优先取收尾帧的 reply（answer 已按此规则算好）
     *plan_slot.lock().await = full.trim().to_string();
-    write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full))).await?;
+    if let Some(name) = &model {
+        *model_slot.lock().await = name.clone();
+    }
+    let who = model.unwrap_or_default();
+    write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full, &who))).await?;
     Ok(answer)
 }
 
@@ -235,8 +250,10 @@ async fn main() -> Result<()> {
     writer.lock().await.flush().await?;
     let plan: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
     let plan_for_ticker = std::sync::Arc::clone(&plan);
+    let model_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
+    let ticker_model = std::sync::Arc::clone(&model_slot);
     write_msg(&writer, &AgentEvent::Manifest(manifest())).await?;
-    write_msg(&writer, &AgentEvent::Snapshot(snapshot(0, ""))).await?;
+    write_msg(&writer, &AgentEvent::Snapshot(snapshot(0, "", ""))).await?;
 
     let beat = std::sync::Arc::clone(&writer);
     tokio::spawn(async move {
@@ -259,7 +276,8 @@ async fn main() -> Result<()> {
         loop {
             tick.tick().await;
             let text = ticker_plan.lock().await.clone();
-            if write_msg(&ticker, &AgentEvent::Snapshot(snapshot(0, &text))).await.is_err() {
+            let who = ticker_model.lock().await.clone();
+            if write_msg(&ticker, &AgentEvent::Snapshot(snapshot(0, &text, &who))).await.is_err() {
                 break;
             }
         }
@@ -298,7 +316,7 @@ async fn main() -> Result<()> {
         }
         eprintln!("[live-agent] 收到请求 action={} message={:?}", req.action_id, message.chars().take(20).collect::<String>());
         turn += 1;
-        let answer = answer(&writer, &plan, &endpoint, &message, turn).await;
+        let answer = answer(&writer, &plan, &model_slot, &endpoint, &message, turn).await;
         let resp = match answer {
             Ok(text) => ActionResponse::Success { message: text },
             Err(e) => ActionResponse::Failure { error: format!("anaphase: {e}"), recoverable: true },
