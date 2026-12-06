@@ -584,6 +584,68 @@ mod tests {
         s
     }
 
+    /// **对话面板的底色必须与其它面板同源**（2026-12-06）：拆"记录/输入/状态"三块时漏掉了
+    /// `style_default()`，内区退回终端默认色 ⇒ 在真终端里那一格"格格不入"。
+    /// 判据：两块面板**空白格**的 `bg` 逐字相等。反样本：对话内区不设 style ⇒ 必然不等。
+    #[test]
+    fn the_chat_panel_paints_the_same_background_as_its_neighbours() {
+        use cellrix_protocol::{GridDefinition, GridSlot, IntentApplier, NodeType, SlotConstraint};
+        let mut snap = IntentApplier::snapshot("ready");
+        let mut tree = IntentApplier::node("tree_1", NodeType::StateTree, "Tree", serde_json::json!({"branches": ["a"]}));
+        IntentApplier::set_slot_binding(&mut tree, Some("sidebar".into()));
+        let mut chat = IntentApplier::node(
+            "chat_1",
+            NodeType::ActionButton,
+            "Chat",
+            serde_json::json!({"text": "hi", "needs_input": true, "action_id": "x"}),
+        );
+        IntentApplier::set_slot_binding(&mut chat, Some("chat".into()));
+        IntentApplier::push_node(&mut snap, tree);
+        IntentApplier::push_node(&mut snap, chat);
+        let manifest = cellrix_protocol::CapabilityManifest {
+            agent_name: "bg".into(),
+            version: "0".into(),
+            actions: vec![],
+            layout_hints: Some(cellrix_protocol::LayoutHints {
+                preferred_panels: vec![],
+                grid: Some(GridDefinition {
+                    rows: vec![GridSlot {
+                        id: "middle".into(),
+                        constraint: SlotConstraint::Percentage(100.0),
+                        columns: vec![
+                            GridSlot { id: "sidebar".into(), constraint: SlotConstraint::Percentage(40.0), columns: vec![] },
+                            GridSlot { id: "chat".into(), constraint: SlotConstraint::Percentage(60.0), columns: vec![] },
+                        ],
+                    }],
+                }),
+            }),
+        };
+        let history = vec![crate::app::state::ChatEntry {
+            who: crate::app::state::ChatWho::Driver,
+            ts: "12:00".into(),
+            text: "hi".into(),
+        }];
+        let chat_state = ChatUiState { history: &history, buffer: "", last_response: None, input_active: false, scroll: 0 };
+        let backend = TestBackend::new(80, 20);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let focus = FocusManager::default();
+        let mut r = Renderer::new();
+        terminal
+            .draw(|f| {
+                let _ = r.render(f, &snap, Some(&manifest), (80, 20), &focus, HashMap::new(), None, None, false, Some(&chat_state));
+            })
+            .unwrap();
+        let buf = terminal.backend().buffer();
+        let w = 80usize;
+        let px = |x: u16, y: u16| buf.content[y as usize * w + x as usize].bg;
+        // 两块面板的**空白格**：左栏右下、右栏左下（都不画字）
+        assert_eq!(
+            px(2, 13),
+            px(50, 13),
+            "对话面板底色必须与侧栏同色（漏 style_default 就是这里不等）"
+        );
+    }
+
     #[test]
     fn needs_input_action_renders_input_box_not_plain_button() {
         let snapshot = tree();

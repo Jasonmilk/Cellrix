@@ -143,14 +143,17 @@ impl<'a> Widget for InputBoxWidget<'a> {
         if inner.height >= 3 {
             let record_area = ratatui::layout::Rect { height: inner.height - 2, ..inner };
             let tail_area = ratatui::layout::Rect { y: inner.y + inner.height - 2, height: 2, ..inner };
-            Paragraph::new(Text::from(lines)).render(record_area, buf);
+            let style = self.ctx.theme.style_default();
+            Paragraph::new(Text::from(lines)).style(style).render(record_area, buf);
             let pinned: Vec<_> = status_line.into_iter().rev().chain(input_line).collect();
-            Paragraph::new(Text::from(pinned)).render(tail_area, buf);
+            Paragraph::new(Text::from(pinned)).style(style).render(tail_area, buf);
         } else {
             let mut all = lines;
             all.extend(input_line);
             all.extend(status_line);
-            Paragraph::new(Text::from(all)).render(inner, buf);
+            Paragraph::new(Text::from(all))
+                .style(self.ctx.theme.style_default())
+                .render(inner, buf);
         }
     }
 }
