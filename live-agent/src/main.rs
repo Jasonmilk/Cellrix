@@ -100,7 +100,10 @@ fn snapshot(turn: u64, plan: &str, model: &str) -> cellrix_protocol::SemanticSna
         "trail_1",
         NodeType::TextPanel,
         "Plan",
-        serde_json::json!({ "text": if plan.is_empty() { "（本轮还没有计划）" } else { plan } }),
+        serde_json::json!({
+            /* 只有**真计划**才进这一带；直接回答时流里没有计划，别把答案再抄一遍 */
+            "text": if plan.contains("\"calls\"") { plan } else { "（本轮无计划：模型直接回答）" }
+        }),
     );
     IntentApplier::set_slot_binding(&mut trail, Some("trajectory".into()));
     IntentApplier::push_node(&mut snap, tree);
