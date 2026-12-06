@@ -62,10 +62,9 @@ pub struct AppState {
     /// target action id while typing, the typed buffer, and the last
     /// action response (the Helix reply) for display.
     input_action: Option<String>,
-    /// Chat box focus: the input panel of the focused `needs_input` action
-    /// button (send_message). Typed chars go to `input_buffer`, Enter sends,
-    /// Esc blurs (draft kept). Always rendered as a fixed box at the bottom.
-    chat_focused: bool,
+    /// Chat box focus 是 **派生量**：`input_action.is_some()`（2026-12-06）。
+    /// 以前它是独立布尔，两旗可以不一致 ⇒ 实测「`needs_input` 打开输入态时只设了
+    /// `input_action`、没设 `chat_focused`」⇒ 打字进了缓冲却**屏上不显示**。
     input_buffer: String,
     /// Conversation record — the same message flow the WebUI renders
     /// (who + timestamp + text), so TUI and WebUI stay isomorphic.
@@ -99,7 +98,7 @@ impl AppState {
     pub(crate) fn prove_track_mut(&mut self) -> &mut ProveTrackViewState { &mut self.prove_track }
     pub(crate) fn input_buffer_mut(&mut self) -> &mut String { &mut self.input_buffer }
     pub(crate) fn chat_history_mut(&mut self) -> &mut Vec<ChatEntry> { &mut self.chat_history }
-    pub fn chat_focused(&self) -> bool { self.chat_focused }
+    pub fn chat_focused(&self) -> bool { self.input_action.is_some() }
     pub(crate) fn set_snapshot_inner(&mut self, v: Option<SemanticSnapshot>) { self.snapshot = v; }
     pub(crate) fn set_active_view_inner(&mut self, v: ActiveView) { self.active_view = v; }
     pub(crate) fn set_error_inner(&mut self, v: Option<String>) { self.error = v; }
@@ -107,7 +106,6 @@ impl AppState {
     pub(crate) fn set_last_heartbeat_inner(&mut self, v: Instant) { self.last_heartbeat = v; }
     pub(crate) fn set_last_response_inner(&mut self, v: Option<String>) { self.last_response = v; }
     pub(crate) fn set_input_action_inner(&mut self, v: Option<String>) { self.input_action = v; }
-    pub(crate) fn set_chat_focused_inner(&mut self, v: bool) { self.chat_focused = v; }
     pub fn is_zen_mode(&self) -> bool { self.is_zen_mode }
     pub fn mouse_capture(&self) -> bool { self.mouse_capture }
     pub fn pending_chat(&self) -> bool { self.pending_chat }
@@ -162,7 +160,6 @@ impl AppState {
             active_agents,
             current_agent,
             input_action: None,
-            chat_focused: false,
             input_buffer: String::new(),
             chat_history: Vec::new(),
             last_response: None,
@@ -212,10 +209,10 @@ mod tests {
 
     #[test]
     fn input_lifecycle_is_plain_fields() {
+        // 焦点是**派生量**：`input_action` 一置上就"在输入"，一清掉就"离开输入"。
         let mut state = AppState::new("test-agent".to_string());
         // opening the input for an action + typing is pure field state
         crate::app::writers::set_input_action(&mut state, Some("send_message".to_string()));
-        crate::app::writers::set_chat_focused(&mut state, true);
         crate::app::writers::push_input_str(&mut state, "hi helix");
         assert_eq!(state.input_action().as_deref(), Some("send_message"));
         assert!(state.chat_focused());
@@ -236,8 +233,7 @@ mod tests {
         assert!(state.chat_focused());
         assert_eq!(state.chat_history().len(), 2);
         assert_eq!(state.last_response().as_deref(), Some("hello driver"));
-        // blur: draft is kept, focus released
-        crate::app::writers::set_chat_focused(&mut state, false);
+        // blur: draft is kept, focus released（**只有一件事可做**：清 input_action）
         crate::app::writers::set_input_action(&mut state, None);
         assert!(!state.chat_focused());
     }

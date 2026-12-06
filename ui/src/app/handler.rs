@@ -130,7 +130,6 @@ impl InputHandler {
                     if message.trim().is_empty() {
                         crate::app::writers::set_last_response(&mut state, Some("（先输入内容，再按 Enter 发送）".to_string()));
                         crate::app::writers::set_input_action(&mut state, Some(action_id.clone()));
-                        crate::app::writers::set_chat_focused(&mut state, true);
                         return Ok(None);
                     }
                     // Driver message enters the conversation record first
@@ -168,13 +167,11 @@ impl InputHandler {
                     }
                     // Stay focused: the next Enter sends the next message.
                     crate::app::writers::set_input_action(&mut state, Some(action_id.clone()));
-                    crate::app::writers::set_chat_focused(&mut state, true);
                     return Ok(None);
                 }
                 KeyCode::Esc => {
                     // Blur the box; keep the draft so Esc is not destructive.
                     crate::app::writers::set_input_action(&mut state, None);
-                    crate::app::writers::set_chat_focused(&mut state, false);
                     return Ok(None);
                 }
                 _ => {}
@@ -264,7 +261,6 @@ impl InputHandler {
             };
             if !button_selected {
                 crate::app::writers::set_input_action(&mut state, Some("send_message".to_string()));
-                crate::app::writers::set_chat_focused(&mut state, true);
                 return Ok(None);
             }
         }
@@ -714,7 +710,6 @@ mod tests {
     async fn line_editing_keys_do_what_terminal_users_expect() {
         let mut state = AppState::new("t".to_string());
         crate::app::writers::set_input_action(&mut state, Some("send_message".to_string()));
-        crate::app::writers::set_chat_focused(&mut state, true);
         let mut transport: Box<dyn CapTransport> = Box::new(RecordingTransport {
             sent: Arc::new(StdMutex::new(Vec::new())),
         });
@@ -768,7 +763,6 @@ mod tests {
         // typing needs no Enter arm.
         let mut state = AppState::new("t".to_string());
         crate::app::writers::set_input_action(&mut state, Some("send_message".to_string()));
-        crate::app::writers::set_chat_focused(&mut state, true);
         assert!(state.pending_chat());
         let sent = Arc::new(StdMutex::new(Vec::new()));
         let mut transport: Box<dyn CapTransport> = Box::new(RecordingTransport { sent: sent.clone() });

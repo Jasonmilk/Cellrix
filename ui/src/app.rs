@@ -390,7 +390,6 @@ impl App {
                                     if !action_id.is_empty() {
                                         crate::app::writers::focus_manager_mut(&mut self.state).active_focus_id = Some(node.id().to_string());
                                         crate::app::writers::set_input_action(&mut self.state, Some(action_id));
-                                        crate::app::writers::set_chat_focused(&mut self.state, true);
                                     }
                                 }
                             }

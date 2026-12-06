@@ -56,7 +56,6 @@ pub fn set_current_agent(state: &mut AppState, v: Option<String>) { state.set_cu
 pub fn set_last_heartbeat(state: &mut AppState, v: std::time::Instant) { state.set_last_heartbeat_inner(v); }
 pub fn set_last_response(state: &mut AppState, v: Option<String>) { state.set_last_response_inner(v); }
 pub fn set_input_action(state: &mut AppState, v: Option<String>) { state.set_input_action_inner(v); }
-pub fn set_chat_focused(state: &mut AppState, v: bool) { state.set_chat_focused_inner(v); }
 
 /// 取走当前输入缓冲（发送时用；**只有这里能取**）。
 pub fn take_input_buffer(state: &mut AppState) -> String { std::mem::take(state.input_buffer_mut()) }
