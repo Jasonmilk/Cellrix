@@ -104,10 +104,10 @@ fn snapshot(turn: u64, plan: &str, model: &str, memory: &str) -> cellrix_protoco
     let mut trail = IntentApplier::node(
         "trail_1",
         NodeType::TextPanel,
-        "Plan",
+        "过程（思考 / 计划）",
         serde_json::json!({
-            /* 只有**真计划**才进这一带；直接回答时流里没有计划，别把答案再抄一遍 */
-            "text": if plan.contains("\"calls\"") { plan } else { "（本轮无计划：模型直接回答）" }
+            /* 轨迹带 = 过程（思考 + 计划）。没有过程就**明说没有**，不假装。 */
+            "text": if plan.is_empty() { "（本轮没有可显示的过程）" } else { plan }
         }),
     );
     IntentApplier::set_slot_binding(&mut trail, Some("trajectory".into()));
@@ -118,6 +118,12 @@ fn snapshot(turn: u64, plan: &str, model: &str, memory: &str) -> cellrix_protoco
 }
 
 /// 按**字符**切块（不按字节：中文会被切碎）。
+/// 取文本尾部 n 个**字符**（不按字节切，中文安全）。
+fn tail_chars(s: &str, n: usize) -> String {
+    let v: Vec<char> = s.chars().collect();
+    v[v.len().saturating_sub(n)..].iter().collect()
+}
+
 fn chunk_chars(text: &str, size: usize) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -134,16 +140,17 @@ fn chunk_chars(text: &str, size: usize) -> Vec<String> {
 }
 
 /// 一条 `data: {...}` 行里的 delta（SSE 两种载荷都认：`delta` 与 `think`）。
+/// 思考片段（`think`）：**只进轨迹带**（"正在想什么"），不进对话记录、不进 plan。
+fn think_of(line: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
+    v.get("think").and_then(|t| t.as_str()).filter(|t| !t.is_empty()).map(str::to_string)
+}
+
 fn delta_of(line: &str) -> Option<String> {
     let payload = line.strip_prefix("data:")?.trim();
     let v: serde_json::Value = serde_json::from_str(payload).ok()?;
     if let Some(d) = v.get("delta").and_then(|d| d.as_str()) {
         return Some(d.to_string());
-    }
-    if let Some(d) = v.get("think").and_then(|d| d.as_str()) {
-        if !d.is_empty() {
-            return Some(d.to_string());
-        }
     }
     None
 }
@@ -183,6 +190,7 @@ async fn answer(
     model_slot: &std::sync::Arc<Mutex<String>>,
     job_slot: &std::sync::Arc<Mutex<Option<String>>>,
     mem_slot: &std::sync::Arc<Mutex<String>>,
+    think_slot: &std::sync::Arc<Mutex<String>>,
     endpoint: &str,
     message: &str,
     turn: u64,
@@ -235,6 +243,19 @@ async fn answer(
             if let Some(m) = memory_of(line.trim_end()) {
                 memory = Some(m);
             }
+            if let Some(t) = think_of(line.trim_end()) {
+                /* 思考是**过程**：只写轨迹带、随轮次覆盖；不拼进对话、不拼进计划。 */
+                let mut acc = think_slot.lock().await;
+                acc.push_str(&t);
+                *plan_slot.lock().await = format!("思考中: {}", tail_chars(&acc, 160));
+            }
+            if let Some(d) = delta_of(line.trim_end()) {
+                /* **实时进度**：模型还在吐字时，轨迹带要"看起来在动"（vendor 的 spinner 同义）。 */
+                let mut acc = think_slot.lock().await;
+                if acc.is_empty() {
+                    *plan_slot.lock().await = format!("生成中… 已收 {} 字", full.chars().count() + d.chars().count());
+                }
+            }
         }
     }
     let answer = if full.trim().starts_with('{') && full.contains("\"calls\"") {
@@ -243,7 +264,16 @@ async fn answer(
         if full.is_empty() { reply.clone().unwrap_or_default() } else { full.clone() }
     };
     let _ = &answer;   // 答案优先取收尾帧的 reply（answer 已按此规则算好）
-    *plan_slot.lock().await = full.trim().to_string();
+    /* 收尾：轨迹带 = **思考（最近一段）+ 计划**。两者都是"过程"，记录里不重复。 */
+    {
+        let think = think_slot.lock().await.clone();
+        let tail = tail_chars(&think, 160);
+        *plan_slot.lock().await = if full.contains("\"calls\"") {
+            format!("思考: {}\n计划: {}", tail.trim(), full.trim())
+        } else {
+            format!("思考: {}", tail.trim())
+        };
+    }
     if let Some(name) = &model {
         *model_slot.lock().await = name.clone();
     }
@@ -298,6 +328,7 @@ async fn main() -> Result<()> {
     let job_slot: std::sync::Arc<Mutex<Option<String>>> = std::sync::Arc::new(Mutex::new(None));
     let ticker_model = std::sync::Arc::clone(&model_slot);
     let mem_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
+    let think_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
     let ticker_mem = std::sync::Arc::clone(&mem_slot);
     write_msg(&writer, &AgentEvent::Manifest(manifest())).await?;
     write_msg(&writer, &AgentEvent::Snapshot(snapshot(0, "", "", ""))).await?;
@@ -366,7 +397,7 @@ async fn main() -> Result<()> {
         turn += 1;
         let prev_job = job_slot.lock().await.clone();
         let answer = answer(
-            &writer, &plan, &model_slot, &job_slot, &mem_slot, &endpoint, &message, turn, prev_job.as_deref(),
+            &writer, &plan, &model_slot, &job_slot, &mem_slot, &think_slot, &endpoint, &message, turn, prev_job.as_deref(),
         )
         .await;
         let resp = match answer {
