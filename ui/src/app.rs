@@ -524,7 +524,7 @@ impl App {
                                         if next == self.chat_scroll {
                                             crate::app::writers::set_last_response(
                                                 &mut self.state,
-                                                Some("（已到最早一条）".to_string()),
+                                                Some("[chat:earliest] 已到最早".to_string()),
                                             );
                                         }
                                         self.chat_scroll = next;
@@ -534,7 +534,7 @@ impl App {
                                         if self.chat_scroll == 0 {
                                             crate::app::writers::set_last_response(
                                                 &mut self.state,
-                                                Some("（已是最新一条）".to_string()),
+                                                Some("[chat:latest] 已在最新".to_string()),
                                             );
                                         }
                                         self.chat_scroll =
