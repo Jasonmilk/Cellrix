@@ -5,19 +5,19 @@
     "机制说明：本文件记录的是'什么时候确认过哪一组'，不是'永远正确的一组'。",
     "append-only 文件只记录'未被改写'的证据：首行哈希 + 至少多少行；增长是预期行为，改写才是违规。"
   ],
-  "recorded_at": "2026-12-05",
+  "recorded_at": "2026-12-06",
   "repos": [
     {
       "name": "Cellrix",
       "path": ".",
       "branch": "rs",
-      "sha": "4e37e2a27fa2979b3d8a44363145ade03626cf3a"
+      "sha": "65849ce5bd733974602b0bc8c80a34afe50cd49e"
     },
     {
       "name": "anaphase-helix",
       "path": "../anaphase-helix",
       "branch": "rs",
-      "sha": "bdcdbf353079edc3171e8a4179dde4fca47c0de2"
+      "sha": "0948e8a141d94ccd88d25b03bcd364a4c3c0840d"
     },
     {
       "name": "Tuck",
