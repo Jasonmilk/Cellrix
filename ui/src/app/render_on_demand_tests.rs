@@ -270,6 +270,8 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         mode_sink: None,
         tool_names: std::collections::HashMap::new(),
         chat_scroll: 0,
+        anaphase_configured: false,
+        tuck_configured: false,
         manifest: cellrix_protocol::CapabilityManifest {
             agent_name: "test".into(),
             version: "0".into(),

@@ -58,6 +58,10 @@ pub struct App {
     pub tool_names: std::collections::HashMap<String, String>,
     /// 对话记录的滚动量（0 = 贴底）。**可丢弃视图状态** ⇒ 放 App，不进 `AppState`。
     pub chat_scroll: usize,
+    /// 是否配置了 anaphase 投影源（灯用；不参与任何请求）
+    pub anaphase_configured: bool,
+    /// 是否配置了 Tuck 审计源（灯用）
+    pub tuck_configured: bool,
     /// 翻页步长（半屏量级）。**改动只需这一处**。
     /// 模式事件的序号（单调；append-only）。
 
@@ -238,6 +242,8 @@ impl App {
             manifest: manifest.clone(),
             tool_names: std::collections::HashMap::new(),
             chat_scroll: 0,
+            anaphase_configured: false,
+            tuck_configured: false,
 
             heartbeat_timeout: Duration::from_secs(DEFAULT_HEARTBEAT_TIMEOUT_SECS),
         })
@@ -787,7 +793,36 @@ impl App {
                 }
 
                 // Render Somatic Monasticism Status Bar (Monastic Indigo + Slate Gray)
-                let mut status_spans = vec![ratatui::text::Span::raw(" ACTIVE REGIME SENSORS: ")];
+                /* 三盏灯（2026-12-06）：把**已有读数**变成一眼可见 —— 不再"看起来正常"。
+                 * anaphase：有投影=绿；配了但还没数据=黄；出错=红。
+                 * tuck：有审计条目=蓝（签名/凭据链在位）；配了没数据=黄；错误=红。
+                 * mind：本轮记忆摘要含 nodes ⇒ 绿；明确 unreachable ⇒ 红；否则灰（没配）。 */
+                let mut status_spans = vec![ratatui::text::Span::raw(" ")];
+                {
+                    use crate::widgets::lights::Lamp;
+                    let anaphase = match (self.anaphase_configured, self.state.cockpit(), self.state.error()) {
+                        (false, _, _) => Lamp::Off,
+                        (true, Some(_), _) => Lamp::Ok,
+                        (true, None, Some(_)) => Lamp::Fail,
+                        (true, None, None) => Lamp::Connecting,
+                    };
+                    let tuck = match (self.tuck_configured, self.state.prove_track().error.as_deref(), self.state.prove_track().entries.len()) {
+                        (false, _, _) => Lamp::Off,
+                        (true, Some(_), _) => Lamp::Fail,
+                        (true, None, 0) => Lamp::Connecting,
+                        (true, None, _) => Lamp::Secure,
+                    };
+                    /* mind 的灯：本轮记忆摘要还没并进状态（**具名未接**）⇒ 一律灰，不冒充绿。 */
+                    let mind = Lamp::Off;
+                    for (name, lamp) in [("anaphase", anaphase), ("tuck", tuck), ("mind", mind)] {
+                        status_spans.push(ratatui::text::Span::styled(
+                            lamp.label(name),
+                            ratatui::style::Style::default().fg(lamp.color()),
+                        ));
+                    }
+                    status_spans.push(ratatui::text::Span::raw("│"));
+                }
+                status_spans.push(ratatui::text::Span::raw(" SENSORS: "));
                 for agent in self.state.active_agents() {
                     let is_current = self.state.current_agent() == Some(agent.as_str());
                     let style = if is_current {

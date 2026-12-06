@@ -1,3 +1,5 @@
+pub mod lights;
+
 use ratatui::widgets::Widget;
 use cellrix_protocol::{SemanticNode, NodeType};
 use crate::Theme;

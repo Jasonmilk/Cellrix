@@ -680,6 +680,7 @@ async fn main() -> anyhow::Result<()> {
             if enable_pollers {
                 // Candidate G: attach the cockpit poller when an endpoint is given.
                 if let Some(ep) = anaphase_endpoint.as_deref().filter(|s| !s.is_empty()) {
+                    app.anaphase_configured = true;
                     app.attach_cockpit(
                         std::sync::Arc::new(cellrix_transport::anaphase_client::HttpAnaphaseClient::new(ep)),
                         std::time::Duration::from_secs(COCKPIT_POLL_SECS),
@@ -693,6 +694,7 @@ async fn main() -> anyhow::Result<()> {
                     let client = std::sync::Arc::new(
                         cellrix_transport::tuck_audit_client::TuckAuditClient::new(ep, key),
                     );
+                    app.tuck_configured = true;
                     app.attach_prove_track(client, std::time::Duration::from_secs(PROVE_TRACK_POLL_SECS), tuck_limit);
                 }
             }
