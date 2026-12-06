@@ -80,6 +80,18 @@ pub fn pop_input_word(state: &mut AppState) {
 }
 pub fn push_input_str(state: &mut AppState, s: &str) { state.input_buffer_mut().push_str(s); }
 /// 会话记录（只有这里能追加）。
+/// 流式增量：追加到**最后一条 Helix 记录**（M-1 ② 的可见出口）。
+///
+/// 不新增状态：`message_id` 不落盘，靠"最后一条"定位——工具事件若插进来会打断这段流，
+/// 这条具名局限写在这里，等有真实交错再补标识。
+pub fn append_stream_delta(state: &mut AppState, delta: &str) {
+    if let Some(last) = state.chat_history_mut().last_mut() {
+        if last.who == super::state::ChatWho::Helix {
+            last.text.push_str(delta);
+        }
+    }
+}
+
 pub fn push_chat_entry(state: &mut AppState, entry: super::state::ChatEntry) { state.chat_history_mut().push(entry); }
 
 /// Snapshot 到达时的**唯一焦点决议入口**（2026-12-03 · 焦点契约补缝）。

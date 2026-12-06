@@ -82,6 +82,10 @@ async fn run_stdio() -> anyhow::Result<()> {
     for ev in trail_events() {
         write_event(&writer, ev, Endian::Le).await?;
     }
+    // 一段**流式回答**：正文必须能出现在对话记录里（否则 TUI 只有状态标记、没有字）
+    for ev in stream_events() {
+        write_event(&writer, ev, Endian::Le).await?;
+    }
 
     // 2. Spawn heartbeat task (BIND-19 19s prime number interval)
     let heartbeat_writer = Arc::clone(&writer);
@@ -346,6 +350,17 @@ fn make_manifest() -> CapabilityManifest {
             }),
         }),
     }
+}
+
+/// 夹具的一段流式回答（Start → 两块增量 → End）：正文要能上屏。
+fn stream_events() -> Vec<cellrix_protocol::AgentEvent> {
+    use cellrix_protocol::AgentEvent as E;
+    vec![
+        E::TextMessageStart { message_id: "m1".into(), role: "assistant".into() },
+        E::TextMessageContent { message_id: "m1".into(), delta: "Hello ".into() },
+        E::TextMessageContent { message_id: "m1".into(), delta: "from the stream".into() },
+        E::TextMessageEnd { message_id: "m1".into() },
+    ]
 }
 
 /// 夹具里"已经发生过的工具调用"（**唯一来源**：快照文本与事件行都从它派生）。

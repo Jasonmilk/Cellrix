@@ -448,13 +448,24 @@ impl App {
                          * delta 的累加语义由协议层 `AgentEvent::accumulate_text` 承担并被判据钉住（M-1 ②）。 */
                         Some(AgentEvent::TextMessageStart { message_id, .. }) => {
                             reliability_dirty = true;
+                            // 建一条**空的** Helix 记录，增量往里长（正文可见，而不是只有状态标记）
+                            crate::app::writers::push_chat_entry(
+                                &mut self.state,
+                                crate::app::state::ChatEntry {
+                                    who: crate::app::state::ChatWho::Helix,
+                                    ts: crate::app::handler::now_hhmm(),
+                                    text: String::new(),
+                                },
+                            );
                             crate::app::writers::set_last_response(
                                 &mut self.state,
                                 Some(format!("[stream:{message_id}] …")),
                             );
                         }
-                        Some(AgentEvent::TextMessageContent { .. }) => {
-                            // 增量只影响"正在流"的可见性；逐条写状态栏会每 delta 刷一次，噪声大于信息
+                        Some(AgentEvent::TextMessageContent { delta, .. }) => {
+                            // 正文**进记录**（不再空实现）；状态栏仍不逐 delta 刷
+                            reliability_dirty = true;
+                            crate::app::writers::append_stream_delta(&mut self.state, &delta);
                         }
                         Some(AgentEvent::TextMessageEnd { message_id }) => {
                             reliability_dirty = true;

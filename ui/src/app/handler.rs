@@ -37,7 +37,7 @@ pub fn base64_encode(data: &[u8]) -> String {
 }
 
 /// Current local time as HH:MM (same rendering as the WebUI message ts).
-fn now_hhmm() -> String {
+pub(crate) fn now_hhmm() -> String {
     let d = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
