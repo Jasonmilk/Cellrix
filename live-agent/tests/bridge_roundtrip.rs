@@ -5,7 +5,11 @@
 use cellrix_protocol::ActionRequest;
 use cellrix_transport::{CapTransport, StdioTransport};
 
+/// **活链判据**：需要 anaphase + 上游模型 + Tuck（可选）。全量跑时**默认跳过**，
+/// 因为 CI 里没有链 ⇒ 跑它等于让 CI 依赖外部服务（本季纪律：CI 只跑单仓可复现的东西）。
+/// 手动跑：`cargo test -p live-agent --test bridge_roundtrip -- --ignored --nocapture`
 #[tokio::test]
+#[ignore = "live chain: anaphase + model (run with --ignored)"]
 async fn a_message_round_trips_through_the_real_transport() {
     let endpoint = std::env::var("ANAPHASE_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:50061".into());
     if reqwest::get(format!("{endpoint}/v1/health")).await.is_err() {
