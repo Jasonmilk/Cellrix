@@ -148,6 +148,15 @@ impl InputHandler {
                     match response {
                         Ok(ActionResponse::Success { message }) => {
                             crate::app::writers::set_last_response(&mut state, Some(message.clone()));
+                            /* **权威回复覆盖流式草稿**（2026-12-06）：同一句话只占一条记录。
+                             * 流式是预览、`Success.message` 是定稿 —— 谁在最后谁说了算，不做字符串比对。
+                             * （实测过两种坏形态：草稿为空而回复另起一行；以及正文出现两遍。） */
+                            if let Some(last) = state.chat_history_mut().last_mut() {
+                                if last.who == super::state::ChatWho::Helix {
+                                    last.text = message;
+                                    return Ok(None);
+                                }
+                            }
                             crate::app::writers::push_chat_entry(&mut state, super::state::ChatEntry {
                                 who: super::state::ChatWho::Helix,
                                 ts: now_hhmm(),

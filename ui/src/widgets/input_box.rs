@@ -76,7 +76,13 @@ impl<'a> Widget for InputBoxWidget<'a> {
             )));
             second = record_rows.saturating_sub(1);
         }
-        let tail: Vec<_> = self.chat.history.iter().take(end).rev().take(second).collect();
+        /* 相邻的两条**同文回复**只画一条（2026-12-06）。原因是结构性的：事件流与动作响应走两条通道，
+         * 谁先到不确定 —— 回复先到则"流式草稿"变成第二条；流式先到则同一段正文被追加两遍。
+         * 真正的修法是给流与响应一个共同 id（未做，具名登记）；这里先在**渲染**层消灭重复显示。 */
+        let mut tail: Vec<_> = self.chat.history.iter().take(end).rev().take(second).collect();
+        tail.dedup_by(|a, b| {
+            a.who == crate::app::state::ChatWho::Helix && b.who == a.who && a.text == b.text
+        });
         for entry in tail.iter().rev() {
             let who = match entry.who {
                 crate::app::state::ChatWho::Driver => "你",

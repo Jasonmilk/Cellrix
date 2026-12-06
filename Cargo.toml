@@ -7,6 +7,7 @@ members = [
     "ui",
     "cli",
     "mock-agent",
+    "live-agent",
 ]
 
 [workspace.package]

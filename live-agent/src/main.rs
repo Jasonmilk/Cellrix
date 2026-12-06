@@ -1,0 +1,265 @@
+//! **真链 agent**：把 Cellrix 的 stdio 协议与 anaphase 的 `/v1/chat`(SSE) 接起来。
+//!
+//! 为什么需要它：TUI 只会跟"会说 Cellrix 协议"的进程说话（`--exec <二进制>`），而 anaphase 暴露的是
+//! HTTP SSE。没有这一层，界面只能连 `mock-agent`（桩），真模型只能 curl。
+//!
+//! 契约（与 `mock-agent` 同）：`CIB/1.0 MSGPACK\n` 头；帧 = 4 字节长度 + msgpack(struct map)。
+//! 用户消息走 `ActionRequest.parameters.message`；回复以 `TextMessage*` 流 + `ActionResponse::Success` 收尾。
+
+use anyhow::Result;
+use cellrix_protocol::{
+    ActionRequest, ActionResponse, AgentEvent, CapabilityManifest, GridDefinition, GridSlot,
+    IntentApplier, LayoutHints, NodeType, SecurityClass, SlotConstraint,
+};
+use futures_util::StreamExt;
+use rmp_serde::Serializer as MsgPackSerializer;
+use serde::Serialize;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::Mutex;
+
+const FORMAT_HEADER: &str = "CIB/1.0 MSGPACK\n";
+/// 心跳 19 秒（协议默认），但**读端 5 秒超时** ⇒ 另有 200ms 的快照节拍让流不断
+/// （与 `mock-agent` 同一节奏；少了它，界面会读到 "Read timeout" 并把它显示成"无法连接 agent"）。
+const HEARTBEAT_SECS: u64 = 19;
+const SNAPSHOT_TICK_MS: u64 = 200;
+
+type Writer = std::sync::Arc<Mutex<tokio::io::Stdout>>;
+
+fn encode<T: Serialize>(msg: &T) -> Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    msg.serialize(&mut MsgPackSerializer::new(&mut buf).with_struct_map())?;
+    Ok(buf)
+}
+
+async fn write_msg<T: Serialize>(w: &Writer, msg: &T) -> Result<()> {
+    let body = encode(msg)?;
+    let mut out = w.lock().await;
+    out.write_all(&(body.len() as u32).to_le_bytes()).await?;
+    out.write_all(&body).await?;
+    out.flush().await?;
+    Ok(())
+}
+
+fn slot(id: &str, c: SlotConstraint) -> GridSlot {
+    GridSlot { id: id.into(), constraint: c, columns: Vec::new() }
+}
+
+fn manifest() -> CapabilityManifest {
+    CapabilityManifest {
+        agent_name: "anaphase-live".into(),
+        version: "0.1.0".into(),
+        actions: vec![cellrix_protocol::Action {
+            id: "send_message".into(),
+            label: "Send".into(),
+            security_class: SecurityClass::Normal,
+            lease_ms: None,
+            parameters: serde_json::json!({ "message": { "type": "string" } }),
+        }],
+        layout_hints: Some(LayoutHints {
+            preferred_panels: Vec::new(),
+            grid: Some(GridDefinition {
+                rows: vec![GridSlot {
+                    id: "middle".into(),
+                    constraint: SlotConstraint::Percentage(100.0),
+                    columns: vec![
+                        slot("sidebar", SlotConstraint::Percentage(26.0)),
+                        slot("chat", SlotConstraint::Percentage(74.0)),
+                    ],
+                }],
+            }),
+        }),
+    }
+}
+
+fn snapshot(turn: u64) -> cellrix_protocol::SemanticSnapshot {
+    let mut snap = IntentApplier::snapshot("ready");
+    let mut tree = IntentApplier::node(
+        "tree_1",
+        NodeType::StateTree,
+        "Session",
+        serde_json::json!({ "branches": ["anaphase", "coder-3b", format!("turn {turn}")] }),
+    );
+    IntentApplier::set_slot_binding(&mut tree, Some("sidebar".into()));
+    let mut chat = IntentApplier::node(
+        "chat_1",
+        NodeType::ActionButton,
+        "Dialogue",
+        serde_json::json!({
+            "text": "Type a message, then Enter",
+            "needs_input": true,
+            "action_id": "send_message",
+        }),
+    );
+    IntentApplier::set_slot_binding(&mut chat, Some("chat".into()));
+    IntentApplier::push_node(&mut snap, tree);
+    IntentApplier::push_node(&mut snap, chat);
+    snap
+}
+
+/// 一条 `data: {...}` 行里的 delta（SSE 两种载荷都认：`delta` 与 `think`）。
+fn delta_of(line: &str) -> Option<String> {
+    let payload = line.strip_prefix("data:")?.trim();
+    let v: serde_json::Value = serde_json::from_str(payload).ok()?;
+    if let Some(d) = v.get("delta").and_then(|d| d.as_str()) {
+        return Some(d.to_string());
+    }
+    if let Some(d) = v.get("think").and_then(|d| d.as_str()) {
+        if !d.is_empty() {
+            return Some(d.to_string());
+        }
+    }
+    None
+}
+
+fn reply_of(line: &str) -> Option<String> {
+    let payload = line.strip_prefix("data:")?.trim();
+    let v: serde_json::Value = serde_json::from_str(payload).ok()?;
+    v.get("reply").and_then(|r| r.as_str()).map(str::to_string)
+}
+
+async fn answer(w: &Writer, endpoint: &str, message: &str, turn: u64) -> Result<String> {
+    let resp = reqwest::Client::new()
+        .post(format!("{endpoint}/v1/chat"))
+        .header("Accept", "text/event-stream")
+        .json(&serde_json::json!({ "message": message }))
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        anyhow::bail!("anaphase {} ⇒ {}", resp.status(), resp.text().await.unwrap_or_default());
+    }
+
+    write_msg(w, &AgentEvent::TextMessageStart { message_id: format!("t{turn}"), role: "assistant".into() })
+        .await?;
+    let mut rest = String::new();
+    let mut full = String::new();
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        rest.push_str(&String::from_utf8_lossy(&chunk?));
+        while let Some(pos) = rest.find('\n') {
+            let line: String = rest.drain(..=pos).collect();
+            if let Some(delta) = delta_of(line.trim_end()) {
+                full.push_str(&delta);
+                write_msg(
+                    w,
+                    &AgentEvent::TextMessageContent { message_id: format!("t{turn}"), delta },
+                )
+                .await?;
+            }
+            if let Some(reply) = reply_of(line.trim_end()) {
+                if full.is_empty() {
+                    full = reply;
+                }
+            }
+        }
+    }
+    write_msg(w, &AgentEvent::TextMessageEnd { message_id: format!("t{turn}") }).await?;
+    write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1))).await?;
+    Ok(full)
+}
+
+enum Incoming {
+    Frame(ActionRequest),
+    Unparsable(String),
+    Eof,
+}
+
+async fn read_request<R: tokio::io::AsyncRead + Unpin>(r: &mut R) -> Result<Incoming> {
+    let mut len_buf = [0u8; 4];
+    if r.read_exact(&mut len_buf).await.is_err() {
+        return Ok(Incoming::Eof);
+    }
+    let len = u32::from_le_bytes(len_buf) as usize;
+
+    let mut data = vec![0u8; len];
+    r.read_exact(&mut data).await?;
+    match rmp_serde::from_slice(&data).or_else(|_| serde_json::from_slice(&data)) {
+        Ok(req) => Ok(Incoming::Frame(req)),
+        /* 解不出来**不要退出**：退出会让界面看到"无法连接 agent"，把协议问题伪装成断线。 */
+        Err(e) => Ok(Incoming::Unparsable(format!("{} 字节: {e}", data.len()))),
+    }
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    /* 地址来源：`ANAPHASE_ENDPOINT` > 命令行里那个 `http…` > 默认。
+     * 为什么不能取 argv[1]：启动器会**追加** `--mode stdio`（实测 `argv[1]=--mode` ⇒ reqwest "builder error"）。 */
+    let endpoint = std::env::args()
+        .skip(1)
+        .find(|a| a.starts_with("http"))
+        .or_else(|| std::env::var("ANAPHASE_ENDPOINT").ok())
+        .unwrap_or_else(|| "http://127.0.0.1:50061".to_string());
+    let writer: Writer = std::sync::Arc::new(Mutex::new(tokio::io::stdout()));
+
+    writer.lock().await.write_all(FORMAT_HEADER.as_bytes()).await?;
+    writer.lock().await.flush().await?;
+    write_msg(&writer, &AgentEvent::Manifest(manifest())).await?;
+    write_msg(&writer, &AgentEvent::Snapshot(snapshot(0))).await?;
+
+    let beat = std::sync::Arc::clone(&writer);
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(HEARTBEAT_SECS));
+        loop {
+            tick.tick().await;
+            let epoch = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            if write_msg(&beat, &AgentEvent::Heartbeat { epoch }).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    /* 快照节拍：流不能有 >5s 的静默（读端超时是 5s）。内容不变也照发——
+     * 这是"保活"，不是"内容更新"；界面靠视图身份判重，不会因此重画。 */
+    let ticker = std::sync::Arc::clone(&writer);
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_millis(SNAPSHOT_TICK_MS));
+        loop {
+            tick.tick().await;
+            if write_msg(&ticker, &AgentEvent::Snapshot(snapshot(0))).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    /* 对端在**请求流**上会先写一行握手头（`CIB/1.0 MSGPACK`）。不先吃掉它，第一帧长度会读到
+     * "CIB/" 的字节（实测：`帧长=792873283`）⇒ 后面一切都错位。 */
+    let mut reader = BufReader::new(tokio::io::stdin());
+    {
+        let mut head = String::new();
+        reader.read_line(&mut head).await?;
+    }
+    let mut turn = 0u64;
+    loop {
+        let req = match read_request(&mut reader).await? {
+            Incoming::Frame(req) => req,
+            Incoming::Unparsable(why) => {
+                eprintln!("[live-agent] 无法解析请求帧 {why}");
+                continue;
+            }
+            Incoming::Eof => break,
+        };
+        let message = req
+            .parameters
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        if message.trim().is_empty() {
+            write_msg(
+                &writer,
+                &ActionResponse::Failure { error: "empty message".into(), recoverable: true },
+            )
+            .await?;
+            continue;
+        }
+        eprintln!("[live-agent] 收到请求 action={} message={:?}", req.action_id, message.chars().take(20).collect::<String>());
+        turn += 1;
+        let answer = answer(&writer, &endpoint, &message, turn).await;
+        let resp = match answer {
+            Ok(text) => ActionResponse::Success { message: text },
+            Err(e) => ActionResponse::Failure { error: format!("anaphase: {e}"), recoverable: true },
+        };
+        write_msg(&writer, &resp).await?;
+    }
+    Ok(())
+}

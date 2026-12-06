@@ -1,0 +1,23 @@
+[package]
+name = "live-agent"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Cellrix stdio agent that answers through a real anaphase /v1/chat"
+
+[dependencies]
+cellrix-protocol = { path = "../protocol" }
+tokio = { version = "1.0", features = ["full"] }
+rmp-serde = "1.1"
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+anyhow = "1.0"
+reqwest = { version = "0.12", features = ["stream", "json"] }
+futures-util = "0.3"
+
+[dev-dependencies]
+cellrix-transport = { path = "../transport" }
+futures-util = "0.3"
+reqwest = { version = "0.12", features = ["json"] }
+tokio-stream = "0.1"
