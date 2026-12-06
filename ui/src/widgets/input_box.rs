@@ -122,7 +122,7 @@ impl<'a> Widget for InputBoxWidget<'a> {
 
         let status_text = match self.chat.last_response {
             Some(r) if r.starts_with("✗") => r.to_string(),
-            Some(r) => format!("Helix: {r}"),
+            Some(r) => r.to_string(),
             None => "（还没有对话，发第一句吧）".to_string(),
         };
         let status_style = match self.chat.last_response {

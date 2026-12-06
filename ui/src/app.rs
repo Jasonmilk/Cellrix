@@ -520,11 +520,25 @@ impl App {
                                 match scroll {
                                     Some("scroll_back") => {
                                         let n = self.state.chat_history().len();
-                                        self.chat_scroll = (self.chat_scroll + Self::CHAT_SCROLL_STEP).min(n);
+                                        let next = (self.chat_scroll + Self::CHAT_SCROLL_STEP).min(n);
+                                        if next == self.chat_scroll {
+                                            crate::app::writers::set_last_response(
+                                                &mut self.state,
+                                                Some("（已到最早一条）".to_string()),
+                                            );
+                                        }
+                                        self.chat_scroll = next;
                                         handled = true;
                                     }
                                     Some("scroll_forward") => {
-                                        self.chat_scroll = self.chat_scroll.saturating_sub(Self::CHAT_SCROLL_STEP);
+                                        if self.chat_scroll == 0 {
+                                            crate::app::writers::set_last_response(
+                                                &mut self.state,
+                                                Some("（已是最新一条）".to_string()),
+                                            );
+                                        }
+                                        self.chat_scroll =
+                                            self.chat_scroll.saturating_sub(Self::CHAT_SCROLL_STEP);
                                         handled = true;
                                     }
                                     _ => {}
