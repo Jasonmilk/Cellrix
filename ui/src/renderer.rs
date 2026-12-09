@@ -155,14 +155,15 @@ impl Renderer {
         let mut reused: u64 = 0;
 
         let buffer = frame.buffer_mut();
-        // Only render the active node in each slot to avoid overlapping.
-        for (_slot_id, active_node_id) in &layout_output.active_node_per_slot {
-            if let Some(rect) = layout_output
-                .node_rects
-                .iter()
-                .find(|(nid, _)| nid == active_node_id)
-                .map(|(_, r)| *r)
+        /* **同槽位多节点都要画**（2026-12-06 实测）：布局已把槽位横向等分给每个节点
+         * （`node_rects` 各自不同），但渲染器只画 `active_node_per_slot` 的那一个
+         * ⇒ 同槽位的第二个节点被**静默吞掉**（实测：轨迹区的标签条把计划文本吃掉）。
+         * 现在按 `node_rects`（= 声明顺序/确定性次序）逐个画，几何不重叠由布局保证。 */
+        for (active_node_id, rect) in &layout_output.node_rects {
+            let active_node_id = active_node_id;
+            let _slot_hint = ();
             {
+                let rect = *rect;
                 if let Some(node) = snapshot.semantic_tree().iter().find(|n| n.id() == *active_node_id) {
                     let area = Rect::new(rect.x, rect.y, rect.width, rect.height);
                     /* 脏判定：几何变（槽级）或内容变（节点级）。都未变且上帧同尺寸 ⇒ 复用单元格。 */
