@@ -428,10 +428,10 @@ Cellrix 侧是 `mock-agent/src/main.rs:324`，那**是夹具 agent（不是生�
 > **这是什么**：一张**门牌号索引** —— "哪一格由哪条判据守着、反样本叫什么"。
 > **这不是什么**：不是判据正文、不是期望读数、不进 rc、不进门清单、不计面计数。
 > 为什么这么限定：任何"把判据内容再抄一遍"的索引都会随测试漂移，成为 `VISION:196` 禁的第二份事实
-> （即"刚否掉的 `writers.json` 换皮"）。**索引只写坐标，读数为准看测试本身。**
+> （即"刚否掉的 writers.json（**不是文件**：曾拟名的索引，已否决） 换皮"）。**索引只写坐标，读数为准看测试本身。**
 >
 > **谁读它**：接手者/下一个 agent 在**要加新门之前**先查"是不是已有";以及 `HANDOFF` 的指针块（已挂）。
-> 若哪天没人读 ⇒ 它就是第二个 `ports.json`，应当删掉而不是留着。
+> 若哪天没人读 ⇒ 它就是第二个 ports.json（**不是文件**：被否决的"每端口一文件"形态），应当删掉而不是留着。
 
 | 格 | 判据（测试/工具名） | 位置 | 反样本（变异） |
 |---|---|---|---|
@@ -474,7 +474,7 @@ Cellrix 侧是 `mock-agent/src/main.rs:324`，那**是夹具 agent（不是生�
 |---|---|---|
 | **纯离线**（18 个） | 其余 integration 目标 + 各 crate 的 lib 测试 | **必跑必绿** |
 | **需真 TTY**（5 个） | `transport::p3_bridge_pty` · `p3_pty_contracts` · `p3_real_tui` · `cli::tui_smoke` · `cli::mode_stream_e2e` | **必跑必绿**（CI 有 pty） |
-| **需活链 / 兄弟仓**（2 个） | `transport::ci144_anaphase_live`（`#[ignore]`）· `transport::anaphase_live`（缺 `chain.json` ⇒ `NEEDS-INPUT` 后通过） | **不判红**，但**显式声明缺输入** |
+| **需活链 / 兄弟仓**（2 个） | `transport::ci144_anaphase_live`（`#[ignore]`）· `transport::anaphase_live`（缺 `anaphase-helix/ecosystem/chain.json` ⇒ `NEEDS-INPUT` 后通过） | **不判红**，但**显式声明缺输入** |
 
 **具名已知（不是"已守住"）**：`anaphase_live` 在 CI 里"绿"只表示**它没有输入**，不表示链路通过；
 设 `ANAPHASE_REQUIRED=1` 会让它**真红**——这是给 ring-check 用的，CI 不设。
@@ -491,7 +491,7 @@ Cellrix 侧是 `mock-agent/src/main.rs:324`，那**是夹具 agent（不是生�
 
 ⇒ **1 行高 + 有边框的 widget 只能画出上边框**，内容不可见，还比不留更丑。
 
-**根因**：**状态栏本来就存在**，而且不是 grid 的一部分 —— `renderer.rs:117`
+**根因**：**状态栏本来就存在**，而且不是 grid 的一部分 —— `ui/src/renderer.rs:117`
 `layout_height = terminal_height - 1 - cockpit_h`：那一行由 app 直接画（`[run:]` / `[tool:]` / `[confirm:]` 都在上面）。
 
 ⇒ 在 grid 里再声明一个 `status` 区 = **同一条状态线画两次**（一物二名）。
