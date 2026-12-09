@@ -371,7 +371,7 @@ impl LayoutEngine {
         for node in nodes {
             match node.node_type() {
                 NodeType::StateTree | NodeType::Metrics => has_sidebar = true,
-                NodeType::TextPanel | NodeType::CodeDiff | NodeType::Unknown => has_main = true,
+                NodeType::TextPanel | NodeType::CodeDiff | NodeType::TagStrip | NodeType::Unknown => has_main = true,
                 NodeType::ActionButton | NodeType::ProgressBar => has_bottom = true,
             }
         }
@@ -424,7 +424,7 @@ impl LayoutEngine {
             }
             let slot_id = match node.node_type() {
                 NodeType::StateTree | NodeType::Metrics => &config.default_slot_ids.sidebar,
-                NodeType::TextPanel | NodeType::CodeDiff | NodeType::Unknown => &config.default_slot_ids.main,
+                NodeType::TextPanel | NodeType::CodeDiff | NodeType::TagStrip | NodeType::Unknown => &config.default_slot_ids.main,
                 NodeType::ActionButton | NodeType::ProgressBar => &config.default_slot_ids.bottom,
             };
             if slots.iter().any(|(id, _)| id == slot_id.as_str()) {

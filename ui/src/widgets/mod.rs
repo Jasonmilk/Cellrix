@@ -1,4 +1,5 @@
 pub mod lights;
+pub mod tag_strip;
 
 use ratatui::widgets::Widget;
 use cellrix_protocol::{SemanticNode, NodeType};
@@ -185,6 +186,7 @@ pub fn create_widget<'a>(node: &'a SemanticNode, ctx: &'a WidgetContext) -> Box<
         NodeType::ProgressBar => Box::new(ProgressBarWidget::new(node, ctx)),
         NodeType::CodeDiff => Box::new(CodeDiffWidget::new(node, ctx)),
         NodeType::Metrics => Box::new(MetricsWidget::new(node, ctx)),
+        NodeType::TagStrip => Box::new(tag_strip::TagStripWidget::new(node, ctx)),
         NodeType::Unknown => Box::new(FallbackWidget::new(node, ctx)),
     }
 }

@@ -225,6 +225,10 @@ impl Renderer {
                             let widget = CodeDiffWidget::new(node, &ctx);
                             Widget::render(widget, area, buffer);
                         }
+                        NodeType::TagStrip => {
+                            let widget = crate::widgets::tag_strip::TagStripWidget::new(node, &ctx);
+                            Widget::render(widget, area, buffer);
+                        }
                         NodeType::Metrics => {
                             let widget = MetricsWidget::new(node, &ctx);
                             Widget::render(widget, area, buffer);

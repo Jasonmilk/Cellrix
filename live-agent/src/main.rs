@@ -76,7 +76,7 @@ fn manifest() -> CapabilityManifest {
     }
 }
 
-fn snapshot(turn: u64, plan: &str, model: &str, memory: &str) -> cellrix_protocol::SemanticSnapshot {
+fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> cellrix_protocol::SemanticSnapshot {
     let mut snap = IntentApplier::snapshot("ready");
     let mut tree = IntentApplier::node(
         "tree_1",
@@ -101,6 +101,13 @@ fn snapshot(turn: u64, plan: &str, model: &str, memory: &str) -> cellrix_protoco
         }),
     );
     IntentApplier::set_slot_binding(&mut chat, Some("chat".into()));
+    let mut tags = IntentApplier::node(
+        "tags_1",
+        NodeType::TagStrip,
+        "工具",
+        serde_json::json!({ "tags": tool_tags(tools) }),
+    );
+    IntentApplier::set_slot_binding(&mut tags, Some("trajectory".into()));
     let mut trail = IntentApplier::node(
         "trail_1",
         NodeType::TextPanel,
@@ -114,6 +121,7 @@ fn snapshot(turn: u64, plan: &str, model: &str, memory: &str) -> cellrix_protoco
     IntentApplier::push_node(&mut snap, tree);
     IntentApplier::push_node(&mut snap, chat);
     IntentApplier::push_node(&mut snap, trail);
+    IntentApplier::push_node(&mut snap, tags);
     snap
 }
 
@@ -181,6 +189,22 @@ fn tools_line(m: &serde_json::Value) -> Option<String> {
     Some(parts.join(" · "))
 }
 
+/// `done.memory.tools` → 标签数组（**结构化**；TUI 画标签，WebUI 将来画 chips，同一份数据）。
+fn tool_tags(tools_json: &str) -> Vec<serde_json::Value> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(tools_json) else { return Vec::new() };
+    v.as_array().map(|arr| arr.iter().filter_map(|t| {
+        let tool = t.get("tool")?.as_str()?;
+        let ok = t.get("ok")?.as_bool()?;
+        let ms = t.get("ms").and_then(|m| m.as_u64()).unwrap_or(0);
+        Some(serde_json::json!({
+            "label": format!("tool:{tool}"),
+            "state": if ok { "ok" } else { "fail" },
+            "meta": format!("{ms}ms"),
+            "source": t.get("source").and_then(|s| s.as_str()).unwrap_or("tentacle"),
+        }))
+    }).collect()).unwrap_or_default()
+}
+
 /// 收尾帧里的工具行（`calc ✓ 12ms · …`）——**归"过程"带**，不进侧栏。
 fn tools_of(line: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
@@ -211,6 +235,7 @@ async fn answer(
     job_slot: &std::sync::Arc<Mutex<Option<String>>>,
     mem_slot: &std::sync::Arc<Mutex<String>>,
     think_slot: &std::sync::Arc<Mutex<String>>,
+    tools_slot: &std::sync::Arc<Mutex<String>>,
     endpoint: &str,
     message: &str,
     turn: u64,
@@ -241,6 +266,7 @@ async fn answer(
     let mut job: Option<String> = None;
     let mut memory: Option<String> = None;
     let mut tools: Option<String> = None;
+    let mut tools_raw: Option<String> = None;
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
         rest.push_str(&String::from_utf8_lossy(&chunk?));
@@ -266,6 +292,13 @@ async fn answer(
             }
             if let Some(t) = tools_of(line.trim_end()) {
                 tools = Some(t);
+            }
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(line.trim_end().trim_start_matches("data: ").trim()) {
+                if let Some(m) = v.get("memory").and_then(|m| m.as_str()) {
+                    if let Ok(mm) = serde_json::from_str::<serde_json::Value>(m) {
+                        if let Some(a) = mm.get("tools") { tools_raw = Some(a.to_string()); }
+                    }
+                }
             }
             if let Some(t) = think_of(line.trim_end()) {
                 /* 思考是**过程**：只写轨迹带、随轮次覆盖；不拼进对话、不拼进计划。 */
@@ -309,7 +342,8 @@ async fn answer(
     *job_slot.lock().await = job.clone();
     let who = model.unwrap_or_default();
     let mem = memory.unwrap_or_default();
-    write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full, &who, &mem))).await?;
+    *tools_slot.lock().await = tools_raw.clone().unwrap_or_else(|| "[]".to_string());
+    write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full, &who, &mem, &tools_raw.unwrap_or_else(|| "[]".to_string())))).await?;
     Ok(answer)
 }
 
@@ -355,9 +389,11 @@ async fn main() -> Result<()> {
     let ticker_model = std::sync::Arc::clone(&model_slot);
     let mem_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
     let think_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
+    let tools_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new("[]".to_string()));
+    let ticker_tools = std::sync::Arc::clone(&tools_slot);
     let ticker_mem = std::sync::Arc::clone(&mem_slot);
     write_msg(&writer, &AgentEvent::Manifest(manifest())).await?;
-    write_msg(&writer, &AgentEvent::Snapshot(snapshot(0, "", "", ""))).await?;
+    write_msg(&writer, &AgentEvent::Snapshot(snapshot(0, "", "", "", "[]"))).await?;
 
     let beat = std::sync::Arc::clone(&writer);
     tokio::spawn(async move {
@@ -382,7 +418,8 @@ async fn main() -> Result<()> {
             let text = ticker_plan.lock().await.clone();
             let who = ticker_model.lock().await.clone();
             let mem = ticker_mem.lock().await.clone();
-            if write_msg(&ticker, &AgentEvent::Snapshot(snapshot(0, &text, &who, &mem))).await.is_err() {
+            let tj = ticker_tools.lock().await.clone();
+            if write_msg(&ticker, &AgentEvent::Snapshot(snapshot(0, &text, &who, &mem, &tj))).await.is_err() {
                 break;
             }
         }
@@ -423,7 +460,7 @@ async fn main() -> Result<()> {
         turn += 1;
         let prev_job = job_slot.lock().await.clone();
         let answer = answer(
-            &writer, &plan, &model_slot, &job_slot, &mem_slot, &think_slot, &endpoint, &message, turn, prev_job.as_deref(),
+            &writer, &plan, &model_slot, &job_slot, &mem_slot, &think_slot, &tools_slot, &endpoint, &message, turn, prev_job.as_deref(),
         )
         .await;
         let resp = match answer {

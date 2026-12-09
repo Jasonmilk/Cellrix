@@ -51,6 +51,10 @@ pub enum NodeType {
     ProgressBar,
     CodeDiff,
     Metrics,
+    /// **标签条**（2026-12-06）：一条一条的"事实标签"，例如 `tool:calc ✓ 12ms`。
+    /// 为什么不是字符串：标签要**可样式化**（成功/失败/来源），而字符串只能整行一种颜色；
+    /// WebUI 将来画 chips 用的也是同一份 `{"tags":[…]}` 数据（一事实两种表达）。
+    TagStrip,
     /// 未知节点类型（容错解析时使用）
     #[serde(other)]
     Unknown,
