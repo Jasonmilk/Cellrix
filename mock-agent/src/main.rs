@@ -407,6 +407,20 @@ fn make_snapshot() -> SemanticSnapshot {
     IntentApplier::set_slot_binding(&mut button, Some("chat".into()));
     IntentApplier::push_node(&mut snap, tree);
     IntentApplier::push_node(&mut snap, trail);
+    /* 标签条（**夹具数据**，不是真执行）：让"标签长什么样"今天就能看，
+     * 真执行那条链要等上游模型可用（见 K16-M10 的后续读数）。 */
+    let mut tags = IntentApplier::node(
+        "tags_1",
+        NodeType::TagStrip,
+        "工具",
+        serde_json::json!({"tags": [
+            {"label": "tool:calc", "state": "ok", "meta": "12ms", "source": "tentacle"},
+            {"label": "tool:weather", "state": "fail", "meta": "40ms", "source": "tentacle"},
+            {"label": "tool:memory_when", "state": "running", "source": "builtin"}
+        ]}),
+    );
+    IntentApplier::set_slot_binding(&mut tags, Some("trajectory".into()));
+    IntentApplier::push_node(&mut snap, tags);
     IntentApplier::push_node(&mut snap, button);
     IntentApplier::set_active_focus(&mut snap, Some("text_1".to_string()));
     snap
