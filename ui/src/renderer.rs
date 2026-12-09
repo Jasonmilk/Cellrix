@@ -85,6 +85,11 @@ impl Renderer {
     }
 
     /// Perform physical hit testing: find which semantic node contains the mouse coordinate (col, row)
+    /// 声明了绑定但没找到槽位的节点（给状态栏报数用；**不在 legend 里**——那里会被截断）。
+    pub fn unbound_nodes(&self) -> &[String] {
+        self.last_layout.as_ref().map(|l| l.unbound_nodes.as_slice()).unwrap_or(&[])
+    }
+
     pub fn hit_test(&self, col: u16, row: u16) -> Option<String> {
         let layout = self.last_layout.as_ref()?;
         for (node_id, rect) in &layout.node_rects {
@@ -270,7 +275,7 @@ impl Renderer {
         let desc_style = Style::default().fg(Color::Rgb(113, 113, 122)); // Slate Gray (#71717A)
         let separator_style = Style::default().fg(Color::Rgb(63, 63, 70)); // Dark Gray Boundary
 
-        let legend_line = Line::from(vec![
+        let mut legend_spans = vec![
             Span::styled(" ^C ", key_style),
             Span::styled("Exit  ", desc_style),
             Span::styled("│", separator_style),
@@ -298,7 +303,8 @@ impl Renderer {
             } else {
                 Span::styled("Zen  ", desc_style)
             },
-        ]);
+        ];
+        let legend_line = Line::from(legend_spans);
 
         let legend_paragraph = Paragraph::new(legend_line)
             .style(Style::default().bg(Color::Rgb(24, 24, 26))); // Volcano base background (#18181A)

@@ -178,6 +178,11 @@ pub fn input_event_needs_draw(ev: &crossterm::event::Event) -> bool {
     )
 }
 
+/// 状态栏里的"声明落空"标记（纯函数，便于判据）：0 条 ⇒ 不出现（不画空标记）。
+pub fn unbound_marker(n: usize) -> Option<String> {
+    (n > 0).then(|| format!("[layout:{n} unbound] "))
+}
+
 /// 取一次 cockpit 投影的最小接口（2026-12-04 M1.1）。
 ///
 /// **为什么不直接用 `AnaphaseClient`**：那个 trait 有 49 个方法，假实现不可写 ⇒
@@ -864,7 +869,15 @@ impl App {
                             ratatui::style::Style::default().fg(lamp.color()),
                         ));
                     }
-                    status_spans.push(ratatui::text::Span::raw("│"));
+                    /* 声明落空（绑定指向不存在的槽位）→ **状态栏**报数：
+                 * 放 legend 会被截断（实测 100 列时只剩 `[layout:1 u`），这里才是标记的家。 */
+                if let Some(m) = unbound_marker(self.renderer.unbound_nodes().len()) {
+                    status_spans.push(ratatui::text::Span::styled(
+                        m,
+                        ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(224, 108, 117)),
+                    ));
+                }
+                status_spans.push(ratatui::text::Span::raw("│"));
                 }
                 status_spans.push(ratatui::text::Span::raw(" SENSORS: "));
                 for agent in self.state.active_agents() {

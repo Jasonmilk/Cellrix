@@ -13,7 +13,7 @@ use cellrix_layout::LayoutError;
 use cellrix_transport::TransportError;
 use thiserror::Error;
 
-mod app;
+pub mod app;
 mod grid;
 mod keymap;
 mod renderer;
