@@ -181,6 +181,13 @@ fn tools_line(m: &serde_json::Value) -> Option<String> {
     Some(parts.join(" · "))
 }
 
+/// 收尾帧里的工具行（`calc ✓ 12ms · …`）——**归"过程"带**，不进侧栏。
+fn tools_of(line: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
+    let m: serde_json::Value = serde_json::from_str(v.get("memory")?.as_str()?).ok()?;
+    tools_line(&m)
+}
+
 fn memory_of(line: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
     let m: serde_json::Value = serde_json::from_str(v.get("memory")?.as_str()?).ok()?;
@@ -188,9 +195,7 @@ fn memory_of(line: &str) -> Option<String> {
     let clock = m.get("newest").and_then(|t| t.as_str())
         .and_then(|t| t.split('T').nth(1)).map(|t| t.chars().take(5).collect::<String>())
         .unwrap_or_else(|| "-".to_string());
-    let mut label = format!("记忆 {nodes} · {clock}");
-    if let Some(t) = tools_line(&m) { label.push_str(&format!("\n工具: {t}")); }
-    Some(label)
+    Some(format!("记忆 {nodes} · {clock}"))
 }
 
 fn reply_of(line: &str) -> Option<String> {
@@ -235,6 +240,7 @@ async fn answer(
     let mut model: Option<String> = None;
     let mut job: Option<String> = None;
     let mut memory: Option<String> = None;
+    let mut tools: Option<String> = None;
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
         rest.push_str(&String::from_utf8_lossy(&chunk?));
@@ -257,6 +263,9 @@ async fn answer(
             }
             if let Some(m) = memory_of(line.trim_end()) {
                 memory = Some(m);
+            }
+            if let Some(t) = tools_of(line.trim_end()) {
+                tools = Some(t);
             }
             if let Some(t) = think_of(line.trim_end()) {
                 /* 思考是**过程**：只写轨迹带、随轮次覆盖；不拼进对话、不拼进计划。 */
@@ -283,11 +292,13 @@ async fn answer(
     {
         let think = think_slot.lock().await.clone();
         let tail = tail_chars(&think, 160);
-        *plan_slot.lock().await = if full.contains("\"calls\"") {
+        let mut band = if full.contains("\"calls\"") {
             format!("思考: {}\n计划: {}", tail.trim(), full.trim())
         } else {
             format!("思考: {}", tail.trim())
         };
+        if let Some(t) = &tools { band.push_str(&format!("\n工具: {t}")); }
+        *plan_slot.lock().await = band;
     }
     if let Some(name) = &model {
         *model_slot.lock().await = name.clone();
@@ -426,19 +437,19 @@ async fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{memory_of, tools_line};
+    use super::{memory_of, tools_line, tools_of};
 
     /// 工具行：成功/失败/耗时都要出现；**没有调用就不加这一行**（不写"工具: "空标签）。
     #[test]
     fn the_tool_line_shows_outcome_and_duration() {
         let line = r#"data: {"memory":"{\"nodes\":3,\"newest\":\"2026-12-06T03:00:00Z\",\"tools\":[{\"tool\":\"calc\",\"ok\":true,\"ms\":12},{\"tool\":\"weather\",\"ok\":false,\"ms\":40}]}"}"#;
         let label = memory_of(line).expect("must parse");
-        assert!(label.contains("工具: calc ✓ 12ms · weather ✗ 40ms"), "实得: {label}");
+        assert!(!label.contains("工具:"), "工具行**不进侧栏**标签: {label}");
+        assert_eq!(tools_of(line).as_deref(), Some("calc ✓ 12ms · weather ✗ 40ms"));
         assert!(!label.contains("SECRET"), "正文不得出现");
 
         let none = r#"data: {"memory":"{\"nodes\":1,\"tools\":[]}"}"#;
-        let l2 = memory_of(none).expect("must parse");
-        assert!(!l2.contains("工具:"), "没有调用就不加这一行：{l2}");
+        assert!(tools_of(none).is_none(), "没有调用就不给工具行");
         assert!(tools_line(&serde_json::json!({"tools": []})).is_none());
     }
 }
