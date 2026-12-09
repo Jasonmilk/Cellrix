@@ -64,6 +64,9 @@ pub struct LayoutOutput {
     pub active_node_per_slot: HashMap<String, String>,
     /// All node IDs in each slot.
     pub slot_nodes: HashMap<String, Vec<String>>,
+    /// **声明了绑定却没找到槽位**的节点（2026-12-06）：它们会按类型/第一个槽位回落，
+    /// 但**必须被计数**——否则"节点没放对地方"与"放对了"在读数上完全相同。
+    pub unbound_nodes: Vec<String>,
 }
 
 /// Lightweight layout specification extracted from either overrides or hints.
@@ -100,7 +103,7 @@ impl LayoutEngine {
         };
 
         // Map nodes to slots (by slot_binding or type heuristic).
-        let node_to_slot = Self::assign_nodes_to_slots(&req.snapshot.semantic_tree(), &slots, &req.config);
+        let (node_to_slot, unbound_nodes) = Self::assign_nodes_to_slots(&req.snapshot.semantic_tree(), &slots, &req.config);
 
         // ==================== Zen Mode Interception ====================
         // If Zen Mode is active, find the slot belonging to the focused node,
@@ -229,6 +232,7 @@ impl LayoutEngine {
             slot_rects: slots,
             active_node_per_slot,
             slot_nodes,
+            unbound_nodes,
         })
     }
 
@@ -413,14 +417,17 @@ impl LayoutEngine {
         nodes: &[cellrix_protocol::SemanticNode],
         slots: &[(String, LayoutRect)],
         config: &LayoutConfig,
-    ) -> HashMap<String, String> {
+    ) -> (HashMap<String, String>, Vec<String>) {
         let mut map = HashMap::new();
+        let mut unbound: Vec<String> = Vec::new();
         for node in nodes {
             if let Some(ref binding) = node.slot_binding() {
                 if slots.iter().any(|(id, _)| id == binding) {
                     map.insert(node.id().to_string(), binding.to_string());
                     continue;
                 }
+                // 绑定了但槽位不存在：**记名**，然后照旧回落（行为不变，可见性变了）
+                unbound.push(node.id().to_string());
             }
             let slot_id = match node.node_type() {
                 NodeType::StateTree | NodeType::Metrics => &config.default_slot_ids.sidebar,
@@ -433,7 +440,7 @@ impl LayoutEngine {
                 map.insert(node.id().to_string(), first.0.clone());
             }
         }
-        map
+        (map, unbound)
     }
 }
 
