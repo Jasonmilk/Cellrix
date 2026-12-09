@@ -168,6 +168,19 @@ fn job_of(line: &str) -> Option<String> {
 }
 
 /// 收尾帧里的记忆摘要（`reachable(nodes=20, newest=…)`）：只**显示**，不进 prompt。
+/// 工具结果的一行摘要（`calc ✓ 12ms · weather ✗ 40ms`）——**只显示**，正文不进界面。
+fn tools_line(m: &serde_json::Value) -> Option<String> {
+    let arr = m.get("tools")?.as_array()?;
+    if arr.is_empty() { return None; }
+    let parts: Vec<String> = arr.iter().map(|t| {
+        let name = t.get("tool").and_then(|v| v.as_str()).unwrap_or("?");
+        let ok = t.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+        let ms = t.get("ms").and_then(|v| v.as_u64()).unwrap_or(0);
+        format!("{name} {} {ms}ms", if ok { "✓" } else { "✗" })
+    }).collect();
+    Some(parts.join(" · "))
+}
+
 fn memory_of(line: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
     let m: serde_json::Value = serde_json::from_str(v.get("memory")?.as_str()?).ok()?;
@@ -175,7 +188,9 @@ fn memory_of(line: &str) -> Option<String> {
     let clock = m.get("newest").and_then(|t| t.as_str())
         .and_then(|t| t.split('T').nth(1)).map(|t| t.chars().take(5).collect::<String>())
         .unwrap_or_else(|| "-".to_string());
-    Some(format!("记忆 {nodes} · {clock}"))
+    let mut label = format!("记忆 {nodes} · {clock}");
+    if let Some(t) = tools_line(&m) { label.push_str(&format!("\n工具: {t}")); }
+    Some(label)
 }
 
 fn reply_of(line: &str) -> Option<String> {
@@ -407,4 +422,23 @@ async fn main() -> Result<()> {
         write_msg(&writer, &resp).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{memory_of, tools_line};
+
+    /// 工具行：成功/失败/耗时都要出现；**没有调用就不加这一行**（不写"工具: "空标签）。
+    #[test]
+    fn the_tool_line_shows_outcome_and_duration() {
+        let line = r#"data: {"memory":"{\"nodes\":3,\"newest\":\"2026-12-06T03:00:00Z\",\"tools\":[{\"tool\":\"calc\",\"ok\":true,\"ms\":12},{\"tool\":\"weather\",\"ok\":false,\"ms\":40}]}"}"#;
+        let label = memory_of(line).expect("must parse");
+        assert!(label.contains("工具: calc ✓ 12ms · weather ✗ 40ms"), "实得: {label}");
+        assert!(!label.contains("SECRET"), "正文不得出现");
+
+        let none = r#"data: {"memory":"{\"nodes\":1,\"tools\":[]}"}"#;
+        let l2 = memory_of(none).expect("must parse");
+        assert!(!l2.contains("工具:"), "没有调用就不加这一行：{l2}");
+        assert!(tools_line(&serde_json::json!({"tools": []})).is_none());
+    }
 }
