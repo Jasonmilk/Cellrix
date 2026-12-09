@@ -836,8 +836,15 @@ impl App {
                         (true, None, 0) => Lamp::Connecting,
                         (true, None, _) => Lamp::Secure,
                     };
-                    /* mind 的灯：本轮记忆摘要还没并进状态（**具名未接**）⇒ 一律灰，不冒充绿。 */
-                    let mind = Lamp::Off;
+                    /* mind 的灯：优先用 anaphase `/v1/health` 报的 mind 状态（2026-12-06 修：
+                     * 之前硬编码灰 ⇒ "服务在跑、灯不亮"，与"没配置"读数相同）。
+                     * 只有 health 没报 mind 时才退回灰。 */
+                    let mind = self
+                        .health_checks
+                        .iter()
+                        .find(|(n, _)| n == "mind")
+                        .map(|(_, ok)| if *ok { Lamp::Ok } else { Lamp::Fail })
+                        .unwrap_or(Lamp::Off);
                     let mut lamps: Vec<(String, Lamp)> = vec![
                         ("anaphase".into(), anaphase),
                         ("tuck".into(), tuck),
@@ -850,7 +857,7 @@ impl App {
                     const WANT: [&str; 4] = ["tentacle", "flowmodus", "mcp", "glove"];
                     for (name, ok) in &self.health_checks {
                         let n = name.to_lowercase();
-                        let wanted = WANT.iter().any(|w| n.contains(w));
+                        let wanted = WANT.iter().any(|w| n.contains(w)) && n != "mind";
                         if !wanted || lamps.iter().any(|(l, _)| *l == n) {
                             continue;
                         }
