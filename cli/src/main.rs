@@ -138,13 +138,20 @@ h1{{font-size:14px;color:#7fd3ff;margin:0 0 8px}}.r{{white-space:pre}}.r b{{colo
 /// （`TextPanel` 的取数契约，放裸字符串会静默退回标题、正文一个字不显示）。
 fn slice_period_node(period_id: &str, e: &serde_json::Value) -> cellrix_protocol::SemanticNode {
     let job_id = e.get("job_id").and_then(|x| x.as_str()).unwrap_or("");
+    let skipped = e.get("skipped").and_then(|x| x.as_u64()).unwrap_or(0);
+    let rejected = e.get("rejected").and_then(|x| x.as_bool()).unwrap_or(false);
+    /* `skipped` / `rejected` 原来**不上屏**（2026-12-09 实读：真 TUI 里只有
+     * `period -> job | a..b · N events`）⇒ 跳过的证据已经在数据里，却在展示层消失。
+     * 同族于"跳过必须被计数"：**统计了却不显示，等于没统计**。 */
     let line = format!(
-        "{} -> {} | {}..{} · {} events",
+        "{} -> {} | {}..{} · {} events{}{}",
         period_id,
         job_id,
         e.get("first_ts").and_then(|x| x.as_str()).unwrap_or(""),
         e.get("last_ts").and_then(|x| x.as_str()).unwrap_or(""),
-        e.get("count").and_then(|x| x.as_u64()).unwrap_or(0)
+        e.get("count").and_then(|x| x.as_u64()).unwrap_or(0),
+        if skipped > 0 { format!(" · skipped {skipped}") } else { String::new() },
+        if rejected { " · REJECTED" } else { "" },
     );
     cellrix_protocol::IntentApplier::node(
         period_id,
