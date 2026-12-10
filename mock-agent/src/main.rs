@@ -82,9 +82,14 @@ async fn run_stdio() -> anyhow::Result<()> {
     for ev in trail_events() {
         write_event(&writer, ev, Endian::Le).await?;
     }
-    // 一段**流式回答**：正文必须能出现在对话记录里（否则 TUI 只有状态标记、没有字）
-    for ev in stream_events() {
-        write_event(&writer, ev, Endian::Le).await?;
+    /* **夹具只演示一条路径**（2026-12-10 · PLAN 附录 H.3）。
+     * 原来它**既发事件流、又对动作回 `Success`** ⇒ 同一个回复被画两遍，
+     * 而我们把这份"重复"当成了产品缺陷，差点为它做协议迁移。
+     * 默认走**事件流**（点：正文能上屏）；`MOCK_EMIT=action` 时改走动作响应。 */
+    if std::env::var("MOCK_EMIT").as_deref() != Ok("action") {
+        for ev in stream_events() {
+            write_event(&writer, ev, Endian::Le).await?;
+        }
     }
 
     // 2. Spawn heartbeat task (BIND-19 19s prime number interval)
@@ -427,6 +432,13 @@ fn make_snapshot() -> SemanticSnapshot {
 }
 
 fn handle_action(action: ActionRequest) -> ActionResponse {
+    /* 同一份"只演示一条路径"的约束：走事件流时不冒充动作定稿（否则又变两条来源）。 */
+    if std::env::var("MOCK_EMIT").as_deref() != Ok("action") {
+        return ActionResponse::Failure {
+            error: "本夹具走事件流（MOCK_EMIT!=action）：动作定稿未接线".to_string(),
+            recoverable: true,
+        };
+    }
     eprintln!("Received action request: {:?}", action);
     ActionResponse::Success {
         message: format!("Action '{}' executed successfully", action.action_id)
