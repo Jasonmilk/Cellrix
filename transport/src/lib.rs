@@ -7,6 +7,7 @@ pub mod seq_stream;
 pub mod sessions;
 pub mod version;
 pub mod pty;
+pub mod screen;
 mod tcp;
 pub mod protocol;
 pub mod helix_mind_client;

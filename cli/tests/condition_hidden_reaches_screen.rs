@@ -9,6 +9,7 @@
 use std::time::{Duration, Instant};
 
 use cellrix_transport::pty::{spawn_isolated, Pane};
+use cellrix_transport::screen::screen_text;
 
 fn read_for(pane: &mut Pane, limit: Duration) -> String {
     let deadline = Instant::now() + limit;
