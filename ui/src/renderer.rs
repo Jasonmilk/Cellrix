@@ -90,6 +90,11 @@ impl Renderer {
         self.last_layout.as_ref().map(|l| l.unbound_nodes.as_slice()).unwrap_or(&[])
     }
 
+    /// 被出现条件挡下的节点（给状态栏报数用）。**隐藏而不计数 = 静默丢弃**。
+    pub fn hidden_nodes(&self) -> &[String] {
+        self.last_layout.as_ref().map(|l| l.hidden_nodes.as_slice()).unwrap_or(&[])
+    }
+
     pub fn hit_test(&self, col: u16, row: u16) -> Option<String> {
         let layout = self.last_layout.as_ref()?;
         for (node_id, rect) in &layout.node_rects {

@@ -197,6 +197,11 @@ pub fn node_diff(prev: &[String], curr: &[String]) -> (usize, usize) {
     (appeared, vanished)
 }
 
+/// 状态栏里的"条件隐藏"标记（纯函数）：0 条 ⇒ 不出现（不画空标记）。
+pub fn hidden_marker(n: usize) -> Option<String> {
+    (n > 0).then(|| format!("[nodes:hidden {n}] "))
+}
+
 /// 状态栏里的差分标记（纯函数）：两项都为 0 ⇒ 不出现（不画空标记）。
 pub fn diff_marker(appeared: usize, vanished: usize) -> Option<String> {
     (appeared > 0 || vanished > 0).then(|| format!("[nodes:+{appeared} -{vanished}] "))
@@ -909,6 +914,12 @@ impl App {
                     status_spans.push(ratatui::text::Span::styled(
                         m,
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(97, 175, 239)),
+                    ));
+                }
+                if let Some(m) = hidden_marker(self.renderer.hidden_nodes().len()) {
+                    status_spans.push(ratatui::text::Span::styled(
+                        m,
+                        ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(229, 192, 123)),
                     ));
                 }
                 if let Some(m) = unbound_marker(self.renderer.unbound_nodes().len()) {

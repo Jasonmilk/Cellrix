@@ -1186,3 +1186,33 @@ async fn the_status_bar_reports_nodes_that_appeared() {
         "新节点出现必须报数；实得屏幕里没有该标记"
     );
 }
+
+/// **⑤ 条件隐藏必须在状态栏报数**（2026-12-09）：`skipped=0` 时节点被挡下 ⇒ 屏上出现
+/// `[nodes:hidden 1]`。反样本：不报数则"条件生效"与"没生效"在屏幕上完全相同。
+#[tokio::test]
+async fn a_condition_hidden_node_is_reported_in_the_status_bar() {
+    use cellrix_protocol::{IntentApplier, NodeType};
+    let (mut app, etx, _ktx) = test_app();
+    let mut s = IntentApplier::snapshot("ready");
+    IntentApplier::push_node(
+        &mut s,
+        IntentApplier::node(
+            "guarded",
+            NodeType::TextPanel,
+            "Guarded",
+            serde_json::json!({ "text": "x", "when": { "field": "skipped", "op": ">", "value": 0 } }),
+        ),
+    );
+    etx.send(AgentEvent::Snapshot(s)).await.unwrap();
+    etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+
+    let backend = RecordingBackend::new(90, 12, shared_counter());
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    let last = terminal.backend().snapshots.last().expect("至少一帧").clone();
+    let text: String = last.iter().map(|c| c.symbol()).collect();
+    assert!(
+        text.contains("[nodes:hidden 1]"),
+        "被条件挡下的节点必须报数（否则与'没声明'同读数）"
+    );
+}
