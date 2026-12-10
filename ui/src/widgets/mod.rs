@@ -246,3 +246,4 @@ mod truncate_tests {
     }
 }
 pub mod blocks;
+pub mod msg_geometry;
