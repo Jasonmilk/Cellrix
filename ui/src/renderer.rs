@@ -35,6 +35,10 @@ pub struct Renderer {
      * `prev_cells` 是上一帧真正画出去的单元格（含样式），用来"复用"未变区域。
      * 计数器只增，供判据读数（不参与任何判定）。 */
     last_node_hash: std::collections::HashMap<String, u64>,
+    /// 每个节点**上帧画过的块**（用于"只画新增块"；没有 blocks 的节点不出现）。
+    last_blocks: std::collections::HashMap<String, Vec<String>>,
+    /// 本帧**因块增长而重画**的块数（增量读数；判据用它，不用总帧数）。
+    pub blocks_repainted: u64,
     last_rect: std::collections::HashMap<String, (u16, u16, u16, u16)>,
     prev_cells: Vec<ratatui::buffer::Cell>,
     prev_area: (u16, u16),
@@ -60,6 +64,8 @@ impl Renderer {
             last_snapshot: None,
             painted: Vec::new(),
             last_node_hash: std::collections::HashMap::new(),
+            last_blocks: std::collections::HashMap::new(),
+            blocks_repainted: 0,
             last_rect: std::collections::HashMap::new(),
             prev_cells: Vec::new(),
             prev_area: (0, 0),
@@ -206,18 +212,40 @@ impl Renderer {
                              * 否则退回原来的整段文本。**没声明 ⇒ 行为完全不变**。 */
                             match crate::widgets::blocks::blocks_of(node.content()) {
                                 Some(blocks) => {
-                                    let lines = node.label().to_string();
-                                    let mut text = vec![ratatui::text::Line::from(lines)];
-                                    for b in &blocks {
+                                    /* **只画新增块**（2026-12-10）：前面没变的块整块复用上一帧的
+                                     * 单元格，从 `first_changed_block` 那一行开始画。
+                                     * 判据两向：追加一块 ⇒ 只画 1 块；改第一块 ⇒ 全部重画。 */
+                                    let prev_blocks = self.last_blocks.get(active_node_id).cloned();
+                                    let start = prev_blocks
+                                        .as_deref()
+                                        .map(|p| crate::widgets::blocks::first_changed_block(p, &blocks))
+                                        .unwrap_or(0);
+                                    let reuse = prev_ok && geometry_same && prev_blocks.is_some();
+                                    if reuse && start > 0 {
+                                        // 标题行 + 前 start 块：逐行从上一帧复制（不重画）。
+                                        let rows = (start as u16 + 1).min(rect.height);
+                                        Self::copy_region_from_prev(
+                                            buffer,
+                                            &self.prev_cells,
+                                            self.prev_area.0,
+                                            (rect.x, rect.y, rect.width, rows),
+                                        );
+                                    }
+                                    let from = if reuse { start } else { 0 };
+                                    self.blocks_repainted += (blocks.len() - from) as u64;
+                                    let skip = if reuse { start } else { 0 };
+                                    let mut text = vec![ratatui::text::Line::from(node.label().to_string())];
+                                    for b in blocks.iter().skip(skip) {
                                         text.push(ratatui::text::Line::from(b.clone()));
                                     }
+                                    let y = rect.y + if reuse { skip as u16 } else { 0 };
+                                    let h = rect.height.saturating_sub(y - rect.y);
                                     Widget::render(
-                                        ratatui::widgets::Paragraph::new(text)
-                                            .block(ratatui::widgets::Block::default()
-                                                .borders(ratatui::widgets::Borders::ALL)),
-                                        area,
+                                        ratatui::widgets::Paragraph::new(text),
+                                        ratatui::layout::Rect::new(rect.x, y, rect.width, h),
                                         buffer,
                                     );
+                                    self.last_blocks.insert(active_node_id.clone(), blocks);
                                 }
                                 None => {
                                     let widget = TextPanelWidget::new(node, &ctx);
