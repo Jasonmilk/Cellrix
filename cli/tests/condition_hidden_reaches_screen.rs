@@ -105,17 +105,19 @@ fn the_real_chain_hides_the_ecosystem_panel_when_everything_is_up() {
         ("TERM".to_string(), "xterm-256color".to_string()),
         ("LANG".to_string(), "en_US.UTF-8".to_string()),
         ("ANAPHASE_ENDPOINT".to_string(), "http://127.0.0.1:50061".to_string()),
+        ("RUST_LOG".to_string(), "warn".to_string()),
     ];
     let mut pane = spawn_isolated(&argv, &env, 110, 30).expect("真 TTY");
     let out = read_for(&mut pane, Duration::from_secs(6));
     let _ = pane.signal(15);
 
     assert!(!out.contains("panicked"), "不得 panic");
-    /* **先证明这一帧来自真链**：`Cognitive Loop` 只存在于 anaphase 的快照里；
-     * 夹具没有它 ⇒ 这条断言把"走的是夹具"这种假绿挡在外面。 */
+    /* **先证明这一帧来自真链**：`branches` 只在 anaphase 的 `cognitive-loop` 节点里；
+     * 夹具没有它 ⇒ 这条断言把"走的是夹具"这种假绿挡在外面。
+     * 用内容而不是标题：实测状态树被画成裸 JSON（另一处待修），标题并不上屏。 */
     assert!(
-        out.contains("Cognitive"),
-        "这一帧不是真链快照（缺 anaphase 的 Cognitive Loop 节点）⇒ 真链判据不成立"
+        out.contains("branches"),
+        "这一帧不是真链快照（缺 anaphase 的 cognitive-loop 内容）⇒ 真链判据不成立"
     );
     // 全绿（ecosystem_down = 0）⇒ 生态面板被条件挡下，且隐藏必须被报数。
     assert!(

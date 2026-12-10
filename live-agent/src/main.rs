@@ -80,6 +80,7 @@ fn manifest() -> CapabilityManifest {
 /// 这样 TUI 看到的是**真 anaphase 的事实**，而不是这个夹具进程的想象。
 /// 不可达 ⇒ `None`，调用方回落夹具**并在日志里具名**（"回落"必须可见）。
 async fn upstream_snapshot(endpoint: &str) -> Option<(serde_json::Value, serde_json::Value)> {
+    let _ = 0;
     let v: serde_json::Value = reqwest::Client::new()
         .get(format!("{endpoint}/v1/agent/snapshot"))
         .send()
@@ -88,8 +89,9 @@ async fn upstream_snapshot(endpoint: &str) -> Option<(serde_json::Value, serde_j
         .json()
         .await
         .ok()?;
-    let snap = v.get("snapshot")?;
-    Some((snap.get("semantic_tree")?.clone(), snap.get("metrics").cloned().unwrap_or_default()))
+    // 优先取 `projection`（CI-144 投影）；旧形态 `snapshot.semantic_tree` 仍兼容。
+    let proj = v.get("projection").or_else(|| v.get("snapshot"))?;
+    Some((proj.get("semantic_tree")?.clone(), proj.get("metrics").cloned().unwrap_or_default()))
 }
 
 fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> cellrix_protocol::SemanticSnapshot {
@@ -430,7 +432,20 @@ async fn main() -> Result<()> {
     let tools_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new("[]".to_string()));
     let ticker_tools = std::sync::Arc::clone(&tools_slot);
     let ticker_mem = std::sync::Arc::clone(&mem_slot);
-    write_msg(&writer, &AgentEvent::Manifest(manifest())).await?;
+    /* manifest 也要来自真链（槽位名 `sidebar/conversation/trajectory/chat` 只在真 manifest 里），
+     * 否则真快照的节点会因为槽位对不上而落到默认槽——那会画出一张"看起来对了"的假界面。 */
+    let upstream_manifest: Option<cellrix_protocol::CapabilityManifest> = {
+        let ep = endpoint.clone();
+        async move {
+            let v: serde_json::Value = reqwest::get(format!("{ep}/v1/agent/snapshot")).await.ok()?.json().await.ok()?;
+            serde_json::from_value(v.get("manifest")?.clone()).ok()
+        }
+        .await
+    };
+    match &upstream_manifest {
+        Some(m) => write_msg(&writer, &AgentEvent::Manifest(m.clone())).await?,
+        None => write_msg(&writer, &AgentEvent::Manifest(manifest())).await?,
+    }
     /* 首帧优先用**真链**：可达就转发 anaphase 的 `semantic_tree` + `metrics`；
      * 不可达才回落夹具，并把回落这件事说出来（隐性化 ≠ 删除）。 */
     match upstream_snapshot(&endpoint).await {
