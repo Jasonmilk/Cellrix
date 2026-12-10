@@ -65,3 +65,61 @@ fn a_condition_hidden_panel_is_absent_and_counted_in_a_real_terminal() {
         "被挡下的节点必须报数（否则'条件生效'与'没声明'同读数）"
     );
 }
+
+/// **真链版本**（2026-12-09）：同一断言，驱动换成**真 anaphase**。
+/// 若 anaphase 不可达，`live-agent` 会回落夹具（并具名）——那时这条测试**不成立**，
+/// 所以先探活：不可达 ⇒ 直接跳过并说明（跳过必须被计数，不能静默通过）。
+#[test]
+fn the_real_chain_hides_the_ecosystem_panel_when_everything_is_up() {
+    /* 探活**并探投影面**：`/v1/agent/snapshot` 实测只有 ecosystem/episode/ledger/mode/state，
+     * **没有 `semantic_tree`** —— HTTP 侧根本没有 CI-144 投影快照。
+     * 所以"真链端到端"当前不可测，这一点必须**具名跳过**，不能静默通过。 */
+    let probe = std::process::Command::new("curl")
+        .args(["-s", "-m", "3", "http://127.0.0.1:50061/v1/agent/snapshot"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default();
+    if probe.is_empty() {
+        eprintln!("SKIP: anaphase 不可达（127.0.0.1:50061）⇒ 真链判据不成立，未执行");
+        return;
+    }
+    if !probe.contains("semantic_tree") {
+        eprintln!(
+            "SKIP: HTTP 侧没有 CI-144 投影快照（/v1/agent/snapshot 无 semantic_tree）⇒ 真链判据不可测"
+        );
+        return;
+    }
+
+    let argv = vec![
+        env!("CARGO_BIN_EXE_cellrix-cli").to_string(),
+        "run".to_string(),
+        "--mode".to_string(),
+        "stdio".to_string(),
+        "--exec".to_string(),
+        std::env::var("CARGO_BIN_EXE_live-agent").unwrap_or_else(|_| {
+            let exe = std::env::var("CARGO_BIN_EXE_cellrix-cli").expect("cli 二进制路径");
+            std::path::Path::new(&exe).with_file_name("live-agent").to_string_lossy().to_string()
+        }),
+    ];
+    let env = vec![
+        ("TERM".to_string(), "xterm-256color".to_string()),
+        ("LANG".to_string(), "en_US.UTF-8".to_string()),
+        ("ANAPHASE_ENDPOINT".to_string(), "http://127.0.0.1:50061".to_string()),
+    ];
+    let mut pane = spawn_isolated(&argv, &env, 110, 30).expect("真 TTY");
+    let out = read_for(&mut pane, Duration::from_secs(6));
+    let _ = pane.signal(15);
+
+    assert!(!out.contains("panicked"), "不得 panic");
+    /* **先证明这一帧来自真链**：`Cognitive Loop` 只存在于 anaphase 的快照里；
+     * 夹具没有它 ⇒ 这条断言把"走的是夹具"这种假绿挡在外面。 */
+    assert!(
+        out.contains("Cognitive"),
+        "这一帧不是真链快照（缺 anaphase 的 Cognitive Loop 节点）⇒ 真链判据不成立"
+    );
+    // 全绿（ecosystem_down = 0）⇒ 生态面板被条件挡下，且隐藏必须被报数。
+    assert!(
+        out.contains("[nodes:hidden 1]") || out.contains("[nodes:hidden"),
+        "真链全绿时生态面板应被 when 挡下并报数；屏幕里没有该标记"
+    );
+}

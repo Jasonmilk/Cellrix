@@ -76,6 +76,22 @@ fn manifest() -> CapabilityManifest {
     }
 }
 
+/// **真链快照**（2026-12-09）：上游可达就用它的 `semantic_tree` + `metrics`，
+/// 这样 TUI 看到的是**真 anaphase 的事实**，而不是这个夹具进程的想象。
+/// 不可达 ⇒ `None`，调用方回落夹具**并在日志里具名**（"回落"必须可见）。
+async fn upstream_snapshot(endpoint: &str) -> Option<(serde_json::Value, serde_json::Value)> {
+    let v: serde_json::Value = reqwest::Client::new()
+        .get(format!("{endpoint}/v1/agent/snapshot"))
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let snap = v.get("snapshot")?;
+    Some((snap.get("semantic_tree")?.clone(), snap.get("metrics").cloned().unwrap_or_default()))
+}
+
 fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> cellrix_protocol::SemanticSnapshot {
     let mut snap = IntentApplier::snapshot("ready");
     let mut tree = IntentApplier::node(
@@ -415,7 +431,29 @@ async fn main() -> Result<()> {
     let ticker_tools = std::sync::Arc::clone(&tools_slot);
     let ticker_mem = std::sync::Arc::clone(&mem_slot);
     write_msg(&writer, &AgentEvent::Manifest(manifest())).await?;
-    write_msg(&writer, &AgentEvent::Snapshot(snapshot(0, "", "", "", "[]"))).await?;
+    /* 首帧优先用**真链**：可达就转发 anaphase 的 `semantic_tree` + `metrics`；
+     * 不可达才回落夹具，并把回落这件事说出来（隐性化 ≠ 删除）。 */
+    match upstream_snapshot(&endpoint).await {
+        Some((tree, metrics)) => {
+            let snap = serde_json::from_value::<cellrix_protocol::SemanticSnapshot>(serde_json::json!({
+                "epoch_time": SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+                "status": "ready",
+                "metrics": metrics,
+                "semantic_tree": tree,
+            }));
+            match snap {
+                Ok(s) => write_msg(&writer, &AgentEvent::Snapshot(s)).await?,
+                Err(e) => {
+                    eprintln!("Warning: upstream snapshot unusable ({e}); falling back to fixture");
+                    write_msg(&writer, &AgentEvent::Snapshot(snapshot(0, "", "", "", "[]"))).await?;
+                }
+            }
+        }
+        None => {
+            eprintln!("Warning: upstream unreachable; publishing the fixture snapshot instead");
+            write_msg(&writer, &AgentEvent::Snapshot(snapshot(0, "", "", "", "[]"))).await?;
+        }
+    }
 
     let beat = std::sync::Arc::clone(&writer);
     tokio::spawn(async move {
