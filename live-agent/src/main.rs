@@ -394,7 +394,29 @@ async fn answer(
     let who = model.unwrap_or_default();
     let mem = memory.unwrap_or_default();
     *tools_slot.lock().await = tools_raw.clone().unwrap_or_else(|| "[]".to_string());
-    write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full, &who, &mem, &tools_raw.unwrap_or_else(|| "[]".to_string())))).await?;
+    /* **刚答完就说明上游活着**（2026-12-10 实读）：启动时若 anaphase 还没起来，本进程会锁定在
+     * "夹具"模式（`[src:fixture]`），之后即使上游恢复也永远不换 ⇒ 用户看到的是"记忆没了、
+     * 身份不对、thinking 不显示"。所以每次对话成功后都**重取一次真投影**，能取到就切回真链。 */
+    match upstream_bundle(&endpoint).await {
+        Some((tree, metrics, m)) => {
+            if let Some(m) = m {
+                write_msg(w, &AgentEvent::Manifest(m)).await?;
+            }
+            let snap = serde_json::from_value::<cellrix_protocol::SemanticSnapshot>(serde_json::json!({
+                "epoch_time": SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+                "status": "ready", "metrics": metrics, "semantic_tree": tree,
+            }));
+            if let Ok(s) = snap {
+                eprintln!("[live-agent] 上游已恢复：切回真链快照");
+                write_msg(w, &AgentEvent::Snapshot(s)).await?;
+            } else {
+                write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full, &who, &mem, &tools_raw.unwrap_or_else(|| "[]".to_string())))).await?;
+            }
+        }
+        None => {
+            write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full, &who, &mem, &tools_raw.unwrap_or_else(|| "[]".to_string())))).await?;
+        }
+    }
     Ok(answer)
 }
 
