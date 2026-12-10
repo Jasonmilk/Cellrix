@@ -38,6 +38,11 @@ pub struct Renderer {
     /// 每个节点**上帧画过的块**（用于"只画新增块"；没有 blocks 的节点不出现）。
     last_blocks: std::collections::HashMap<String, Vec<String>>,
     /// 本帧**因块增长而重画**的块数（增量读数；判据用它，不用总帧数）。
+    ///
+    /// **口径标注（2026-12-10）**：本计数器将来会覆盖**两类块**——
+    /// ① 快照面板的块（`content.blocks`，已接）；② 对话面板的块（= **一条消息**，未接）。
+    /// 两类块不是同一种东西：看到读数时须按上下文区分"面板的块"与"消息的块"。
+    /// **不拆成两个计数器**：那会在同一件事上造两个真源；此处用**标注**而不是拆分。
     pub blocks_repainted: u64,
     last_rect: std::collections::HashMap<String, (u16, u16, u16, u16)>,
     prev_cells: Vec<ratatui::buffer::Cell>,
