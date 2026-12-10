@@ -542,6 +542,9 @@ impl App {
                         {
                             /* 思考流：**不进对话**，只计数（读数在状态栏 `[think:N]`）。 */
                             self.thinking_chunks += 1;
+                            if std::env::var("CELLRIX_THINK_TRACE").is_ok() {
+                                eprintln!("[tui-think] n={} len={}", self.thinking_chunks, delta.len());
+                            }
                             reliability_dirty = true;
                         }
                         Some(AgentEvent::TextMessageContent { delta, .. }) => {
