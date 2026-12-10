@@ -571,3 +571,25 @@ Cellrix 侧是 `mock-agent/src/main.rs:324`，那**是夹具 agent（不是生�
 - **流式增量装配**（A2UI 式的块级追加）：0；
 - **虚拟列表/懒加载**（长会话只渲染可视区）：0；
 - `metrics` 里仍有 4 个键登记为"没人读"（各带理由），等 `when` 的后续使用者。
+
+## 附录 F · 块增量已落地，但**流式文本还没走它**（2026-12-10）
+
+**已落地**（`ui/src/widgets/blocks.rs` + `renderer`）：
+- `content.blocks` 形状，与 `TagStrip` 同族；
+- `first_changed_block` 纯函数 → 渲染器只画新增块；
+- 判据两向：追加一块 ⇒ `blocks_repainted == 1`；改第一块 ⇒ 全部重画（变异验过会红）。
+
+**具名缺口**：**流式对话文本走的不是快照节点这条路**：
+
+```
+AgentEvent::TextMessageContent { delta } → append_stream_delta → state.chat_history
+                                        → 对话面板 widget（整块重画）
+```
+
+⇒ 也就是说：**`blocks` 现在只优化"快照里的面板"，没有优化"正在流式增长的对话"**。
+**这正是 DSH 那套最看重的一半**（长回答逐段出现），所以不能把它算作"流式增量装配已完成"。
+
+**下一步（要动的是对话面板，不是协议）**：
+1. 对话面板把 `chat_history` 的每条消息当作**块**喂给同一套 `first_changed_block`；
+2. 判据两向：追加一个 delta ⇒ 只重画尾部一行；**改前面的消息 ⇒ 全部重画**（防"只画尾巴"吞掉编辑）；
+3. 计数器复用 `blocks_repainted`，**不新增第二个计数器**（事实单源）。
