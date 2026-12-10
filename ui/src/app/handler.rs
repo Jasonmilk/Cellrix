@@ -168,11 +168,19 @@ impl InputHandler {
                                 text: message,
                             });
                         }
-                        Ok(ActionResponse::Failure { error, .. }) => {
+                        Ok(ActionResponse::Failure { error, recoverable }) => {
                             // Transport/system errors stay in the status line
                             // (red), never in the conversation flow — same
                             // semantics as the WebUI toast.
-                            crate::app::writers::set_last_response(&mut state, Some(format!("✗ 发送失败: {error}")));
+                            let stream_produced = state
+                                .chat_history()
+                                .last()
+                                .map(|e| e.who == super::state::ChatWho::Helix)
+                                .unwrap_or(false);
+                            crate::app::writers::set_last_response(
+                                &mut state,
+                                Some(super::writers::failure_status(&error, recoverable, stream_produced)),
+                            );
                         }
                         Ok(ActionResponse::Pending { .. }) => {
                             crate::app::writers::set_last_response(&mut state, Some("… 处理中 (pending)".to_string()));

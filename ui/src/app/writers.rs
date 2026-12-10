@@ -92,6 +92,17 @@ pub fn append_stream_delta(state: &mut AppState, delta: &str) {
     }
 }
 
+/// **动作失败时状态行说什么**（纯函数，两向可判）：
+/// 若失败是 `recoverable` 且**事件流已经产出正文**，那是"答案另有来源"，不是错误；
+/// 显示成红叉会让用户以为没答。否则照旧报错。
+pub fn failure_status(error: &str, recoverable: bool, stream_produced: bool) -> String {
+    if recoverable && stream_produced {
+        "[chat:stream] 答案由事件流提供".to_string()
+    } else {
+        format!("✗ 发送失败: {error}")
+    }
+}
+
 pub fn push_chat_entry(state: &mut AppState, entry: super::state::ChatEntry) { state.chat_history_mut().push(entry); }
 
 /// Snapshot 到达时的**唯一焦点决议入口**（2026-12-03 · 焦点契约补缝）。
