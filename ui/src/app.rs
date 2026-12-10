@@ -876,6 +876,7 @@ impl App {
                     };
 
                     let chat_state = crate::widgets::ChatUiState {
+                        thinking: &self.thinking_tail,
                         history: &self.state.chat_history(),
                         buffer: &self.state.input_buffer(),
                         last_response: self.state.last_response(),

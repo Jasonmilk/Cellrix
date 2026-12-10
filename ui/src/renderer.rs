@@ -696,7 +696,8 @@ mod tests {
             ts: "12:00".into(),
             text: "hi".into(),
         }];
-        let chat_state = ChatUiState { history: &history, buffer: "", last_response: None, input_active: false, scroll: 0 };
+        let chat_state = ChatUiState {
+                thinking: "", history: &history, buffer: "", last_response: None, input_active: false, scroll: 0 };
         let backend = TestBackend::new(80, 20);
         let mut terminal = Terminal::new(backend).unwrap();
         let focus = FocusManager::default();
@@ -724,6 +725,7 @@ mod tests {
         fm.active_focus_id = Some("send_message".into());
 
         let chat = ChatUiState {
+            thinking: "",
             history: &[ChatEntry {
                 who: ChatWho::Driver,
                 ts: "20:00".into(),
@@ -775,6 +777,7 @@ mod tests {
         let snapshot = tree();
         let fm = FocusManager::new();
         let chat = ChatUiState {
+            thinking: "",
             history: &[],
             buffer: "",
             last_response: Some("pong"),

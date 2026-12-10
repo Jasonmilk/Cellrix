@@ -155,6 +155,25 @@ impl<'a> Widget for InputBoxWidget<'a> {
                 );
             }
         }
+        /* **折叠思考行**（参照 DSH）：只显示**最新非空行**，dim 色 + `Think` 前缀。
+         * 流式期间它跟随最新内容；一轮结束后由上层清空 ⇒ 自然收起（不占后续空间）。 */
+        let tail_line = self
+            .chat
+            .thinking
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("")
+            .trim();
+        if !tail_line.is_empty() {
+            let cap = area.width.saturating_sub(8) as usize;
+            let shown: String = tail_line.chars().take(cap).collect();
+            let ell = if tail_line.chars().count() > cap { "…" } else { "" };
+            lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
+                format!("Think {shown}{ell}"),
+                Style::default().fg(self.ctx.theme.secondary).bg(self.ctx.theme.background),
+            )));
+        }
         let input_text = if active {
             format!("> {}{}", self.chat.buffer, "▌")
         } else {

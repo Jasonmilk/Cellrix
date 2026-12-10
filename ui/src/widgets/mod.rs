@@ -146,6 +146,10 @@ pub struct ChatUiState<'a> {
     pub input_active: bool,
     /// 记录向上翻了多少行（0 = 贴底）。**视图参数**，由 App 持有，不进 `AppState`。
     pub scroll: usize,
+    /// **思考行摘要**（2026-12-10 · 参照 DSH 的折叠思考行）：
+    /// 折叠态只显示**最新一行**（不是首行），dim 色、`Think` 前缀，让用户知道"这是推理，不是答案"。
+    /// 空 ⇒ 不占行（没有思考就不画）。
+    pub thinking: &'a str,
 }
 
 #[allow(dead_code)]
