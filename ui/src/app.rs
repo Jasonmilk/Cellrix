@@ -1048,6 +1048,14 @@ impl App {
                         ));
                     }
                 }
+                if std::env::var("CELLRIX_STATUS_TRACE").is_ok() {
+                    /* **组装点仪表**（2026-12-10）：绘制读到了 40，屏上却是 1。
+                     * 打印这一行的**完整文本**，一分到底：含 `[think:40]` ⇒ 问题在帧写出；
+                     * 不含 ⇒ 问题在组装/裁切。 */
+                    let line: String = status_spans.iter().map(|s| s.content.to_string()).collect();
+                    let has = line.contains(&format!("[think:{}]", self.thinking_chunks));
+                    eprintln!("[status] think={} has_marker={} len={}", self.thinking_chunks, has, line.chars().count());
+                }
                 let status_para = ratatui::widgets::Paragraph::new(ratatui::text::Line::from(status_spans));
                 f.render_widget(status_para, status_area);
 
