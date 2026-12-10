@@ -79,7 +79,9 @@ fn manifest() -> CapabilityManifest {
 /// **真链快照**（2026-12-09）：上游可达就用它的 `semantic_tree` + `metrics`，
 /// 这样 TUI 看到的是**真 anaphase 的事实**，而不是这个夹具进程的想象。
 /// 不可达 ⇒ `None`，调用方回落夹具**并在日志里具名**（"回落"必须可见）。
-async fn upstream_snapshot(endpoint: &str) -> Option<(serde_json::Value, serde_json::Value)> {
+async fn upstream_bundle(
+    endpoint: &str,
+) -> Option<(serde_json::Value, serde_json::Value, Option<cellrix_protocol::CapabilityManifest>)> {
     let _ = 0;
     let v: serde_json::Value = reqwest::Client::new()
         .get(format!("{endpoint}/v1/agent/snapshot"))
@@ -91,7 +93,8 @@ async fn upstream_snapshot(endpoint: &str) -> Option<(serde_json::Value, serde_j
         .ok()?;
     // 优先取 `projection`（CI-144 投影）；旧形态 `snapshot.semantic_tree` 仍兼容。
     let proj = v.get("projection").or_else(|| v.get("snapshot"))?;
-    Some((proj.get("semantic_tree")?.clone(), proj.get("metrics").cloned().unwrap_or_default()))
+    let manifest = v.get("manifest").and_then(|m| serde_json::from_value(m.clone()).ok());
+    Some((proj.get("semantic_tree")?.clone(), proj.get("metrics").cloned().unwrap_or_default(), manifest))
 }
 
 fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> cellrix_protocol::SemanticSnapshot {
@@ -432,43 +435,44 @@ async fn main() -> Result<()> {
     let tools_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new("[]".to_string()));
     let ticker_tools = std::sync::Arc::clone(&tools_slot);
     let ticker_mem = std::sync::Arc::clone(&mem_slot);
-    /* manifest 也要来自真链（槽位名 `sidebar/conversation/trajectory/chat` 只在真 manifest 里），
-     * 否则真快照的节点会因为槽位对不上而落到默认槽——那会画出一张"看起来对了"的假界面。 */
-    let upstream_manifest: Option<cellrix_protocol::CapabilityManifest> = {
-        let ep = endpoint.clone();
-        async move {
-            let v: serde_json::Value = reqwest::get(format!("{ep}/v1/agent/snapshot")).await.ok()?.json().await.ok()?;
-            serde_json::from_value(v.get("manifest")?.clone()).ok()
-        }
-        .await
-    };
-    match &upstream_manifest {
-        Some(m) => write_msg(&writer, &AgentEvent::Manifest(m.clone())).await?,
-        None => write_msg(&writer, &AgentEvent::Manifest(manifest())).await?,
-    }
-    /* 首帧优先用**真链**：可达就转发 anaphase 的 `semantic_tree` + `metrics`；
-     * 不可达才回落夹具，并把回落这件事说出来（隐性化 ≠ 删除）。 */
-    match upstream_snapshot(&endpoint).await {
-        Some((tree, metrics)) => {
-            let snap = serde_json::from_value::<cellrix_protocol::SemanticSnapshot>(serde_json::json!({
-                "epoch_time": SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
-                "status": "ready",
-                "metrics": metrics,
-                "semantic_tree": tree,
-            }));
+    /* **一次取，三样都用**（2026-12-10）：原先是"manifest 取一次、快照再取一次"，
+     * 其中一次失败就静默回落 ⇒ 真快照配夹具 manifest，节点全落默认槽，
+     * 画出一张"看起来对了"的假界面。现在同一份响应里取 manifest + 投影 + metrics，
+     * 且**把用的是哪一份说出来**（回落必须可见）。 */
+    let bundle = upstream_bundle(&endpoint).await;
+    let fallback_manifest = manifest();
+    let (up_manifest, up_snapshot) = match &bundle {
+        Some((tree, metrics, m)) => {
+            let snap = serde_json::from_value::<cellrix_protocol::SemanticSnapshot>(
+                serde_json::json!({
+                    "epoch_time": SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
+                    "status": "ready", "metrics": metrics, "semantic_tree": tree,
+                }),
+            );
             match snap {
-                Ok(s) => write_msg(&writer, &AgentEvent::Snapshot(s)).await?,
+                Ok(s) => (m.clone(), Some(s)),
                 Err(e) => {
-                    eprintln!("Warning: upstream snapshot unusable ({e}); falling back to fixture");
-                    write_msg(&writer, &AgentEvent::Snapshot(snapshot(0, "", "", "", "[]"))).await?;
+                    eprintln!("Warning: upstream projection unusable ({e}); fixture in use");
+                    (None, None)
                 }
             }
         }
         None => {
-            eprintln!("Warning: upstream unreachable; publishing the fixture snapshot instead");
-            write_msg(&writer, &AgentEvent::Snapshot(snapshot(0, "", "", "", "[]"))).await?;
+            eprintln!("Warning: upstream unreachable; fixture manifest and snapshot in use");
+            (None, None)
         }
+    };
+    match &up_manifest {
+        Some(m) => write_msg(&writer, &AgentEvent::Manifest(m.clone())).await?,
+        None => write_msg(&writer, &AgentEvent::Manifest(fallback_manifest)).await?,
     }
+    /* **真链模式下不得再发夹具快照**（2026-12-10 实测）：原来有个定时器每 SNAPSHOT_TICK_MS
+     * 就用夹具重发一次 `Snapshot`，把刚转发的真投影**覆盖掉** ⇒ 屏上只剩夹具那张
+     * （表现为"账本面板声明了却没上屏"，而 `[layout]` 对账显示它在真帧里明明有矩形）。
+     * 真链在跑时，状态归 anaphase；这个进程只当桥，不再自己造快照。 */
+    let real_chain = up_snapshot.is_some();
+    let first = up_snapshot.unwrap_or_else(|| snapshot(0, "", "", "", "[]"));
+    write_msg(&writer, &AgentEvent::Snapshot(first)).await?;
 
     let beat = std::sync::Arc::clone(&writer);
     tokio::spawn(async move {
@@ -487,6 +491,10 @@ async fn main() -> Result<()> {
     let ticker = std::sync::Arc::clone(&writer);
     let ticker_plan = plan_for_ticker;
     tokio::spawn(async move {
+        if real_chain {
+            // 真链在跑：不发夹具快照（否则覆盖真投影）。心跳照发，连接不会静默死。
+            return;
+        }
         let mut tick = tokio::time::interval(Duration::from_millis(SNAPSHOT_TICK_MS));
         loop {
             tick.tick().await;

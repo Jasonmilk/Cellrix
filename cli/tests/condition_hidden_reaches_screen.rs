@@ -50,6 +50,8 @@ fn a_condition_hidden_panel_is_absent_and_counted_in_a_real_terminal() {
         ("TERM".to_string(), "xterm-256color".to_string()),
         ("LANG".to_string(), "en_US.UTF-8".to_string()),
         ("CELLRIX_LIVE_TRACE".to_string(), trace.to_string_lossy().to_string()),
+        // 夹具判据必须自断上游：live-agent 现在默认连真 anaphase。
+        ("ANAPHASE_ENDPOINT".to_string(), "http://127.0.0.1:9".to_string()),
     ];
     let mut pane = spawn_isolated(&argv, &env, 100, 30).expect("真 TTY 里拉起 TUI");
     let out = read_for(&mut pane, Duration::from_secs(5));
@@ -124,9 +126,19 @@ fn the_real_chain_hides_the_ecosystem_panel_when_everything_is_up() {
         !out.contains("\"branches\""),
         "状态树不得以裸 JSON 上屏（修复前正是这样）"
     );
-    // 全绿（ecosystem_down = 0）⇒ 生态面板被条件挡下，且隐藏必须被报数。
-    assert!(
-        out.contains("[nodes:hidden 1]") || out.contains("[nodes:hidden"),
-        "真链全绿时生态面板应被 when 挡下并报数；屏幕里没有该标记"
-    );
+    /* **期望值来自真链自己的 metrics**（2026-12-10）：一开始我写死"全绿 ⇒ 必须隐藏"，
+     * 结果本机有组件掉线（`ecosystem_down > 0`）⇒ 条件成立、面板出现，判据假红。
+     * 现在先读真值再决定断言方向：条件成立 ⇔ 面板出现；条件不成立 ⇔ 面板消失且报数。 */
+    let down: i64 = serde_json::from_str::<serde_json::Value>(&probe)
+        .ok()
+        .and_then(|v| v["projection"]["metrics"]["ecosystem_down"].as_i64())
+        .expect("真链 projection.metrics.ecosystem_down 必须可读");
+    if down > 0 {
+        assert!(out.contains("Ecosystem"), "ecosystem_down={down} ⇒ 生态面板必须出现");
+    } else {
+        assert!(
+            out.contains("[nodes:hidden"),
+            "ecosystem_down=0 ⇒ 生态面板必须被 when 挡下并报数"
+        );
+    }
 }

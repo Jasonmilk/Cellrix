@@ -824,6 +824,21 @@ impl App {
                         Some(&chat_state),
                     ) {
                         Ok(layout_output) => {
+                            /* **布局对账口**（2026-12-10）：`CELLRIX_DEBUG_LAYOUT=1` 时把三样同时打出来
+                             * —— 实际收到的槽位、实际分配的几何、被条件挡下的节点。
+                             * 有它才能回答"声明了却没上屏"到底断在哪一层（槽位？几何？渲染？）。 */
+                            if std::env::var("CELLRIX_DEBUG_LAYOUT").is_ok() {
+                                let rects: Vec<String> = layout_output
+                                    .node_rects
+                                    .iter()
+                                    .map(|(id, r)| format!("{id}@{},{} {}x{}", r.x, r.y, r.width, r.height))
+                                    .collect();
+                                eprintln!(
+                                    "[layout] slots={:?} rects={:?} hidden={:?} unbound={:?}",
+                                    layout_output.slot_rects.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>(),
+                                    rects, layout_output.hidden_nodes, layout_output.unbound_nodes
+                                );
+                            }
                             if self.state.slot_nodes().is_empty() {
                                 crate::app::writers::set_slot_nodes(&mut self.state, layout_output.slot_nodes.clone());
                             }
