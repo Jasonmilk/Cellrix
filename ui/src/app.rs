@@ -53,6 +53,9 @@ pub struct App {
     /// **思考流块数**（2026-12-10 · 六流盘点步骤 1）：只计数，不上屏内容。
     /// 内容是推理计划 JSON，直接显示会让用户以为答非所问；先有管道与读数，再谈展示形态。
     pub thinking_chunks: u64,
+    /// **思考内容尾部**（2026-12-10）：用户要看到"在想什么"，不是"数了多少块"。
+    /// 只留尾部（不截断语义，只截长度），完整轨迹仍在上游/事件流里。
+    pub thinking_tail: String,
     /// 上一帧的差分读数（出现/消失），状态栏用。
     pub frame_diff: (usize, usize),
     /// **agent 声明的 manifest**（2026-12-06）：布局引擎要靠它拿到 `layout_hints.grid`。
@@ -297,6 +300,7 @@ impl App {
             renderer: Renderer::new(),
             last_node_ids: Vec::new(),
             thinking_chunks: 0,
+            thinking_tail: String::new(),
             frame_diff: (0, 0),
             event_rx,
             key_rx,
@@ -559,6 +563,11 @@ impl App {
                         {
                             /* 思考流：**不进对话**，只计数（读数在状态栏 `[think:N]`）。 */
                             self.thinking_chunks += 1;
+                            self.thinking_tail.push_str(&delta);
+                            if self.thinking_tail.chars().count() > 160 {
+                                let t: String = self.thinking_tail.chars().rev().take(160).collect();
+                                self.thinking_tail = t.chars().rev().collect();
+                            }
                             if std::env::var("CELLRIX_THINK_TRACE").is_ok() {
                                 eprintln!("[tui-think] n={} len={}", self.thinking_chunks, delta.len());
                             }
@@ -994,6 +1003,9 @@ impl App {
                 }
                 if self.thinking_chunks > 0 {
                     status_spans.push(ratatui::text::Span::styled(
+                        /* **状态栏只放短标记**（2026-12-10 实测）：把思考正文并进来后，
+                         * 80 列下 `[think:41 块] …` 被挤出可见区 ⇒ 判据立刻红。
+                         * 内容需要**自己的区域**（下一步：过程面板），不能塞进这一行。 */
                         format!("[think:{}] ", self.thinking_chunks),
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(198, 160, 246)),
                     ));
@@ -1054,7 +1066,7 @@ impl App {
                      * 不含 ⇒ 问题在组装/裁切。 */
                     let line: String = status_spans.iter().map(|s| s.content.to_string()).collect();
                     let has = line.contains(&format!("[think:{}]", self.thinking_chunks));
-                    eprintln!("[status] think={} has_marker={} len={}", self.thinking_chunks, has, line.chars().count());
+                    eprintln!("[status] think={} has_marker={} len={} tail_chars={}", self.thinking_chunks, has, line.chars().count(), self.thinking_tail.chars().count());
                 }
                 let status_para = ratatui::widgets::Paragraph::new(ratatui::text::Line::from(status_spans));
                 f.render_widget(status_para, status_area);

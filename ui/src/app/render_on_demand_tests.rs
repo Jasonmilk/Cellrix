@@ -258,6 +258,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
     let app = super::App {
         last_node_ids: Vec::new(),
         thinking_chunks: 0,
+        thinking_tail: String::new(),
         frame_diff: (0, 0),
         transport: Box::new(NullTransport),
         renderer: crate::Renderer::new(),
@@ -1227,6 +1228,7 @@ async fn a_condition_hidden_node_is_reported_in_the_status_bar() {
 async fn every_status_marker_stays_fully_visible() {
     let (mut app, etx, _ktx) = test_app();
     app.thinking_chunks = 41;
+    app.thinking_tail = "读取记忆…".to_string();
     /* 复现真实拥挤：三灯 + 传感器若干 + 复制提示（实测截断都发生在"挤满"的时候）。 */
     app.health_checks = vec![
         ("anaphase".to_string(), true),
@@ -1245,7 +1247,7 @@ async fn every_status_marker_stays_fully_visible() {
     let text: String = last.iter().map(|c| c.symbol()).collect();
     assert!(
         text.contains("[think:41]"),
-        "计数 41 必须完整可见（否则状态栏在静默截断）：屏幕上只有 {}",
+        "计数 41 必须完整可见（否则状态栏在静默截断）：屏幕上 think 出现 {} 次",
         text.matches("think").count()
     );
 }
