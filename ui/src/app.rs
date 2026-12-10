@@ -547,7 +547,10 @@ impl App {
                             }
                             reliability_dirty = true;
                         }
-                        Some(AgentEvent::TextMessageContent { delta, .. }) => {
+                        Some(AgentEvent::TextMessageContent { message_id, delta }) => {
+                            if std::env::var("CELLRIX_THINK_TRACE").is_ok() {
+                                eprintln!("[tui-text] id={} len={}", message_id, delta.len());
+                            }
                             // 正文**进记录**（不再空实现）；状态栏仍不逐 delta 刷
                             reliability_dirty = true;
                             crate::app::writers::append_stream_delta(&mut self.state, &delta);

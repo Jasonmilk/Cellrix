@@ -112,6 +112,9 @@ impl CapTransport for StdioTransport {
             loop {
                 match recv_message::<Incoming>(&mut reader, chosen, DEFAULT_TIMEOUT_MS).await {
                     Ok(Incoming::Event(event)) => {
+                        if std::env::var("CELLRIX_READ_TRACE").is_ok() {
+                            eprintln!("[stdio-read] {:?}", std::mem::discriminant(&event));
+                        }
                         if event_tx.send(Ok(event)).is_err() { break; }
                     }
                     Ok(Incoming::Response(response)) => {
