@@ -328,6 +328,25 @@ async fn answer(
              * 答案在收尾帧的 `reply` 里 ⇒ **只把 reply 上屏**，按块发以保留打字感。 */
             if let Some(delta) = delta_of(line.trim_end()) {
                 full.push_str(&delta);
+                /* **思考流：只做管道**（2026-12-10 · 六流盘点步骤 1）。
+                 * 上游本来就是真流（边生成边发）⇒ 这里**原样转发**，用独立 `message_id`
+                 * 让消费端能把它与答案分开（`thinking` ≠ 对话正文）。
+                 * **`"thinking"` 是临时区分符**（2026-12-10）：用字符串区分流是**隐式契约**——
+                 * 拼错就静默失效，多一条流时还会撞名。**多流之前必须升级为结构化标记**
+                 * （事件枚举或独立字段），届时这个字符串要删掉。
+                 * **UI 暂不显示内容**（内容是推理计划 JSON，直接上屏会让用户以为答非所问）；
+                 * 消费端只计数 ⇒ `[think:N]`。间隔分布由 `CELLRIX_THINK_TRACE` 打印，用于校准阈值。 */
+                let _ = write_msg(
+                    w,
+                    &AgentEvent::TextMessageContent {
+                        message_id: "thinking".into(),
+                        delta: delta.clone(),
+                    },
+                )
+                .await;
+                if std::env::var("CELLRIX_THINK_TRACE").is_ok() {
+                    eprintln!("[think] {}B at {:?}", delta.len(), SystemTime::now());
+                }
             }
             if let Some(text) = reply_of(line.trim_end()) {
                 reply = Some(text);

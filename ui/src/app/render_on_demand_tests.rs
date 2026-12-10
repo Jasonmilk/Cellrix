@@ -257,6 +257,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
     let (ktx, krx) = mpsc::channel(32);
     let app = super::App {
         last_node_ids: Vec::new(),
+        thinking_chunks: 0,
         frame_diff: (0, 0),
         transport: Box::new(NullTransport),
         renderer: crate::Renderer::new(),

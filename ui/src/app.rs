@@ -50,6 +50,9 @@ pub struct App {
     pub mode_sink: Option<(std::path::PathBuf, String, String)>,
     /// 上一帧画出的节点 id（只为差分；**不进事实层**，关掉进程就没了）。
     pub last_node_ids: Vec<String>,
+    /// **思考流块数**（2026-12-10 · 六流盘点步骤 1）：只计数，不上屏内容。
+    /// 内容是推理计划 JSON，直接显示会让用户以为答非所问；先有管道与读数，再谈展示形态。
+    pub thinking_chunks: u64,
     /// 上一帧的差分读数（出现/消失），状态栏用。
     pub frame_diff: (usize, usize),
     /// **agent 声明的 manifest**（2026-12-06）：布局引擎要靠它拿到 `layout_hints.grid`。
@@ -203,6 +206,12 @@ pub fn source_marker(fixture: bool) -> String {
     format!("[src:{}] ", if fixture { "fixture" } else { "live" })
 }
 
+/// **这条事件是思考流还是对话正文**（纯函数，判据用）：
+/// `message_id == "thinking"` ⇒ 只计数；其余照旧进对话。
+pub fn thinking_goes_to_counter_not_chat(message_id: &str) -> bool {
+    message_id == "thinking"
+}
+
 /// 状态栏里的"条件隐藏"标记（纯函数）：0 条 ⇒ 不出现（不画空标记）。
 pub fn hidden_marker(n: usize) -> Option<String> {
     (n > 0).then(|| format!("[nodes:hidden {n}] "))
@@ -273,6 +282,7 @@ impl App {
             transport,
             renderer: Renderer::new(),
             last_node_ids: Vec::new(),
+            thinking_chunks: 0,
             frame_diff: (0, 0),
             event_rx,
             key_rx,
@@ -526,6 +536,13 @@ impl App {
                                 &mut self.state,
                                 Some(format!("[stream:{message_id}] …")),
                             );
+                        }
+                        Some(AgentEvent::TextMessageContent { message_id, delta })
+                            if message_id == "thinking" =>
+                        {
+                            /* 思考流：**不进对话**，只计数（读数在状态栏 `[think:N]`）。 */
+                            self.thinking_chunks += 1;
+                            reliability_dirty = true;
                         }
                         Some(AgentEvent::TextMessageContent { delta, .. }) => {
                             // 正文**进记录**（不再空实现）；状态栏仍不逐 delta 刷
@@ -942,6 +959,12 @@ impl App {
                     status_spans.push(ratatui::text::Span::styled(
                         m,
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(97, 175, 239)),
+                    ));
+                }
+                if self.thinking_chunks > 0 {
+                    status_spans.push(ratatui::text::Span::styled(
+                        format!("[think:{}] ", self.thinking_chunks),
+                        ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(198, 160, 246)),
                     ));
                 }
                 let fixture = self
