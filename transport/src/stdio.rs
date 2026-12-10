@@ -113,7 +113,11 @@ impl CapTransport for StdioTransport {
                 match recv_message::<Incoming>(&mut reader, chosen, DEFAULT_TIMEOUT_MS).await {
                     Ok(Incoming::Event(event)) => {
                         if std::env::var("CELLRIX_READ_TRACE").is_ok() {
-                            eprintln!("[stdio-read] {:?}", std::mem::discriminant(&event));
+                            /* **打印变体名，不打印编号**（2026-12-10）：上一版只给 `Discriminant(6)`，
+                             * 于是"56 个是 TextMessageContent"变成**推测**而不是读数——仪表自己也成了不可信源。 */
+                            let name = format!("{event:?}");
+                            let name = name.split(['(', ' ', '{']).next().unwrap_or("?");
+                            eprintln!("[stdio-read] {name}");
                         }
                         if event_tx.send(Ok(event)).is_err() { break; }
                     }

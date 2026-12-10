@@ -120,6 +120,20 @@ pub fn view_identity_with_chat(
     h: usize,
     chat: &[crate::app::state::ChatEntry],
 ) -> u64 {
+    view_identity_full(snap, w, h, chat, 0)
+}
+
+/// 同上，并**把状态栏上的计数并进身份**（2026-12-10）。
+///
+/// 为什么必须：`[think:N]` 是画出去的，但它不在 `rows()` 也不在 chat 里
+/// ⇒ 计数涨了 hash 不变 ⇒ **不重画** ⇒ 屏上停在第一块（实测 57 帧只显示 1）。
+pub fn view_identity_full(
+    snap: &cellrix_protocol::SemanticSnapshot,
+    w: usize,
+    h: usize,
+    chat: &[crate::app::state::ChatEntry],
+    status_counters: u64,
+) -> u64 {
     let core = crate::grid::rows(snap);
     let grid = crate::grid::grid_hash(&crate::grid::paint_a(&core, w, h));
     /* **node_id 也是渲染输入**（`layout_engine.rs:192-197` 用它排序生成 `node_rects`，
@@ -150,7 +164,7 @@ pub fn view_identity_with_chat(
         acc ^= 0xfe; // 条目分隔符
         acc = acc.wrapping_mul(0x100000001b3);
     }
-    acc
+    acc ^ status_counters.wrapping_mul(0x9e3779b97f4a7c15)
 }
 
 /// 分类判定（v3 补丁·修正 1）：**`grid_hash` 只用来过滤重复的 Snapshot**；
@@ -765,7 +779,9 @@ impl App {
             let current_identity = self
                 .state
                 .snapshot()
-                .map(|s| view_identity_with_chat(s, w, h, self.state.chat_history()))
+                .map(|s| {
+                    view_identity_full(s, w, h, self.state.chat_history(), self.thinking_chunks)
+                })
                 .unwrap_or(0);
             /* 分类（v3 补丁·修正 1）：`grid_hash` **只用于过滤重复的 Snapshot**；
              * 输入 / cockpit / prove_track / 可靠性事件各自置位 —— 它们改的状态
