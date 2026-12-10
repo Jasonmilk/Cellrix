@@ -1217,3 +1217,35 @@ async fn a_condition_hidden_node_is_reported_in_the_status_bar() {
         "被条件挡下的节点必须报数（否则与'没声明'同读数）"
     );
 }
+
+/// **状态栏的每个标记必须完整可见**（2026-12-10）。
+///
+/// 由来：思考计数实测到 41，屏上只有 1 ⇒ 怀疑状态栏把 `[think:41]` 挤掉了。
+/// 这里用离屏渲染**直接量**：计数 41 时，屏幕上必须出现完整的 `[think:41]`。
+/// 反样本：把它改小/污染状态栏 ⇒ 该断言必须红。
+#[tokio::test]
+async fn every_status_marker_stays_fully_visible() {
+    let (mut app, etx, _ktx) = test_app();
+    app.thinking_chunks = 41;
+    /* 复现真实拥挤：三灯 + 传感器若干 + 复制提示（实测截断都发生在"挤满"的时候）。 */
+    app.health_checks = vec![
+        ("anaphase".to_string(), true),
+        ("tentacle".to_string(), true),
+        ("mind".to_string(), true),
+        ("tuck".to_string(), true),
+    ];
+    crate::app::writers::set_last_response(&mut app.state, Some("[copy:17x13] 好给我介绍,并告".to_string()));
+    etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+    etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+
+    let backend = RecordingBackend::new(80, 12, shared_counter());
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    let last = terminal.backend().snapshots.last().expect("至少一帧").clone();
+    let text: String = last.iter().map(|c| c.symbol()).collect();
+    assert!(
+        text.contains("[think:41]"),
+        "计数 41 必须完整可见（否则状态栏在静默截断）：屏幕上只有 {}",
+        text.matches("think").count()
+    );
+}
