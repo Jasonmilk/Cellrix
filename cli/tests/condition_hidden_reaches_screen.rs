@@ -115,9 +115,14 @@ fn the_real_chain_hides_the_ecosystem_panel_when_everything_is_up() {
     /* **先证明这一帧来自真链**：`branches` 只在 anaphase 的 `cognitive-loop` 节点里；
      * 夹具没有它 ⇒ 这条断言把"走的是夹具"这种假绿挡在外面。
      * 用内容而不是标题：实测状态树被画成裸 JSON（另一处待修），标题并不上屏。 */
+    /* **状态树必须画成树**（2026-12-09）：屏上要有树形前缀，且**不得**出现裸 JSON 键名。 */
     assert!(
-        out.contains("branches"),
-        "这一帧不是真链快照（缺 anaphase 的 cognitive-loop 内容）⇒ 真链判据不成立"
+        out.contains("├─") || out.contains("└─"),
+        "状态树必须画成树形（前缀 ├─ / └─）"
+    );
+    assert!(
+        !out.contains("\"branches\""),
+        "状态树不得以裸 JSON 上屏（修复前正是这样）"
     );
     // 全绿（ecosystem_down = 0）⇒ 生态面板被条件挡下，且隐藏必须被报数。
     assert!(
