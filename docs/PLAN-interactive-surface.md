@@ -518,3 +518,34 @@ Cellrix 侧是 `mock-agent/src/main.rs:324`，那**是夹具 agent（不是生�
 
 修好后 pty 读数：侧栏 25%（声明值）· **Trajectory 带出现**（`c1 calc ended`）· chat 带 · 状态行由 app 提供。
 判据：`cli/tests/declared_grid_reaches_the_renderer.rs`（离屏；要求声明区名出现、隐式 `main`/`bottom` 不出现）；任一处改回 `None` ⇒ 红。
+
+## 附录 D · 节点出现条件（`when`）契约（2026-12-09 · append-only）
+
+**约定位置**：`node.content.when` —— 不新增线上字段，因为动 `NodeWire` 会牵出版本矩阵、
+双侧一致性与 agui conformance；`content` 本来就是自由数据。等它被证明需要类型化再升格（胶体 → 晶体）。
+
+**形状**：
+```json
+{"when": {"field": "skipped", "op": ">", "value": 0}}
+```
+
+**语义（逐条可判）**：
+1. **缺省 = 永远显示**（任何现有节点不写 `when` ⇒ 行为不变）；
+2. 求值对象是**快照自己的 `metrics`**（不是外部状态）⇒ 条件可复现；
+3. 条件**不成立** ⇒ 节点不参与布局，并在 `LayoutOutput.hidden_nodes` **逐个记名**；
+4. 状态栏以 `[nodes:hidden N]` 报数；`N == 0` ⇒ 不出现（不画空标记）。
+
+**两处保守方向是刻意非对称的**：
+- 条件引用的字段**不存在** ⇒ **不显示**（快照不完整时宁可不画"无法证明"的东西）；
+- 算子**拼错**（未知 `op`）⇒ **仍显示**（拼错不该悄悄删内容）。
+
+**判据（已落地）**：
+- `layout/tests/a_condition_hides_and_is_counted.rs`：条件假 ⇒ 不布局且被记名；条件真 ⇒ 布局且计数为 0；
+- `ui/src/app/render_on_demand_tests.rs::a_condition_hidden_node_is_reported_in_the_status_bar`：
+  报数必须**真的上屏**（把标记改静默 ⇒ 红，已用变异验过）。
+
+**为什么"隐藏必须计数"**：隐藏而不计数 = 静默丢弃；计数而不显示 = 没统计。
+同族缺陷本周出现三次（`skipped` 不上屏 · 节点消失不计数 · 条件隐藏不计数）。
+
+**尚未有真实使用者**：给哪个面板加 `when` 需要事实（如"待确认数"）或 UX 裁决（如"全绿时收起生态面板"），
+二者都属 ②；在此之前本契约只有判据、没有使用者——**"有门没上工"要写在明处**。
