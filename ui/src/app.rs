@@ -197,6 +197,12 @@ pub fn node_diff(prev: &[String], curr: &[String]) -> (usize, usize) {
     (appeared, vanished)
 }
 
+/// **我在跑哪条链**（纯函数）：夹具自报 `metrics.fixture` ⇒ `fixture`，否则 `live`。
+/// 为什么要上屏：这一周两次假绿都源于"其实在跑夹具却以为在跑真链"，而那是**推断**，不是读数。
+pub fn source_marker(fixture: bool) -> String {
+    format!("[src:{}] ", if fixture { "fixture" } else { "live" })
+}
+
 /// 状态栏里的"条件隐藏"标记（纯函数）：0 条 ⇒ 不出现（不画空标记）。
 pub fn hidden_marker(n: usize) -> Option<String> {
     (n > 0).then(|| format!("[nodes:hidden {n}] "))
@@ -931,6 +937,15 @@ impl App {
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(97, 175, 239)),
                     ));
                 }
+                let fixture = self
+                    .state
+                    .snapshot()
+                    .and_then(|s| s.metrics().get("fixture").and_then(|v| v.as_bool()))
+                    .unwrap_or(false);
+                status_spans.push(ratatui::text::Span::styled(
+                    source_marker(fixture),
+                    ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(150, 150, 150)),
+                ));
                 if let Some(m) = hidden_marker(self.renderer.hidden_nodes().len()) {
                     status_spans.push(ratatui::text::Span::styled(
                         m,

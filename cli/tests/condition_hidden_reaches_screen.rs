@@ -63,6 +63,10 @@ fn a_condition_hidden_panel_is_absent_and_counted_in_a_real_terminal() {
         "条件不成立 ⇒ 面板不得上屏（否则条件形同虚设）"
     );
     assert!(
+        out.contains("[src:fixture]"),
+        "夹具版必须自报身份（否则'在跑哪条链'只能靠推断）"
+    );
+    assert!(
         out.contains("[nodes:hidden 1]"),
         "被挡下的节点必须报数（否则'条件生效'与'没声明'同读数）"
     );
@@ -114,6 +118,10 @@ fn the_real_chain_hides_the_ecosystem_panel_when_everything_is_up() {
     let _ = pane.signal(15);
 
     assert!(!out.contains("panicked"), "不得 panic");
+    assert!(
+        out.contains("[src:live]"),
+        "真链版必须自报身份（`[src:live]`）；不再靠'有没有某个节点'推断"
+    );
     /* **先证明这一帧来自真链**：`branches` 只在 anaphase 的 `cognitive-loop` 节点里；
      * 夹具没有它 ⇒ 这条断言把"走的是夹具"这种假绿挡在外面。
      * 用内容而不是标题：实测状态树被画成裸 JSON（另一处待修），标题并不上屏。 */

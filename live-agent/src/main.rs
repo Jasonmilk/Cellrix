@@ -165,7 +165,15 @@ fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> ce
     IntentApplier::push_node(&mut snap, chat);
     IntentApplier::push_node(&mut snap, trail);
     IntentApplier::push_node(&mut snap, tags);
-    snap
+    /* **夹具自报身份**（2026-12-10）：没有这个标记时，"我在跑夹具还是真链"只能靠推断，
+     * 而本周两次假绿都源于这个推断错了。真链的 projection.metrics 没有 `fixture` 键。 */
+    serde_json::from_value::<cellrix_protocol::SemanticSnapshot>(serde_json::json!({
+        "epoch_time": snap.epoch_time(),
+        "status": snap.status(),
+        "metrics": { "fixture": true },
+        "semantic_tree": serde_json::to_value(snap.semantic_tree()).unwrap_or_default(),
+    }))
+    .unwrap_or(snap)
 }
 
 /// 按**字符**切块（不按字节：中文会被切碎）。
