@@ -21,9 +21,20 @@ impl EventDispatcher {
         event_tx: mpsc::Sender<AgentEvent>,
         _req_map: Arc<Mutex<HashMap<String, oneshot::Sender<ActionResponse>>>>,
     ) {
+        let mut sent: u64 = 0;
+        let mut think: u64 = 0;
         while let Some(event) = stream.next().await {
             match event {
                 Ok(agent_event) => {
+                    /* **读取点仪表**（2026-12-10）：回答"读了没"与"读了落哪"。
+                     * 传输层与视图之间原本是黑箱，导致 51→1 只能猜。 */
+                    if let crate::app::AgentEvent::TextMessageContent { message_id, .. } = &agent_event {
+                        if message_id == "thinking" { think += 1; }
+                    }
+                    sent += 1;
+                    if std::env::var("CELLRIX_DISPATCH_TRACE").is_ok() && sent % 10 == 0 {
+                        eprintln!("[dispatch] sent={sent} thinking={think}");
+                    }
                     let _ = event_tx.send(agent_event).await;
                 }
                 Err(e) => {

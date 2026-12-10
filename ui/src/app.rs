@@ -438,6 +438,9 @@ impl App {
 
             tokio::select! {
                 event = self.event_rx.recv() => {
+                    if std::env::var("CELLRIX_LOOP_TRACE").is_ok() {
+                        eprintln!("[loop-recv] {}", match &event { Some(_) => "some", None => "none" });
+                    }
                     match event {
                         Some(AgentEvent::Manifest(manifest)) => {
                             let agent_name = manifest.agent_name.clone();
