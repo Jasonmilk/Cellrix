@@ -1,0 +1,51 @@
+//! **端到端判据不得直接 grep CJK 字节流**（2026-12-10）。
+//!
+//! 由来：本会话我三次把"量具失真"当成产品缺陷。最贵的一次是拿 `out.contains("账本")` 去查
+//! 真终端字节流——而 ratatui 逐格发光标移动，`账` 与 `本` 之间隔着转义序列，**面板明明在屏上**，
+//! 搜索却返回 false ⇒ 我判"面板没上屏"，还追了两轮布局与渲染。
+//!
+//! 判据：`cli/tests/` 下的 `contains("<含 CJK>")` **一律红**。要证屏上有中文，请走
+//! ① ASCII 身份标记（如 `[src:live]`），或 ② 终端模拟器还原后的屏幕文本。
+//! 消息文本（断言失败时打印的话）不受限——它们不是判据输入。
+
+use std::path::Path;
+
+fn has_cjk(s: &str) -> bool {
+    s.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c))
+}
+
+#[test]
+fn terminal_assertions_do_not_search_for_chinese_in_raw_bytes() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let mut offenders: Vec<String> = Vec::new();
+    for entry in std::fs::read_dir(&dir).expect("读 tests 目录") {
+        let path = entry.expect("entry").path();
+        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+            continue;
+        }
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        // 本文件自己会写出这种形状做示例（含 CJK 字面），跳过。
+        if name == "no_cjk_grep_in_terminal_assertions.rs" {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        /* 只查**真终端字节流**的判据：用到 pty 的文件。普通 `Command` 的 stdout 是行文本，
+         * 中文不会被逐格光标切开，那条路不在此门范围（否则门会误伤，门一误伤就没人守）。 */
+        if !text.contains("spawn_isolated") && !text.contains("cellrix_transport::pty") {
+            continue;
+        }
+        for (i, line) in text.lines().enumerate() {
+            let hit = line
+                .split("contains(\"")
+                .skip(1)
+                .any(|rest| rest.split('"').next().map(has_cjk).unwrap_or(false));
+            if hit {
+                offenders.push(format!("{name}:{}", i + 1));
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "端到端判据里出现 CJK 搜索（字节流会被逐格光标移动切开）：{offenders:?}"
+    );
+}
