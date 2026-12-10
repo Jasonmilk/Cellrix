@@ -549,3 +549,25 @@ Cellrix 侧是 `mock-agent/src/main.rs:324`，那**是夹具 agent（不是生�
 
 **尚未有真实使用者**：给哪个面板加 `when` 需要事实（如"待确认数"）或 UX 裁决（如"全绿时收起生态面板"），
 二者都属 ②；在此之前本契约只有判据、没有使用者——**"有门没上工"要写在明处**。
+
+## 附录 E · 本轮代码反哺文档（2026-12-09/10 · append-only）
+
+代码先走，文档补记。**每条都能在代码里指回判据**。
+
+| # | 能力 | 代码 | 判据 |
+|---|---|---|---|
+| E1 | 过程带收成**一行标签**（不再按阈值折叠） | `anaphase ci144/band.rs` | 名字+顺序+状态逐项一致；阈值删除因"容量结构上就是 4" |
+| E2 | 节点出现条件 `when`（`content.when`） | `layout/src/conditions.rs` | 假 ⇒ 不布局且进 `hidden_nodes`；字段缺失 ⇒ 不显示；算子拼错 ⇒ 仍显示 |
+| E3 | 隐藏必须报数 | `app::hidden_marker` → 状态栏 `[nodes:hidden N]` | 绘制路径 + 真终端，两处都会红 |
+| E4 | 变化必须报数 | `app::node_diff` / `diff_marker` → `[nodes:+a -b]` | 只消失也要报（单向判据会漏删除） |
+| E5 | 声明的动作必须有人接 | `anaphase tests/declared_actions_have_handlers.rs` | 死按钮 `confirm_intent` 已删；再加未处理动作 ⇒ 红 |
+| E6 | 产出的 metric 必须有人读或具名 | `anaphase tests/metrics_are_read_or_named.rs` | 两向：未读未登记 ⇒ 红；已读仍登记 ⇒ 红 |
+| E7 | `when` 的第一个真实使用者 | `ecosystem` 节点按 `ecosystem_down > 0` | 全绿时真链上**看不到**生态面板，但计数可见 |
+| E8 | 状态树画成树 | `widgets/state_tree.rs::render_tree` | 有 `branches` ⇒ 树形前缀且**无裸 JSON**；其它形状退回 JSON（不猜结构） |
+| E9 | slice 行显示 `skipped` / `REJECTED` | `cli/src/main.rs::slice_period_node` | 真终端字节流里必须出现 |
+| E10 | 真链可用 | `live-agent` 转发 projection + manifest | 真链判别式（`├─`、无裸键名）+ `[nodes:hidden N]`；不可达 ⇒ 具名 SKIP |
+
+**尚欠（具名，不假装）**：
+- **流式增量装配**（A2UI 式的块级追加）：0；
+- **虚拟列表/懒加载**（长会话只渲染可视区）：0；
+- `metrics` 里仍有 4 个键登记为"没人读"（各带理由），等 `when` 的后续使用者。
