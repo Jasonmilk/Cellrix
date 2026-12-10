@@ -132,6 +132,29 @@ impl<'a> Widget for InputBoxWidget<'a> {
             }
         }
 
+        /* **对账口**（2026-12-10，与 `CELLRIX_DEBUG_LAYOUT` 同族）：把"装配出的行数"与
+         * `msg_geometry` 这个**参照物**比一下。两者不一致 ⇒ 说明 oracle 或装配有一方错了，
+         * 而"看起来一样"不算数。只在显式开环境变量时打印，不改行为。 */
+        if std::env::var("CELLRIX_DEBUG_CHAT").is_ok() {
+            let msgs: Vec<(usize, &str)> = self
+                .chat
+                .history
+                .iter()
+                .enumerate()
+                .map(|(i, e)| (i, e.text.as_str()))
+                .collect();
+            let oracle: u16 = crate::widgets::msg_geometry::message_geometry(&msgs, area.width.saturating_sub(2))
+                .last()
+                .map(|(_, s, r)| s + r)
+                .unwrap_or(0);
+            if oracle != lines.len() as u16 {
+                eprintln!(
+                    "[chat] 行数对不上：装配 {} 行 · msg_geometry 参照物 {} 行",
+                    lines.len(),
+                    oracle
+                );
+            }
+        }
         let input_text = if active {
             format!("> {}{}", self.chat.buffer, "▌")
         } else {
