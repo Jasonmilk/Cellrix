@@ -405,6 +405,10 @@ impl App {
         let mut drain_count: u64 = 0;
         loop {
             if self.state.last_heartbeat().elapsed() > self.heartbeat_timeout {
+                eprintln!(
+                    "[cellrix] 心跳超时：{:?} 内没有收到 agent 的心跳（对端可能已死或阻塞）",
+                    self.heartbeat_timeout
+                );
                 crate::app::writers::set_error(&mut self.state, Some("Connection lost: No heartbeat received within the timeout budget".to_string()));
             }
 
@@ -538,6 +542,9 @@ impl App {
                         Some(AgentEvent::StreamError(e)) => {
                             reliability_dirty = true;
                             if e == "Transport stream closed" {
+                                /* **退出必须说出原因**（2026-12-10）：用户看到的是"不到 10 秒自己退了"，
+                                 * 而终端的备用屏一恢复就什么都不剩 ⇒ 与"崩了""我按错了"无法区分。 */
+                                eprintln!("[cellrix] 退出原因：对端关闭了事件流（agent 进程结束或 stdio 断开）");
                                 crate::app::writers::set_error(&mut self.state, Some(format!("Stream error: {}", e)));
                                 break;
                             } else {
