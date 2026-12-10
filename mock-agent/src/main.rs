@@ -362,7 +362,7 @@ fn stream_events() -> Vec<cellrix_protocol::AgentEvent> {
     use cellrix_protocol::AgentEvent as E;
     vec![
         E::TextMessageStart { message_id: "m1".into(), role: "assistant".into() },
-        E::TextMessageContent { message_id: "m1".into(), delta: "Hello ".into() },
+        E::TextMessageContent { message_id: "m1".into(), delta: std::env::var("MOCK_LONG").map(|_| "L".repeat(400) + " ").unwrap_or_else(|_| "Hello ".into()) },
         E::TextMessageContent { message_id: "m1".into(), delta: "from the stream".into() },
         E::TextMessageEnd { message_id: "m1".into() },
     ]
