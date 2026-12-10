@@ -48,6 +48,10 @@ pub struct App {
     /// 不再读 env、不再自持 `seq` 计数器 —— 编号由 `mode_event::next_mode_seq` 按流内 max+1 分配
     /// （`VISION` 边界判读 §2：写入方读流；视图层不得自持计数器）。
     pub mode_sink: Option<(std::path::PathBuf, String, String)>,
+    /// 上一帧画出的节点 id（只为差分；**不进事实层**，关掉进程就没了）。
+    pub last_node_ids: Vec<String>,
+    /// 上一帧的差分读数（出现/消失），状态栏用。
+    pub frame_diff: (usize, usize),
     /// **agent 声明的 manifest**（2026-12-06）：布局引擎要靠它拿到 `layout_hints.grid`。
     /// 以前 `render(..., None, ...)` 把它丢了 ⇒ **声明过的区域在 TUI 里从未生效**，
     /// 屏幕一直是隐式三槽（实测：`System State`、`Scrape`、状态栏，没有 trajectory 带）。
@@ -183,6 +187,21 @@ pub fn unbound_marker(n: usize) -> Option<String> {
     (n > 0).then(|| format!("[layout:{n} unbound] "))
 }
 
+/// **节点差分**（2026-12-09）：相邻两帧按 id 比较，报"出现几项 / 消失几项"。
+///
+/// 为什么需要：视图层现在**没有任何"变了没有"的读数**——节点悄悄消失与"本来就只有这些"
+/// 在屏幕上完全一样（同族于"跳过必须被计数"）。这里只做纯比较，不持有历史、不新增事实。
+pub fn node_diff(prev: &[String], curr: &[String]) -> (usize, usize) {
+    let appeared = curr.iter().filter(|id| !prev.contains(id)).count();
+    let vanished = prev.iter().filter(|id| !curr.contains(id)).count();
+    (appeared, vanished)
+}
+
+/// 状态栏里的差分标记（纯函数）：两项都为 0 ⇒ 不出现（不画空标记）。
+pub fn diff_marker(appeared: usize, vanished: usize) -> Option<String> {
+    (appeared > 0 || vanished > 0).then(|| format!("[nodes:+{appeared} -{vanished}] "))
+}
+
 /// 取一次 cockpit 投影的最小接口（2026-12-04 M1.1）。
 ///
 /// **为什么不直接用 `AnaphaseClient`**：那个 trait 有 49 个方法，假实现不可写 ⇒
@@ -242,6 +261,8 @@ impl App {
             prove_track_rx: None,
             transport,
             renderer: Renderer::new(),
+            last_node_ids: Vec::new(),
+            frame_diff: (0, 0),
             event_rx,
             key_rx,
             state: AppState::new(manifest.agent_name.clone()),
@@ -767,6 +788,12 @@ impl App {
                     // is bypassed. Status bar + chat box still render below.
                     crate::widgets::prove_track::render_prove_track(&self.state.prove_track(), self.prove_track_rx.is_some(), main_area, f.buffer_mut());
                 } else if let Some(snap) = &self.state.snapshot() {
+                    /* 每帧一次差分：只为回答"变了没有"。**不触发额外渲染**，
+                     * 差值只进状态栏（0/0 ⇒ 不出现）。 */
+                    let ids: Vec<String> =
+                        snap.semantic_tree().iter().map(|n| n.id().to_string()).collect();
+                    self.frame_diff = node_diff(&self.last_node_ids, &ids);
+                    self.last_node_ids = ids;
                     let zen_node_id = if self.state.is_zen_mode() {
                         self.state.focus_manager().current_focus()
                     } else {
@@ -878,6 +905,12 @@ impl App {
                     }
                     /* 声明落空（绑定指向不存在的槽位）→ **状态栏**报数：
                  * 放 legend 会被截断（实测 100 列时只剩 `[layout:1 u`），这里才是标记的家。 */
+                if let Some(m) = diff_marker(self.frame_diff.0, self.frame_diff.1) {
+                    status_spans.push(ratatui::text::Span::styled(
+                        m,
+                        ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(97, 175, 239)),
+                    ));
+                }
                 if let Some(m) = unbound_marker(self.renderer.unbound_nodes().len()) {
                     status_spans.push(ratatui::text::Span::styled(
                         m,
