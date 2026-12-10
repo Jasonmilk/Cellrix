@@ -1156,3 +1156,33 @@ async fn mode_rows_are_written_only_with_an_injected_sink_and_real_period() {
     injector2.await.unwrap();
     assert!(!p2.exists(), "未注入时不应创建任何文件（默认不写）");
 }
+
+/// **④ 节点差分必须出现在状态栏**（2026-12-09）：第二帧多一个节点 ⇒ 屏上出现 `[nodes:+1 -0]`；
+/// 反样本：只画第一帧就断言"没有标记"（0/0 不得画空标记）。
+#[tokio::test]
+async fn the_status_bar_reports_nodes_that_appeared() {
+    let (mut app, etx, _ktx) = test_app();
+    etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+    let mut second = frame("n1", "Panel");
+    cellrix_protocol::IntentApplier::push_node(
+        &mut second,
+        cellrix_protocol::IntentApplier::node(
+            "n2",
+            cellrix_protocol::NodeType::TextPanel,
+            "Second",
+            serde_json::json!("body"),
+        ),
+    );
+    etx.send(AgentEvent::Snapshot(second)).await.unwrap();
+    etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+
+    let backend = RecordingBackend::new(80, 12, shared_counter());
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    let last = terminal.backend().snapshots.last().expect("至少一帧").clone();
+    let text: String = last.iter().map(|c| c.symbol()).collect();
+    assert!(
+        text.contains("[nodes:+1 -0]"),
+        "新节点出现必须报数；实得屏幕里没有该标记"
+    );
+}
