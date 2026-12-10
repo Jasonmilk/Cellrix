@@ -202,8 +202,28 @@ impl Renderer {
                             Widget::render(widget, area, buffer);
                         }
                         NodeType::TextPanel => {
-                            let widget = TextPanelWidget::new(node, &ctx);
-                            Widget::render(widget, area, buffer);
+                            /* 块列表（2026-12-10）：声明了 `content.blocks` 就按块画，
+                             * 否则退回原来的整段文本。**没声明 ⇒ 行为完全不变**。 */
+                            match crate::widgets::blocks::blocks_of(node.content()) {
+                                Some(blocks) => {
+                                    let lines = node.label().to_string();
+                                    let mut text = vec![ratatui::text::Line::from(lines)];
+                                    for b in &blocks {
+                                        text.push(ratatui::text::Line::from(b.clone()));
+                                    }
+                                    Widget::render(
+                                        ratatui::widgets::Paragraph::new(text)
+                                            .block(ratatui::widgets::Block::default()
+                                                .borders(ratatui::widgets::Borders::ALL)),
+                                        area,
+                                        buffer,
+                                    );
+                                }
+                                None => {
+                                    let widget = TextPanelWidget::new(node, &ctx);
+                                    Widget::render(widget, area, buffer);
+                                }
+                            }
                         }
                         NodeType::ActionButton => {
                             // Dynamic-attribute input box: an action button

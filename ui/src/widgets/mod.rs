@@ -245,3 +245,4 @@ mod truncate_tests {
         assert_eq!(truncate_chars("", 40), "");
     }
 }
+pub mod blocks;
