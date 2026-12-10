@@ -118,6 +118,28 @@ fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> ce
         }),
     );
     IntentApplier::set_slot_binding(&mut trail, Some("trajectory".into()));
+    /* 条件节点的夹具（2026-12-09）：`guarded_1` 只在 `metrics.degraded > 0` 时出现。
+     * 用途是**进程级读数**：真终端里必须看到 `[nodes:hidden 1]`，且面板标题不出现。
+     * 它不替代真链，只把"条件挡下"这条链从离屏证明升到终端证明。 */
+    let mut guarded = IntentApplier::node(
+        "guarded_1",
+        NodeType::TextPanel,
+        "GUARDED-PANEL-MARKER",
+        serde_json::json!({
+            "text": "只有在降级时才该出现",
+            "when": { "field": "degraded", "op": ">", "value": 0 }
+        }),
+    );
+    IntentApplier::set_slot_binding(&mut guarded, Some("trajectory".into()));
+    // `metrics` 无公开 setter ⇒ 用 wire 往返注入（只影响夹具）。
+    snap = serde_json::from_value::<cellrix_protocol::SemanticSnapshot>(serde_json::json!({
+        "epoch_time": snap.epoch_time(),
+        "status": snap.status(),
+        "metrics": { "degraded": 0 },
+        "semantic_tree": serde_json::to_value(snap.semantic_tree()).unwrap_or_default(),
+    }))
+    .expect("snapshot wire 往返");
+    IntentApplier::push_node(&mut snap, guarded);
     IntentApplier::push_node(&mut snap, tree);
     IntentApplier::push_node(&mut snap, chat);
     IntentApplier::push_node(&mut snap, trail);
