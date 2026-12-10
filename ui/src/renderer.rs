@@ -507,6 +507,7 @@ impl Renderer {
             slot_nodes: std::collections::HashMap::new(),
             active_node_per_slot: std::collections::HashMap::new(),
             unbound_nodes: Vec::new(),
+            hidden_nodes: Vec::new(),
         });
         self.last_snapshot = Some(snapshot);
     }

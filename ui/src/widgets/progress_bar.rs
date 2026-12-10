@@ -54,6 +54,7 @@ mod missing_field_tests {
             active_node_per_slot: HashMap::new(),
             slot_nodes: HashMap::new(),
             unbound_nodes: Vec::new(),
+            hidden_nodes: Vec::new(),
         }
     }
 

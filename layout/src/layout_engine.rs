@@ -67,6 +67,9 @@ pub struct LayoutOutput {
     /// **声明了绑定却没找到槽位**的节点（2026-12-06）：它们会按类型/第一个槽位回落，
     /// 但**必须被计数**——否则"节点没放对地方"与"放对了"在读数上完全相同。
     pub unbound_nodes: Vec<String>,
+    /// **被出现条件挡下**的节点（2026-12-09）：条件不成立 ⇒ 不参与布局，但**必须被计数**
+    /// —— 否则"按条件隐藏"与"根本没声明"在读数上完全相同。
+    pub hidden_nodes: Vec<String>,
 }
 
 /// Lightweight layout specification extracted from either overrides or hints.
@@ -102,8 +105,25 @@ impl LayoutEngine {
             ),
         };
 
+        // 出现条件（2026-12-09）：不成立的节点**不参与布局**，但记名计数。
+        let metrics = req.snapshot.metrics();
+        let hidden_nodes: Vec<String> = req
+            .snapshot
+            .semantic_tree()
+            .iter()
+            .filter(|n| !crate::conditions::holds(n, metrics))
+            .map(|n| n.id().to_string())
+            .collect();
+        let visible: Vec<cellrix_protocol::SemanticNode> = req
+            .snapshot
+            .semantic_tree()
+            .iter()
+            .filter(|n| crate::conditions::holds(n, metrics))
+            .cloned()
+            .collect();
+
         // Map nodes to slots (by slot_binding or type heuristic).
-        let (node_to_slot, unbound_nodes) = Self::assign_nodes_to_slots(&req.snapshot.semantic_tree(), &slots, &req.config);
+        let (node_to_slot, unbound_nodes) = Self::assign_nodes_to_slots(&visible, &slots, &req.config);
 
         // ==================== Zen Mode Interception ====================
         // If Zen Mode is active, find the slot belonging to the focused node,
@@ -233,6 +253,7 @@ impl LayoutEngine {
             active_node_per_slot,
             slot_nodes,
             unbound_nodes,
+            hidden_nodes,
         })
     }
 
