@@ -118,6 +118,16 @@ impl CapTransport for StdioTransport {
                         if response_tx.send(Ok(response)).is_err() { break; }
                     }
                     Err(e) => {
+                        /* **读循环结束必须具名**（2026-12-10）：用户看到的是"启动不到一分钟自己退出"，
+                         * 而这条日志才能回答"是子进程死了，还是我们这边读出错"。 */
+                        /* **读超时 ≠ 对端关闭**（2026-12-10 实测定因）。
+                         * 帧读超时 = 15s，而心跳间隔 = 19s ⇒ **每 15 秒必然超时一次**，
+                         * 旧代码把它当致命错误 ⇒ 流关闭 ⇒ TUI 自己退出（用户看到"启动没多久就闪退"）。
+                         * 判据：超时只意味着"这一刻没有数据"，继续读；真正的 EOF/IO 错误才结束。 */
+                        if e.kind() == std::io::ErrorKind::TimedOut {
+                            continue;
+                        }
+                        eprintln!("[stdio] agent 读循环结束：{e}（子进程退出，或解码失败）");
                         if std::env::var("CELLRIX_DEBUG").is_ok() { eprintln!("[DEBUG] Background reader error: {:?}", e); }
                         let msg = format!("{e}");
                         let kind = e.kind();
