@@ -816,6 +816,12 @@ impl App {
             reliability_dirty = false;
             last_error = error_now;
             draw_count += 1;
+            /* **绘制点仪表**（2026-12-10）：回答"画的时候它读到几"。
+             * 与 `[tui-think]`（叠加点）配一对：读到 == 54 而屏上 1 ⇒ 帧没出；
+             * 读到 == 1 ⇒ 根本没再进绘制段。 */
+            if std::env::var("CELLRIX_DRAW_TRACE").is_ok() {
+                eprintln!("[draw] think={} draw_count={}", self.thinking_chunks, draw_count);
+            }
             terminal.draw(|f| {
                 let size = f.size();
                 
