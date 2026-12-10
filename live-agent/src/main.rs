@@ -520,8 +520,15 @@ async fn main() -> Result<()> {
      * "CIB/" 的字节（实测：`帧长=792873283`）⇒ 后面一切都错位。 */
     let mut reader = BufReader::new(tokio::io::stdin());
     {
+        /* **stdin 关了不等于该退出**（2026-12-10）：实测把它接 `/dev/null` 时，
+         * 这里 `read_line` 立刻 Err ⇒ 进程以 0 退出 ⇒ 桥消失 ⇒ TUI 收到"事件流已关闭"
+         * 并在几十秒内自己关掉（用户看到的是"启动不到一分钟自己闪退"）。
+         * 桥的职责是转发与心跳，动作输入只是其中一条通道 ⇒ **读不到就说明**，然后继续活着。 */
         let mut head = String::new();
-        reader.read_line(&mut head).await?;
+        match reader.read_line(&mut head).await {
+            Ok(n) if n > 0 => {}
+            _ => eprintln!("[live-agent] stdin 不可读（已关闭/EOF）：仍作为桥继续运行，动作通道不可用"),
+        }
     }
     let mut turn = 0u64;
     loop {
@@ -531,7 +538,13 @@ async fn main() -> Result<()> {
                 eprintln!("[live-agent] 无法解析请求帧 {why}");
                 continue;
             }
-            Incoming::Eof => break,
+            Incoming::Eof => {
+                eprintln!("[live-agent] 动作通道 EOF：桥继续运行（不再接新请求）");
+                // 桥的其余职责（快照/心跳）仍在 ⇒ 停在这里，不退出。
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+                }
+            }
         };
         let message = req
             .parameters
