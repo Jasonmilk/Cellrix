@@ -92,8 +92,6 @@ Cellrix 是 **CommonIntents-144 (CI-144)** 协议家族的官方参考实现。
 | `list` | 列表 | 选择 |
 | `table` | 表格 | 行列选择 |
 | `chart` | 图表 | 数据点查看 |
-| `status_bar` | 状态栏 | 只读 |
-| `tab_bar` | 标签栏 | 标签切换 |
 
 ---
 
@@ -131,3 +129,14 @@ Cellrix 是 **CommonIntents-144 (CI-144)** 协议家族的官方参考实现。
 ---
 
 *《Cellrix 契约分卷》v1.0 完。*
+
+---
+
+## 子集声明（2026-12-11 · append-only 追加，不改上文）
+
+本文档**只覆盖**：`AgentEvent` 与 `NodeType` 的**核心词**（见上表），以及传输层的基本形状。
+**其余一律以代码为准**：`protocol/src/{agent_event,snapshot}.rs` 是**唯一权威源**，本文档是其**投影**。
+
+- 判定归属：**代码是事实，文档是投影**；新增/删除词由 owner 裁，文档随后跟上。
+- 已移除的历史词：`status_bar` · `tab_bar`（代码已无此类型，留着会腐）。
+- 机器读数：`python3 tools/docs_vocab_readout.py`（只报数，不判红）。
