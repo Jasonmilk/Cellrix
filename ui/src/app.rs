@@ -958,7 +958,7 @@ fn adapt_manifest(
                      * 不写第二套布局；被去掉的 zone 由状态栏报数（隐藏可数）。 */
                     let bp = crate::presentation::breakpoint(main_area.width, main_area.height);
                     let hidden = crate::presentation::hidden_zones(bp);
-                    let effective_manifest = Self::adapt_manifest(&self.manifest, hidden);
+                    let manifest = Self::adapt_manifest(&self.manifest, hidden);
                     self.current_width = main_area.width;
                     self.current_height = main_area.height;
                     #[cfg(test)]
@@ -966,7 +966,7 @@ fn adapt_manifest(
                         self.render_calls += 1; // 强度分项：每调用一次 render 计一次
                     }
                     match self.renderer.render(
-                        f, snap, Some(&effective_manifest), (main_area.width, main_area.height), &self.state.focus_manager(),
+                        f, snap, Some(&manifest), (main_area.width, main_area.height), &self.state.focus_manager(),
                         self.state.active_slot_nodes().clone(), zen_node_id.as_deref(),
                         self.state.cockpit(),
                         self.state.mouse_capture(),
