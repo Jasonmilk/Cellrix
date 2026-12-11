@@ -48,7 +48,12 @@ def snake(name: str) -> str:
 
 
 def main() -> int:
-    root = Path(sys.argv[sys.argv.index("--root") + 1]) if "--root" in sys.argv else Path.cwd()
+    # **默认根 = 脚本所在仓**（2026-12-11 实测：从父目录跑会去找 `../protocol/src` 并崩）
+    root = (
+        Path(sys.argv[sys.argv.index("--root") + 1])
+        if "--root" in sys.argv
+        else Path(__file__).resolve().parent.parent
+    )
     doc = root / "docs/spec/contract.md"
     snap = (root / "protocol/src/snapshot.rs").read_text(encoding="utf-8")
     ev = (root / "protocol/src/agent_event.rs").read_text(encoding="utf-8")
