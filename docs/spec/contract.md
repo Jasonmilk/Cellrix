@@ -140,3 +140,11 @@ Cellrix 是 **CommonIntents-144 (CI-144)** 协议家族的官方参考实现。
 - 判定归属：**代码是事实，文档是投影**；新增/删除词由 owner 裁，文档随后跟上。
 - 已移除的历史词：`status_bar` · `tab_bar`（代码已无此类型，留着会腐）。
 - 机器读数：`python3 tools/docs_vocab_readout.py`（只报数，不判红）。
+
+### 订正（2026-12-11 · append-only）
+
+上节写「机器读数：`docs_vocab_readout.py`（只报数，不判红）」——**当天即被写旧**：
+该脚本已加 `--check`（**红门**：`①a == 0` 且本声明存在），并被 `cli/tests/docs_vocab_gate.rs` 调用。
+现况：
+- **无参数** ⇒ 只报数，rc 恒 0（含面计数分项）；
+- **`--check`** ⇒ 红门，rc=0/1，**不跑面计数**（避免把面计数的 rc 混进门）。

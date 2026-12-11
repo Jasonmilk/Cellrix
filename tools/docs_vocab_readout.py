@@ -84,6 +84,14 @@ def main() -> int:
     for i in range(0, len(code_only), 8):
         print(f"      {code_only[i:i+8]}")
 
+    # **`--check`：红门**（owner 2026-12-11 裁定「子集声明」后接线）。
+    # 判据：①a == 0（零状态，无可继续残留的旧词）**且**文档含子集声明。
+    if "--check" in sys.argv:
+        decl = "子集声明" in text
+        ok = (len(real_drift) == 0) and decl
+        print(f"CHECK ①a={len(real_drift)} 声明存在={decl} ⇒ {'PASS' if ok else 'RED'}")
+        return 0 if ok else 1
+
     # ⑤ **取现量 + 分列读数**（不吞汇总行）
     import subprocess
     try:
@@ -95,14 +103,6 @@ def main() -> int:
         print(f"      量具 rc={r.returncode}（4 = 有项不可量，属具名跳过）")
     except Exception as e:
         print(f"  ⑤ 面计数未能运行：{e}（不静默）")
-
-    # **`--check`：红门**（owner 2026-12-11 裁定「子集声明」后接线）。
-    # 判据：①a == 0（零状态，无可继续残留的旧词）**且**文档含子集声明。
-    if "--check" in sys.argv:
-        decl = "子集声明" in text
-        ok = (len(real_drift) == 0) and decl
-        print(f"CHECK ①a={len(real_drift)} 声明存在={decl} ⇒ {'PASS' if ok else 'RED'}")
-        return 0 if ok else 1
 
     print("READOUT ONLY：本脚本不判红（rc 恒 0）；加 `--check` 才是红门。")
     return 0
