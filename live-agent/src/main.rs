@@ -305,7 +305,9 @@ async fn answer(
         anyhow::bail!("anaphase {} ⇒ {}", resp.status(), resp.text().await.unwrap_or_default());
     }
 
-    /* **不发 TextMessage 流**（2026-12-06 实测后的决定）：anaphase 的 delta 是**推理计划**，
+    /* **更正（2026-12-11）**：`delta` 是**答案正文**、`think` 才是模型的**推理**（实测：
+     * think="用户问了两个问题：…" · delta="1+1 等于 2。关于我的身份…"）。早期此处把两者弄反过。
+     * 旧注释（保留作为历史）说 delta 是推理计划——那是当时的实况（模型只回流计划），不是通例。
      * 答案在收尾帧 `reply` 里；把 delta 上屏会让人看到 JSON 而看不到答案。
      * 事件流与动作响应又走两条通道、没有共同 id ⇒ 两者同屏会重复/错序。
      * 取舍：**先保证"看到的就是答案"**；打字机效果等有共同 id 再开。 */
@@ -323,7 +325,8 @@ async fn answer(
         rest.push_str(&String::from_utf8_lossy(&chunk?));
         while let Some(pos) = rest.find('\n') {
             let line: String = rest.drain(..=pos).collect();
-            /* 增量是**推理计划**（形如 `{"calls":[…]}`），不是答案 —— 实测：把 delta 直接上屏，
+            /* **`delta` 就是答案正文**（2026-12-11 复测）。旧注释说的是当年形态（计划回流），
+             * 现在逐块转发是**正确**的；推理走 `think` 字段。下面是历史记录：
              * 用户看到的是 JSON，然后问"你回答了吗? 我没有看到?"。
              * 答案在收尾帧的 `reply` 里 ⇒ **只把 reply 上屏**，按块发以保留打字感。 */
             if let Some(delta) = delta_of(line.trim_end()) {
@@ -347,7 +350,7 @@ async fn answer(
                  * **`"thinking"` 是临时区分符**（2026-12-10）：用字符串区分流是**隐式契约**——
                  * 拼错就静默失效，多一条流时还会撞名。**多流之前必须升级为结构化标记**
                  * （事件枚举或独立字段），届时这个字符串要删掉。
-                 * **UI 暂不显示内容**（内容是推理计划 JSON，直接上屏会让用户以为答非所问）；
+                 * **UI 显示为"思考行"**（`delta`=答案、`think`=推理；两者分开渲染）；
                  * 消费端只计数 ⇒ `[think:N]`。间隔分布由 `CELLRIX_THINK_TRACE` 打印，用于校准阈值。 */
                 let _ = write_msg(
                     w,
