@@ -1,0 +1,97 @@
+//! **一条助手消息的内部结构**（2026-12-11 · 对齐 DSH `assistant.ts` 的块模型）。
+//!
+//! 为什么需要它：现在"正文""思考""工具"是三块独立区域各自更新，
+//! 于是**它们的先后顺序无法表达**，折叠也只能按面板折而不能按轮折。
+//! 块模型把"这条消息经历了什么"变成一个**有序列表**，渲染只是把它画出来。
+//!
+//! 约束（可判）：
+//!  - **只追加**（append-only）：已有块的内容可增长，但**不重排**；
+//!  - 顺序 = 真实发生顺序（思考块可以在正文之前/之间）；
+//!  - `text()` 由块推导（**事实单源**：不再另存一份"整段正文"）。
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Block {
+    /// 助手可见正文（逐字增长）。
+    Text(String),
+    /// 推理/思考（只在展开时完整可见）。
+    Reasoning(String),
+    /// 一次工具调用及其结果。
+    Tool { name: String, ok: bool, ms: u64 },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Blocks(Vec<Block>);
+
+impl Blocks {
+    pub fn push_text(&mut self, delta: &str) {
+        match self.0.last_mut() {
+            Some(Block::Text(t)) => t.push_str(delta),
+            _ => self.0.push(Block::Text(delta.to_string())),
+        }
+    }
+
+    pub fn push_reasoning(&mut self, delta: &str) {
+        match self.0.last_mut() {
+            Some(Block::Reasoning(t)) => t.push_str(delta),
+            _ => self.0.push(Block::Reasoning(delta.to_string())),
+        }
+    }
+
+    pub fn push_tool(&mut self, name: &str, ok: bool, ms: u64) {
+        self.0.push(Block::Tool { name: name.to_string(), ok, ms });
+    }
+
+    pub fn iter(&self) -> std::slice::Iter<'_, Block> { self.0.iter() }
+    pub fn len(&self) -> usize { self.0.len() }
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+
+    /// 可见正文 = 所有 `Text` 块按顺序拼接（**唯一来源**）。
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        for b in &self.0 {
+            if let Block::Text(t) = b { out.push_str(t); }
+        }
+        out
+    }
+
+    /// 折叠态摘要：取**最后一个 Reasoning 块的最新非空行**（DSH 语义）。
+    pub fn reasoning_tail(&self) -> &str {
+        for b in self.0.iter().rev() {
+            if let Block::Reasoning(t) = b {
+                return t.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+            }
+        }
+        ""
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 判据一：**同类相邻合并、异类保留顺序**（思考在正文之前 ⇒ 顺序必须反映出来）。
+    #[test]
+    fn blocks_keep_the_order_things_happened_in() {
+        let mut b = Blocks::default();
+        b.push_reasoning("先想");
+        b.push_reasoning("再想");
+        b.push_text("答");
+        b.push_text("案");
+        assert_eq!(b.len(), 2, "相邻同类合并 ⇒ 两块");
+        let kinds: Vec<&str> = b.iter().map(|x| match x {
+            Block::Text(_) => "text", Block::Reasoning(_) => "reasoning", Block::Tool { .. } => "tool",
+        }).collect();
+        assert_eq!(kinds, vec!["reasoning", "text"], "顺序必须与发生顺序一致");
+        assert_eq!(b.text(), "答案");
+    }
+
+    /// 判据二：**折叠摘要取最后一个思考块的末行**（不是首行、不是全文）。
+    #[test]
+    fn the_folded_summary_comes_from_the_last_reasoning_line() {
+        let mut b = Blocks::default();
+        b.push_reasoning("第一行\n最后一行");
+        assert_eq!(b.reasoning_tail(), "最后一行");
+        b.push_text("答");
+        assert_eq!(b.reasoning_tail(), "最后一行", "正文块不影响思考摘要");
+    }
+}

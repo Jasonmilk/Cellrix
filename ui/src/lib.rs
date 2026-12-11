@@ -16,6 +16,7 @@ use thiserror::Error;
 pub mod app;
 mod grid;
 mod keymap;
+pub mod blocks;
 pub mod presentation;
 mod renderer;
 mod widgets;
