@@ -117,6 +117,42 @@ impl Default for LayoutLimits {
     }
 }
 
+impl LayoutLimits {
+    /// **不可妥协的下限/上限**（2026-12-10）：这些不是"默认值"，是**硬约束**。
+    ///
+    /// 分辨标准（用户裁定）：
+    /// - **可调**（按需）：具体数值（比例、行数、字数）——不同屏幕/习惯可以不同；
+    /// - **不可妥协**（硬）：**读数不能消失、输入不能跑到上面、内容不能丢**——
+    ///   这些一旦可变就会"牵一发动全身"（比如 `status_rows=0` 让读数消失，等于删功能）。
+    ///
+    /// 这里把可调值**夹进合法区间**，越界说明原因；**不是静默接受**。
+    pub fn clamp(&self) -> (Self, Vec<String>) {
+        let mut notes = Vec::new();
+        let mut l = *self;
+        if l.status_rows < 1 {
+            notes.push(format!("status_rows={} 低于硬下限 1（读数不可消失）⇒ 取 1", l.status_rows));
+            l.status_rows = 1;
+        }
+        if l.conversation_min_pct < 10 {
+            notes.push(format!("conversation_min_pct={} 低于硬下限 10 ⇒ 取 10", l.conversation_min_pct));
+            l.conversation_min_pct = 10;
+        }
+        if l.conversation_min_pct > 90 {
+            notes.push(format!("conversation_min_pct={} 高于硬上限 90 ⇒ 取 90", l.conversation_min_pct));
+            l.conversation_min_pct = 90;
+        }
+        if l.process_max_rows < 1 {
+            notes.push("process_max_rows < 1 ⇒ 取 1".to_string());
+            l.process_max_rows = 1;
+        }
+        if l.think_summary_chars < 8 {
+            notes.push("think_summary_chars < 8 ⇒ 取 8".to_string());
+            l.think_summary_chars = 8;
+        }
+        (l, notes)
+    }
+}
+
 /// 从环境读取覆盖（缺省/非法 ⇒ **回落默认**，并**不静默**：非法值会被调用方记录）。
 /// 用环境而不是新增配置文件：**不新增面**；将来有配置文件时只需改这一处读取点。
 pub fn layout_limits_from_env() -> (LayoutLimits, Vec<String>) {
@@ -141,6 +177,8 @@ pub fn layout_limits_from_env() -> (LayoutLimits, Vec<String>) {
         think_summary_chars: get("CELLRIX_THINK_SUMMARY_CHARS", d.think_summary_chars),
         think_keep_chars: get("CELLRIX_THINK_KEEP_CHARS", d.think_keep_chars),
     };
+    let (limits, clamp_notes) = limits.clamp();
+    notes.extend(clamp_notes);
     (limits, notes)
 }
 
@@ -261,6 +299,16 @@ pub fn bump_scroll(current: u16, delta: i32, total: u16, height: u16) -> u16 {
 #[cfg(test)]
 mod window_tests {
     use super::*;
+
+    /// 判据：**硬约束不可被配置突破**（`status_rows=0` 不得让读数消失）。
+    #[test]
+    fn non_negotiable_limits_cannot_be_configured_away() {
+        let bad = LayoutLimits { status_rows: 0, conversation_min_pct: 100, ..Default::default() };
+        let (l, notes) = bad.clamp();
+        assert_eq!(l.status_rows, 1, "读数不可消失（硬下限）");
+        assert_eq!(l.conversation_min_pct, 90, "阅读区不得超过 90%（否则其它区被压没）");
+        assert_eq!(notes.len(), 2, "越界必须逐条说明（不静默）");
+    }
 
     /// 判据：展开上限**远大于**摘要上限（否则"展开"没有意义）。
     #[test]
