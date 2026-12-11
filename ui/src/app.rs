@@ -700,11 +700,19 @@ fn adapt_manifest(
                             crate::app::writers::append_stream_delta(&mut self.state, &delta);
                         }
                         Some(AgentEvent::TextMessageEnd { message_id })
-                            if message_id == "stream" || message_id == "thinking" =>
+                            if message_id == "thinking" =>
                         {
-                            /* 本轮流式结束 ⇒ **晚到的块一律丢弃**（2026-12-11 实测：正文重复）。 */
+                            /* **只有思考流由 End 关闭**（2026-12-11 实测修正）：
+                             * 桥在"算出答案"后立刻发 `End("stream")`，而权威响应可能**更晚**到；
+                             * 若此时关掉正文流，剩余增量被丢弃、而响应又为空/失败 ⇒ **正文空**（真机复现过）。
+                             * 正文流只在**定稿**（响应到达）时关闭。 */
                             self.lifecycles.close(crate::lifecycle::StreamKind::Thinking);
-                            self.lifecycles.close(crate::lifecycle::StreamKind::Answer);
+                            reliability_dirty = true;
+                        }
+                        Some(AgentEvent::TextMessageEnd { message_id })
+                            if message_id == "stream" =>
+                        {
+                            /* 记一笔即可：**不关正文流**，等定稿。 */
                             reliability_dirty = true;
                         }
                         Some(AgentEvent::TextMessageEnd { message_id }) => {

@@ -27,3 +27,17 @@ fn a_delta_arriving_after_the_turn_is_finalised_changes_nothing() {
     on_delta(&mut b, "（晚到）", true);
     assert_eq!(b.text(), "答案", "晚到增量不得追加，否则正文出现两份");
 }
+
+/// **`End("stream")` 不得提前关闭正文流**（2026-12-11 实测：曾导致正文为空）。
+/// 判据两向：End 之后正文仍可收（避免丢内容）；定稿之后正文拒收（避免重复）。
+#[test]
+fn an_end_marker_alone_does_not_close_the_answer_stream() {
+    use cellrix_ui::lifecycle::{Lifecycles, StreamKind};
+    let mut l = Lifecycles::default();
+    l.open(StreamKind::Answer);
+    // End 只关思考流（模拟）
+    l.close(StreamKind::Thinking);
+    assert!(l.accepts(StreamKind::Answer), "End 后正文必须仍可收（否则响应为空时正文丢失）");
+    l.close_all();
+    assert!(!l.accepts(StreamKind::Answer), "定稿后必须拒收（否则正文重复）");
+}
