@@ -65,3 +65,44 @@ fn the_answer_text_appears_once_on_screen() {
     let n = text.matches("MARKER-ONE").count();
     assert_eq!(n, 1, "正文只应画一次（实得 {n} 次）");
 }
+
+/// **Think 行显示的是推理，不是答案**（2026-12-11 · 附录 R）。
+///
+/// 反样本：把答案块画进 Think 行（或反之）⇒ 两个标记串位置对调 ⇒ 红。
+#[test]
+fn the_think_row_carries_reasoning_and_not_the_answer() {
+    let node = IntentApplier::node("history", NodeType::TextPanel, "对话", serde_json::json!({"history": true}));
+    let mut e = ChatEntry::new(ChatWho::Helix, "12:00", "ANSWER-MARKER");
+    e.push_reasoning("REASON-MARKER");
+    let history = vec![e];
+    let chat = ChatUiState {
+        history: &history, buffer: "", last_response: None, input_active: false, scroll: 0,
+        thinking: "", thinking_expanded: false, thinking_scroll: 0, thinking_max_rows: 6,
+        input_only: false, fold_completed_turns: true,
+    };
+    let backend = ratatui::backend::TestBackend::new(100, 20);
+    let mut terminal = ratatui::Terminal::new(backend).unwrap();
+    let focus = cellrix_layout::FocusManager::default();
+    let theme = cellrix_ui::Theme::default();
+    let snap = IntentApplier::snapshot("ready");
+    let mut engine = cellrix_layout::LayoutEngine::new();
+    let layout = engine.compute(&cellrix_layout::LayoutRequest {
+        snapshot: snap.clone(), manifest: None, terminal_width: 100, terminal_height: 20,
+        zen_focus_node_id: None, active_overrides: Default::default(),
+        config: cellrix_layout::LayoutConfig::default(),
+    }).expect("layout");
+    let ctx = WidgetContext { theme: &theme, snapshot: &snap, layout: &layout, is_zen: false,
+        focus_manager: &focus, chat: Some(&chat) };
+    terminal.draw(|f| {
+        let w = InputBoxWidget::new(&node, &ctx, &chat);
+        f.render_widget(w, ratatui::layout::Rect::new(0, 0, 100, 20));
+    }).unwrap();
+    let text: String = terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    // 缓冲区是**逐格**拼接的（没有换行符）⇒ 按宽度切片成行
+    let chars: Vec<char> = text.chars().collect();
+    let rows: Vec<String> = chars.chunks(100).map(|c| c.iter().collect()).collect();
+    let think_row = rows.iter().find(|l| l.contains("Think")).expect("必须有 Think 行").clone();
+    assert!(think_row.contains("REASON-MARKER"), "Think 行必须是推理：{think_row}");
+    assert!(!think_row.contains("ANSWER-MARKER"), "Think 行不得混入答案：{think_row}");
+    assert!(text.contains("ANSWER-MARKER"), "答案仍要显示");
+}

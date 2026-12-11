@@ -193,8 +193,10 @@ impl<'a> Widget for InputBoxWidget<'a> {
                     }
                     crate::blocks::Block::Tool { name, ok, ms } => {
                         let mark = if *ok { "✓" } else { "✗" };
+                        /* 耗时**没有**就别说 0ms（`ToolCallEnd` 目前不带耗时）：假的 0 也是假读数。 */
+                        let timing = if *ms > 0 { format!(" {ms}ms") } else { String::new() };
                         lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
-                            format!("  │ tool {name} {mark} {ms}ms"), dim)));
+                            format!("  │ tool {name} {mark}{timing}"), dim)));
                     }
                     crate::blocks::Block::Text(t) => {
                         for (i, row) in crate::widgets::wrap_with_indent(t, text_w, &indent).into_iter().enumerate() {
