@@ -898,6 +898,10 @@ fn adapt_manifest(
                                     .await;
                                     self.request_in_flight = false;
                                     self.state.set_last_heartbeat_now();
+                                    /* **一次请求结束 ⇒ 必画一帧**（2026-12-11 实测："答案要等下一问才出现"）：
+                                     * 回复可能与流式文本**完全相同** ⇒ 视图身份不变 ⇒ 重绘门认为"没变化"
+                                     * ⇒ 屏上一直空白，直到下一次按键触发绘制。 */
+                                    reliability_dirty = true;
                                     /* **权威回复到达即关闭本轮**（2026-12-11 实测：缓冲区内正文出现两份）。
                                      * 只靠 `TextMessageEnd` 不够——事件通道与响应通道**顺序不保证**，
                                      * 响应先到时，后到的 delta 会追加到已定稿的内容后面。
