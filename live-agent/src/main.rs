@@ -334,6 +334,9 @@ async fn answer(
                 /* **答案流**（2026-12-10 实测：上游确实在流 —— 73 帧里 16 帧答案非空）。
                  * 之前只拼进 `full`，等到收尾才一次性发 ⇒ 用户看到"跑完才给"。
                  * 现在逐块转发；收尾的权威回复仍会**覆盖**最后一条（既有合并规则），不会重复。 */
+                if std::env::var("CELLRIX_FWD_TRACE").is_ok() {
+                    eprintln!("[fwd] text:{}", delta.chars().take(20).collect::<String>());
+                }
                 if !delta.is_empty() {
                     let _ = write_msg(
                         w,
@@ -344,25 +347,9 @@ async fn answer(
                     )
                     .await;
                 }
-                /* **思考流：只做管道**（2026-12-10 · 六流盘点步骤 1）。
-                 * 上游本来就是真流（边生成边发）⇒ 这里**原样转发**，用独立 `message_id`
-                 * 让消费端能把它与答案分开（`thinking` ≠ 对话正文）。
-                 * **`"thinking"` 是临时区分符**（2026-12-10）：用字符串区分流是**隐式契约**——
-                 * 拼错就静默失效，多一条流时还会撞名。**多流之前必须升级为结构化标记**
-                 * （事件枚举或独立字段），届时这个字符串要删掉。
-                 * **UI 显示为"思考行"**（`delta`=答案、`think`=推理；两者分开渲染）；
-                 * 消费端只计数 ⇒ `[think:N]`。间隔分布由 `CELLRIX_THINK_TRACE` 打印，用于校准阈值。 */
-                let _ = write_msg(
-                    w,
-                    &AgentEvent::TextMessageContent {
-                        message_id: "thinking".into(),
-                        delta: delta.clone(),
-                    },
-                )
-                .await;
-                if std::env::var("CELLRIX_THINK_TRACE").is_ok() {
-                    eprintln!("[think] {}B at {:?}", delta.len(), SystemTime::now());
-                }
+                /* **思考转发在 `think` 分支**（2026-12-11 更正）：这里原本把**答案增量**
+                 * 又用 `message_id: "thinking"` 发了一遍 ⇒ 视图把答案当推理显示
+                 * （真机表现：Think 行内容和正文一样）。已删除；推理只从 `think` 字段来。 */
             }
             if let Some(text) = reply_of(line.trim_end()) {
                 reply = Some(text);
@@ -387,10 +374,19 @@ async fn answer(
                 }
             }
             if let Some(t) = think_of(line.trim_end()) {
-                /* 思考是**过程**：只写轨迹带、随轮次覆盖；不拼进对话、不拼进计划。 */
+                /* 思考是**过程**：写轨迹带 + **转发给视图**（`message_id: "thinking"`）。
+                 * 视图凭它把推理放进消息的 Reasoning 块——与答案分开（2026-12-11 更正）。 */
                 let mut acc = think_slot.lock().await;
                 acc.push_str(&t);
                 *plan_slot.lock().await = format!("思考中: {}", tail_chars(&acc, 160));
+                if std::env::var("CELLRIX_FWD_TRACE").is_ok() {
+                    eprintln!("[fwd] think:{}", t.chars().take(20).collect::<String>());
+                }
+                let _ = write_msg(
+                    w,
+                    &AgentEvent::TextMessageContent { message_id: "thinking".into(), delta: t },
+                )
+                .await;
             }
             if let Some(d) = delta_of(line.trim_end()) {
                 /* **实时进度**：模型还在吐字时，轨迹带要"看起来在动"（vendor 的 spinner 同义）。 */
