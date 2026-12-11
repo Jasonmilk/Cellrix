@@ -79,6 +79,12 @@
       "chord": "alt+z",
       "action": "show_all_zones",
       "hint": "显示全部区域"
+    },
+    {
+      "mode": "normal",
+      "chord": "alt+t",
+      "action": "toggle_thinking",
+      "hint": "展开/折叠思考"
     }
   ]
 }

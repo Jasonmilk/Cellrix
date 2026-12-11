@@ -165,7 +165,29 @@ impl<'a> Widget for InputBoxWidget<'a> {
             .find(|l| !l.trim().is_empty())
             .unwrap_or("")
             .trim();
-        if !tail_line.is_empty() {
+        /* **展开态**（2026-12-10）：高度上限 + 内部滚动，复用 `process_window`。
+         * 折叠态仍是一行摘要——两种形态共存，切换是**显式动作**（`alt+t`）。 */
+        if self.chat.thinking_expanded && !self.chat.thinking.is_empty() {
+            let all: Vec<&str> = self.chat.thinking.lines().collect();
+            let total = all.len() as u16;
+            let h = self
+                .chat
+                .thinking_max_rows
+                .min((area.height.saturating_sub(3)).max(1));
+            let (a, b) = crate::presentation::process_window(total, self.chat.thinking_scroll, h);
+            for line in all.iter().skip(a as usize).take((b - a) as usize) {
+                lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
+                    format!("│ {line}"),
+                    Style::default().fg(self.ctx.theme.secondary).bg(self.ctx.theme.background),
+                )));
+            }
+            if total > h {
+                lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
+                    format!("│ … {total} 行（alt+↑/↓ 翻）"),
+                    Style::default().fg(self.ctx.theme.secondary).bg(self.ctx.theme.background),
+                )));
+            }
+        } else if !tail_line.is_empty() {
             let cap = area.width.saturating_sub(8) as usize;
             let shown: String = tail_line.chars().take(cap).collect();
             let ell = if tail_line.chars().count() > cap { "…" } else { "" };

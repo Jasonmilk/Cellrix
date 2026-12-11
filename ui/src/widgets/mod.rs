@@ -150,6 +150,12 @@ pub struct ChatUiState<'a> {
     /// 折叠态只显示**最新一行**（不是首行），dim 色、`Think` 前缀，让用户知道"这是推理，不是答案"。
     /// 空 ⇒ 不占行（没有思考就不画）。
     pub thinking: &'a str,
+    /// 思考区是否展开（`alt+t`）；展开时**高度受限 + 内部滚动**（附录 M.3）。
+    pub thinking_expanded: bool,
+    /// 展开态距底部行数（0 = 贴底）。
+    pub thinking_scroll: u16,
+    /// 展开态最大行数（可配，留冗余）。
+    pub thinking_max_rows: u16,
 }
 
 #[allow(dead_code)]

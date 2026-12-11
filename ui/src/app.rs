@@ -65,6 +65,9 @@ pub struct App {
     pub current_height: u16,
     /// 用户显式要求"显示全部区域"（小屏也显示）——隐藏的**取回入口**。
     pub force_all_zones: bool,
+    /// 思考区展开态与滚动（视图状态；`alt+t` 切换）。
+    pub think_expanded: bool,
+    pub think_scroll: u16,
     /// 上一帧的差分读数（出现/消失），状态栏用。
     pub frame_diff: (usize, usize),
     /// **agent 声明的 manifest**（2026-12-06）：布局引擎要靠它拿到 `layout_hints.grid`。
@@ -348,6 +351,8 @@ fn adapt_manifest(
             current_width: 0,
             current_height: 0,
             force_all_zones: false,
+            think_expanded: false,
+            think_scroll: 0,
             frame_diff: (0, 0),
             event_rx,
             key_rx,
@@ -695,6 +700,10 @@ fn adapt_manifest(
                                         self.chat_scroll = next;
                                         handled = true;
                                     }
+                                    Some("toggle_thinking") => {
+                                        self.think_expanded = !self.think_expanded;
+                                        handled = true;
+                                    }
                                     Some("show_all_zones") => {
                                         self.force_all_zones = !self.force_all_zones;
                                         handled = true;
@@ -955,6 +964,9 @@ fn adapt_manifest(
 
                     let chat_state = crate::widgets::ChatUiState {
                         thinking: &self.thinking_tail,
+                        thinking_expanded: self.think_expanded,
+                        thinking_scroll: self.think_scroll,
+                        thinking_max_rows: crate::presentation::LayoutLimits::default().process_max_rows,
                         history: &self.state.chat_history(),
                         buffer: &self.state.input_buffer(),
                         last_response: self.state.last_response(),
