@@ -17,6 +17,7 @@ pub mod app;
 mod grid;
 mod keymap;
 pub mod blocks;
+pub mod lifecycle;
 pub mod presentation;
 mod renderer;
 pub mod widgets;

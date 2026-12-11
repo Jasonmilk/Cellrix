@@ -266,7 +266,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         force_all_zones: false,
         think_expanded: false,
         think_scroll: 0,
-        stream_closed: false,
+        lifecycles: crate::lifecycle::Lifecycles::default(),
         request_in_flight: false,
         frame_diff: (0, 0),
         transport: Box::new(NullTransport),

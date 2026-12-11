@@ -68,9 +68,9 @@ pub struct App {
     /// 思考区展开态与滚动（视图状态；`alt+t` 切换）。
     pub think_expanded: bool,
     pub think_scroll: u16,
-    /// 本轮的流式是否已终结（收到权威回复后置真）：**晚到的 delta 必须丢弃**，
-    /// 否则会追加到已定稿的那条后面 ⇒ 同一段话出现两遍（2026-12-11 实测）。
-    pub stream_closed: bool,
+    /// **每流生命周期**（2026-12-11 · 根治方向）：思考/正文/工具各一份状态，
+    /// 关闭后该流拒收块；`close_all` 表示"本轮已定稿"。取代单个 `stream_closed` 布尔。
+    pub lifecycles: crate::lifecycle::Lifecycles,
     /// 是否有动作请求正在等待（阻塞式 await）：为真时**不判心跳超时**。
     pub request_in_flight: bool,
     /// 上一帧的差分读数（出现/消失），状态栏用。
@@ -358,7 +358,7 @@ fn adapt_manifest(
             force_all_zones: false,
             think_expanded: false,
             think_scroll: 0,
-            stream_closed: false,
+            lifecycles: crate::lifecycle::Lifecycles::default(),
             request_in_flight: false,
             frame_diff: (0, 0),
             event_rx,
@@ -630,6 +630,10 @@ fn adapt_manifest(
                         Some(AgentEvent::TextMessageContent { message_id, delta })
                             if message_id == "thinking" =>
                         {
+                            if !self.lifecycles.accepts(crate::lifecycle::StreamKind::Thinking) {
+                                continue;
+                            }
+                            self.lifecycles.open(crate::lifecycle::StreamKind::Thinking);
                             self.thinking_chunks += 1;
                             /* **思考先到也要有记录**（2026-12-11 实测）：思考块常比正文先到，
                              * 若只在正文分支建记录，先到的思考会被**静默丢弃**。 */
@@ -670,7 +674,7 @@ fn adapt_manifest(
                                 eprintln!("[tui-text] id={} len={}", message_id, delta.len());
                             }
                             // 正文**进记录**；状态栏仍不逐 delta 刷
-                            if self.stream_closed {
+                            if !self.lifecycles.accepts(crate::lifecycle::StreamKind::Answer) {
                                 // 权威回复已定稿 ⇒ 晚到的块丢弃（否则正文重复）。
                                 continue;
                             }
@@ -696,7 +700,8 @@ fn adapt_manifest(
                             if message_id == "stream" || message_id == "thinking" =>
                         {
                             /* 本轮流式结束 ⇒ **晚到的块一律丢弃**（2026-12-11 实测：正文重复）。 */
-                            self.stream_closed = true;
+                            self.lifecycles.close(crate::lifecycle::StreamKind::Thinking);
+                            self.lifecycles.close(crate::lifecycle::StreamKind::Answer);
                             reliability_dirty = true;
                         }
                         Some(AgentEvent::TextMessageEnd { message_id }) => {
@@ -745,7 +750,7 @@ fn adapt_manifest(
                                 if key.code == crossterm::event::KeyCode::Enter
                                     && !self.state.input_buffer().trim().is_empty()
                                 {
-                                    self.stream_closed = false;
+                                    self.lifecycles.begin_turn();
                                     self.thinking_tail.clear();
                                     self.thinking_chunks = 0;
                                 }
@@ -892,7 +897,7 @@ fn adapt_manifest(
                                         .map(|r| r.starts_with("[chat:reply]") || r.starts_with('✗'))
                                         .unwrap_or(false)
                                     {
-                                        self.stream_closed = true;
+                                        self.lifecycles.close_all();
                                     }
                                     if let Some(err) = result? {
                                         return Err(err);
