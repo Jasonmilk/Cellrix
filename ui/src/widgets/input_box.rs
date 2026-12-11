@@ -171,8 +171,8 @@ impl<'a> Widget for InputBoxWidget<'a> {
              * 思考块 → 一行 dim 摘要（展开时窗口化）；工具块 → 一行；正文块 → 正常换行。 */
             if std::env::var("CELLRIX_BLOCKS_TRACE").is_ok() {
                 let kinds: Vec<String> = entry.blocks.iter().map(|b| match b {
-                    crate::blocks::Block::Text(t) => format!("text({})", t.chars().count()),
-                    crate::blocks::Block::Reasoning(t) => format!("think({})", t.chars().count()),
+                    crate::blocks::Block::Reasoning(t) => format!("think({}):{}", t.chars().count(), t.chars().take(24).collect::<String>()),
+                    crate::blocks::Block::Text(t) => format!("text({}):{}", t.chars().count(), t.chars().take(24).collect::<String>()),
                     crate::blocks::Block::Tool { name, .. } => format!("tool({name})"),
                 }).collect();
                 eprintln!("[blocks] who={:?} n={} {kinds:?}", entry.who, self.chat.history.len());
@@ -285,6 +285,20 @@ impl<'a> Widget for InputBoxWidget<'a> {
             Paragraph::new(Text::from(all))
                 .style(self.ctx.theme.style_default())
                 .render(inner, buf);
+        }
+        if std::env::var("CELLRIX_DUMP_SCREEN").is_ok() {
+            /* **画完就读回缓冲区**（2026-12-11）：真机"正文两份"到底是绘制问题还是还原器叠加，
+             * 只有读回真实缓冲区能定案。 */
+            let mut out = String::new();
+            let w = buf.area.width as usize;
+            for y in area.y..area.y + area.height {
+                for x in area.x..area.x + area.width {
+                    let i = (y as usize) * w + x as usize;
+                    if let Some(c) = buf.content().get(i) { out.push_str(c.symbol()); }
+                }
+                out.push('\n');
+            }
+            eprintln!("[dump]\n{out}");
         }
     }
 }

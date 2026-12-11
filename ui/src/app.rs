@@ -630,9 +630,25 @@ fn adapt_manifest(
                         Some(AgentEvent::TextMessageContent { message_id, delta })
                             if message_id == "thinking" =>
                         {
-                            /* 思考流：**不进对话**，只计数（读数在状态栏 `[think:N]`）。 */
                             self.thinking_chunks += 1;
-                            // 思考进**同一消息**的 Reasoning 块（不是旁挂字符串）
+                            /* **思考先到也要有记录**（2026-12-11 实测）：思考块常比正文先到，
+                             * 若只在正文分支建记录，先到的思考会被**静默丢弃**。 */
+                            if self
+                                .state
+                                .chat_history()
+                                .last()
+                                .map(|e| e.who != crate::app::state::ChatWho::Helix)
+                                .unwrap_or(true)
+                            {
+                                crate::app::writers::push_chat_entry(
+                                    &mut self.state,
+                                    crate::app::state::ChatEntry::new(
+                                        crate::app::state::ChatWho::Helix,
+                                        crate::app::handler::now_hhmm(),
+                                        "",
+                                    ),
+                                );
+                            }
                             crate::app::writers::append_thinking_delta(&mut self.state, &delta);
                             // 新一轮开始思考 ⇒ **展开**（按需：只在有过程时占高度）
                             self.renderer.process_collapsed = false;
@@ -866,6 +882,18 @@ fn adapt_manifest(
                                     .await;
                                     self.request_in_flight = false;
                                     self.state.set_last_heartbeat_now();
+                                    /* **权威回复到达即关闭本轮**（2026-12-11 实测：缓冲区内正文出现两份）。
+                                     * 只靠 `TextMessageEnd` 不够——事件通道与响应通道**顺序不保证**，
+                                     * 响应先到时，后到的 delta 会追加到已定稿的内容后面。
+                                     * 这里按**可见读数**判定（状态行已出现回复/失败标记），不新增字段。 */
+                                    if self
+                                        .state
+                                        .last_response()
+                                        .map(|r| r.starts_with("[chat:reply]") || r.starts_with('✗'))
+                                        .unwrap_or(false)
+                                    {
+                                        self.stream_closed = true;
+                                    }
                                     if let Some(err) = result? {
                                         return Err(err);
                                     }
