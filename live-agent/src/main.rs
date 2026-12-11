@@ -178,23 +178,10 @@ fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> ce
         }),
     );
     IntentApplier::set_slot_binding(&mut chat, Some("chat".into()));
-    let mut tags = IntentApplier::node(
-        "tags_1",
-        NodeType::TagStrip,
-        "工具",
-        serde_json::json!({ "tags": tool_tags(tools) }),
-    );
-    IntentApplier::set_slot_binding(&mut tags, Some("trajectory".into()));
-    let mut trail = IntentApplier::node(
-        "trail_1",
-        NodeType::TextPanel,
-        "过程（思考 / 计划）",
-        serde_json::json!({
-            /* 轨迹带 = 过程（思考 + 计划）。没有过程就**明说没有**，不假装。 */
-            "text": if plan.is_empty() { "（本轮没有可显示的过程）" } else { plan }
-        }),
-    );
-    IntentApplier::set_slot_binding(&mut trail, Some("trajectory".into()));
+    /* **`tags_1` / `trail_1` 已删**（2026-12-11 · F1 收尾）：思考与工具现在是**消息里的块**
+     * （`Blocks`），这两个夹具面板显示的是同一事实的第二份 ⇒ 删掉；工具/思考仍由
+     * `ToolCallStart/End` 与 `TextMessageContent("thinking")` 事件进入块。
+     * **删前已验**：真链与夹具两条路径的过程内容都由块承载。 */
     /* 条件节点的夹具（2026-12-09）：`guarded_1` 只在 `metrics.degraded > 0` 时出现。
      * 用途是**进程级读数**：真终端里必须看到 `[nodes:hidden 1]`，且面板标题不出现。
      * 它不替代真链，只把"条件挡下"这条链从离屏证明升到终端证明。 */
@@ -219,8 +206,6 @@ fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> ce
     IntentApplier::push_node(&mut snap, guarded);
     IntentApplier::push_node(&mut snap, tree);
     IntentApplier::push_node(&mut snap, chat);
-    IntentApplier::push_node(&mut snap, trail);
-    IntentApplier::push_node(&mut snap, tags);
     /* **夹具自报身份**（2026-12-10）：没有这个标记时，"我在跑夹具还是真链"只能靠推断，
      * 而本周两次假绿都源于这个推断错了。真链的 projection.metrics 没有 `fixture` 键。 */
     serde_json::from_value::<cellrix_protocol::SemanticSnapshot>(serde_json::json!({
