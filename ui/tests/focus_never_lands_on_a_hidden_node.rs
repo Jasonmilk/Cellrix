@@ -1,0 +1,136 @@
+//! **焦点不得落在"本帧不会出现"的节点上**（2026-12-11 · 真链读数带出来的缝）。
+//!
+//! 现场读数（不需要活链，`ANAPHASE_ENDPOINT` 指向关着的端口即可）：
+//! ```
+//! === Layout ===            ← 本帧只画了 3 个节点
+//!   chat_1 / history / tree_1
+//! Focus: guarded_1           ← 而焦点名叫 guarded_1（被 `when` 挡下、本帧不可见）
+//! ```
+//! `guarded_1` 是"降级时才出现"的**面板**（`when degraded > 0`，而 `degraded = 0`）。
+//! 焦点落在它身上 ⇒ 屏上看不到焦点框、`Enter` 派发到不存在的落点、`Tab` 从看不见的位置开始走。
+//!
+//! 修法：候选集与"可激活兜底"都用**布局用的同一个条件函数**（`cellrix_layout::holds`）过滤，
+//! 不另写一份条件求值——条件若有两个实现，早晚分叉。
+//!
+//! 判据（**两处过滤各有一条能杀它的用例**，2026-12-11 第一次写时只有一处，另一处变异因此报绿）：
+//! 1. 条件不成立的**面板**不得拿到焦点（无 ActionButton 兜底可救 ⇒ 只有候选集过滤能救）；
+//! 2. 条件不成立的**按钮**不得被当成可激活兜底（两个按钮时只有这条过滤能救）；
+//! 3. 条件成立 ⇒ 它**可以**拿焦点（证明不是"带 when 的节点一律排除"）；
+//! 4. 没有 `when` ⇒ 行为不变；
+//! 5. 读数（`cli snapshot`）与 TUI 同源（结构判据）。
+
+use cellrix_protocol::{IntentApplier, NodeType, SemanticSnapshot};
+use cellrix_ui::app::state::AppState;
+use cellrix_ui::app::writers;
+
+/// 往快照里注入 `metrics`（协议没有公开 setter ⇒ 走 wire 往返，与 `live-agent` 的夹具同法）。
+fn with_metrics(snap: &SemanticSnapshot, metrics: serde_json::Value) -> SemanticSnapshot {
+    let mut v = serde_json::to_value(snap).expect("serialize");
+    v["metrics"] = metrics;
+    serde_json::from_value(v).expect("deserialize")
+}
+
+fn guarded_node(id: &str, ty: NodeType) -> cellrix_protocol::SemanticNode {
+    IntentApplier::node(
+        id,
+        ty,
+        "降级时才出现",
+        serde_json::json!({
+            "text": "只降级",
+            "action_id": "degraded_only",
+            "when": { "field": "degraded", "op": ">", "value": 0 }
+        }),
+    )
+}
+
+/// **两个面板**（条件面板在前，普通面板在后，**没有按钮**）——
+/// 这样"可激活兜底"帮不上忙，只有候选集过滤能决定结果。
+fn two_panels() -> SemanticSnapshot {
+    let mut snap = IntentApplier::snapshot("ready");
+    let g = guarded_node("guarded_panel", NodeType::TextPanel);
+    let p = IntentApplier::node("plain_panel", NodeType::TextPanel, "普通面板", serde_json::json!({ "text": "总是" }));
+    IntentApplier::push_node(&mut snap, g);
+    IntentApplier::push_node(&mut snap, p);
+    snap
+}
+
+/// **两个按钮**（条件按钮在前）——只用来杀"可激活兜底没滤条件"这条变异。
+fn two_buttons() -> SemanticSnapshot {
+    let mut snap = IntentApplier::snapshot("ready");
+    let g = guarded_node("guarded_button", NodeType::ActionButton);
+    let p = IntentApplier::node(
+        "plain_button",
+        NodeType::ActionButton,
+        "普通按钮",
+        serde_json::json!({ "text": "总是", "action_id": "always" }),
+    );
+    IntentApplier::push_node(&mut snap, g);
+    IntentApplier::push_node(&mut snap, p);
+    snap
+}
+
+fn focus_after(snap: &SemanticSnapshot) -> Option<String> {
+    let mut state = AppState::new("test-agent".to_string());
+    writers::apply_snapshot_focus(&mut state, snap);
+    state.focus_manager().current_focus()
+}
+
+#[test]
+fn the_focus_does_not_stay_on_a_panel_whose_condition_is_false() {
+    let snap = with_metrics(&two_panels(), serde_json::json!({ "degraded": 0 }));
+    let focused = focus_after(&snap);
+    assert_eq!(
+        focused.as_deref(),
+        Some("plain_panel"),
+        "条件不成立的面板仍在树里，但**不得**拿到焦点：实得 {focused:?}"
+    );
+}
+
+#[test]
+fn a_hidden_button_is_not_used_as_the_activatable_fallback() {
+    let snap = with_metrics(&two_buttons(), serde_json::json!({ "degraded": 0 }));
+    let focused = focus_after(&snap);
+    assert_eq!(
+        focused.as_deref(),
+        Some("plain_button"),
+        "可激活兜底必须跳过条件不成立的按钮：实得 {focused:?}"
+    );
+}
+
+/// 反向：条件成立 ⇒ 它**可以**拿焦点（否则就成了"带 when 一律排除"）。
+#[test]
+fn a_node_whose_condition_holds_is_still_a_candidate() {
+    let snap = with_metrics(&two_panels(), serde_json::json!({ "degraded": 1 }));
+    let focused = focus_after(&snap);
+    assert_eq!(
+        focused.as_deref(),
+        Some("guarded_panel"),
+        "条件成立时它就是第一个可聚焦节点，必须可以拿到焦点：实得 {focused:?}"
+    );
+
+    let btn = with_metrics(&two_buttons(), serde_json::json!({ "degraded": 1 }));
+    assert_eq!(focus_after(&btn).as_deref(), Some("guarded_button"), "按钮同理");
+}
+
+/// 没有 `when` ⇒ 行为不变：仍是第一个可聚焦节点。
+#[test]
+fn without_a_condition_the_first_focusable_still_wins() {
+    let mut snap = IntentApplier::snapshot("ready");
+    let a = IntentApplier::node("a", NodeType::TextPanel, "A", serde_json::json!({ "text": "a" }));
+    let b = IntentApplier::node("b", NodeType::TextPanel, "B", serde_json::json!({ "text": "b" }));
+    IntentApplier::push_node(&mut snap, a);
+    IntentApplier::push_node(&mut snap, b);
+    assert_eq!(focus_after(&snap).as_deref(), Some("a"), "无条件的默认行为不得被这次改动带偏");
+}
+
+/// **读数与 TUI 必须同源**（否则"读到的就是另一个量"——本轮就是这么发现问题的）。
+#[test]
+fn the_readout_and_the_tui_share_one_focus_decision() {
+    let cli = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../cli/src/main.rs"))
+        .expect("read cli/src/main.rs");
+    assert!(cli.contains("focus_decision"), "读数必须用与 TUI 同一个决议函数");
+    assert!(
+        !cli.contains("semantic_tree().iter().map(|n| n.id().to_string())"),
+        "读数不得自己拼候选集（那会绕过「本帧会出现」这条过滤）"
+    );
+}

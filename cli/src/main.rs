@@ -792,9 +792,12 @@ async fn main() -> anyhow::Result<()> {
                 println!("  {}: {}", slot_id, active);
             }
 
+            /* **读数与 TUI 同源**（2026-12-11）：候选集用 `cellrix_ui::app::writers::focusable_ids`
+             * （类型可聚焦 + 本帧会出现），决议用同一个 `resolve_focus`。
+             * 过去这里 `rebuild(全节点)` ⇒ 会把被 `when` 挡下的节点报成焦点。 */
             let mut focus = FocusManager::new();
-            let node_ids: Vec<String> = snapshot.semantic_tree().iter().map(|n| n.id().to_string()).collect();
-            focus.rebuild(node_ids, None);
+            let (node_ids, target) = cellrix_ui::app::writers::focus_decision(&snapshot, None);
+            focus.rebuild(node_ids, target.as_deref());
             if let Some(focused) = focus.current_focus() {
                 println!("\nFocus: {}", focused);
             }

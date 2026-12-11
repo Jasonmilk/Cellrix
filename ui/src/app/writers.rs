@@ -174,19 +174,17 @@ pub fn record_failure(state: &mut AppState, error: &str, recoverable: bool) {
     );
 }
 
-/// Snapshot 到达时的**唯一焦点决议入口**（2026-12-03 · 焦点契约补缝）。
+/// **哪些节点可以拿焦点**（唯一实现）。
 ///
-/// 收口前这里散在 `app.rs`：`rebuild(focusable_ids, current_focus)` 从不读
-/// `snap.active_focus()`，首帧遂落到 `nodes.first()`（anaphase 的
-/// `cognitive-loop` StateTree）；随后 `pending_chat` 又把焦点改成
-/// `needs_input` 按钮并置 `input_action`，Enter 被聊天框吃掉，永远到不了
-/// `handler.rs` 的确认派发。两处派生都不是 agent 声明的那个事实。
+/// 两条过滤必须在一起，否则会出现"读数说焦点在 A、TUI 的焦点在 B"：
+/// ① 节点类型可聚焦（`StateTree`/`TextPanel`/`ActionButton`/`CodeDiff`/`Unknown`）；
+/// ② **本帧会出现**——用布局用的同一个条件函数 `cellrix_layout::holds` 求值。
 ///
-/// 现在：事实单源 = snapshot 的 `active_focus`；优先级由纯函数
-/// `cellrix_layout::resolve_focus` 一处裁决；**首帧缺省不算人的选择**。
-pub fn apply_snapshot_focus(state: &mut AppState, snap: &SemanticSnapshot) {
-    let focusable_ids: Vec<String> = snap
-        .semantic_tree()
+/// 为什么抽成函数：`cli snapshot` 的读数过去自己 `rebuild(all_node_ids)`，把**条件挡下的节点**
+/// 也算成候选 ⇒ 它的 `Focus:` 行与 TUI 的实际焦点**不是同一个判据**（2026-12-11 实测：
+/// 读数 `Focus: guarded_1`，而本帧只画了 3 个节点）。仪器与实现必须同源，否则"读到的就是另一个量"。
+pub fn focusable_ids(snap: &SemanticSnapshot) -> Vec<String> {
+    snap.semantic_tree()
         .iter()
         .filter(|n| {
             matches!(
@@ -198,29 +196,57 @@ pub fn apply_snapshot_focus(state: &mut AppState, snap: &SemanticSnapshot) {
                     | NodeType::Unknown
             )
         })
+        .filter(|n| cellrix_layout::holds(n, snap.metrics()))
         .map(|n| n.id().to_string())
-        .collect();
+        .collect()
+}
 
-    // 可激活兜底：Enter 要能派发，落点不能是 StateTree / TextPanel。
+/// Snapshot 到达时的**唯一焦点决议入口**（2026-12-03 · 焦点契约补缝）。
+///
+/// 收口前这里散在 `app.rs`：`rebuild(focusable_ids, current_focus)` 从不读
+/// `snap.active_focus()`，首帧遂落到 `nodes.first()`（anaphase 的
+/// `cognitive-loop` StateTree）；随后 `pending_chat` 又把焦点改成
+/// `needs_input` 按钮并置 `input_action`，Enter 被聊天框吃掉，永远到不了
+/// `handler.rs` 的确认派发。两处派生都不是 agent 声明的那个事实。
+///
+/// 现在：事实单源 = snapshot 的 `active_focus`；优先级由纯函数
+/// `cellrix_layout::resolve_focus` 一处裁决；**首帧缺省不算人的选择**。
+pub fn apply_snapshot_focus(state: &mut AppState, snap: &SemanticSnapshot) {
+    let user_focus = if state.focus_user_set() {
+        state.focus_manager().current_focus().map(|s| s.to_string())
+    } else {
+        None
+    };
+    let (candidates, target) = focus_decision(snap, user_focus.as_deref());
+    focus_manager_mut(state).rebuild(candidates, target.as_deref());
+}
+
+/// **焦点的唯一决议**（候选集 + 落点），app 与 `cli snapshot` 读数都走它。
+///
+/// 抽出来的理由（2026-12-11 实测）：`cli snapshot` 过去自己 `rebuild(全部节点 id, None)`，
+/// 于是它的 `Focus:` 行**不是** TUI 的判据——读数 `Focus: guarded_1`，而该节点被 `when` 挡下、
+/// 本帧根本没画。仪器与实现不同源时，"读到的就是另一个量"。
+pub fn focus_decision(
+    snap: &SemanticSnapshot,
+    user_focus: Option<&str>,
+) -> (Vec<String>, Option<String>) {
+    let candidates = focusable_ids(snap);
+    /* 可激活兜底：Enter 要能派发，落点不能是 StateTree / TextPanel。
+     * **不必再滤一次条件**：`resolve_focus` 的 `valid()` 要求落点 ∈ 候选集，
+     * 而候选集已经滤过「本帧会出现」⇒ 条件不成立的按钮跑到这里也落不下去。
+     * （2026-12-11 实测：给这里加条件过滤后，删掉它的变异**没有一条用例能杀** ⇒ 那是冗余分支，不留。） */
     let activatable_first = snap
         .semantic_tree()
         .iter()
         .find(|n| *n.node_type() == NodeType::ActionButton)
         .map(|n| n.id().to_string());
-
-    let user_focus = if state.focus_user_set() {
-        state.focus_manager().current_focus()
-    } else {
-        None
-    };
-
     let target = resolve_focus(
-        &focusable_ids,
+        &candidates,
         activatable_first.as_deref(),
-        user_focus.as_deref(),
+        user_focus,
         snap.active_focus(),
     );
-    focus_manager_mut(state).rebuild(focusable_ids, target.as_deref());
+    (candidates, target)
 }
 
 /// 嵌套结构的写入（焦点管理器 / ProveTrack 视图状态）：也只有这一处。
