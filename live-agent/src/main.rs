@@ -641,6 +641,13 @@ async fn main() -> Result<()> {
             &AgentEvent::TextMessageEnd { message_id: "stream".into() },
         )
         .await;
+        /* **请求/回复配对日志**（2026-12-11 实测：有时看到"回答上一个问题"）：
+         * 只有把**这次问的**与**这次答的**印在一起，才能分清是模型答错还是我们配错。 */
+        eprintln!(
+            "[pair] q={:?} a={:?}",
+            message.chars().take(30).collect::<String>(),
+            answer.as_ref().map(|t| t.chars().take(40).collect::<String>()).unwrap_or_else(|e| format!("ERR:{e}"))
+        );
         let resp = match answer {
             Ok(text) => ActionResponse::Success { message: text },
             Err(e) => ActionResponse::Failure { error: format!("anaphase: {e}"), recoverable: true },
