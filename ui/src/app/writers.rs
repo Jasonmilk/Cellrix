@@ -87,7 +87,16 @@ pub fn push_input_str(state: &mut AppState, s: &str) { state.input_buffer_mut().
 pub fn append_stream_delta(state: &mut AppState, delta: &str) {
     if let Some(last) = state.chat_history_mut().last_mut() {
         if last.who == super::state::ChatWho::Helix {
-            last.text.push_str(delta);
+            last.push_text(delta);          // 正文块
+        }
+    }
+}
+
+/// 思考增量进**同一条消息的 Reasoning 块**（2026-12-11 · 块模型）。
+pub fn append_thinking_delta(state: &mut AppState, delta: &str) {
+    if let Some(last) = state.chat_history_mut().last_mut() {
+        if last.who == super::state::ChatWho::Helix {
+            last.push_reasoning(delta);
         }
     }
 }

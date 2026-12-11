@@ -177,7 +177,7 @@ pub fn view_identity_full(
             crate::app::state::ChatWho::Helix => 0x02,
         };
         acc = acc.wrapping_mul(0x100000001b3);
-        for b in e.ts.as_bytes().iter().chain(e.text.as_bytes()) {
+        for b in e.ts.as_bytes().iter().chain(e.text().as_bytes()) {
             acc ^= *b as u64;
             acc = acc.wrapping_mul(0x100000001b3);
         }
@@ -612,11 +612,7 @@ fn adapt_manifest(
                             // 建一条**空的** Helix 记录，增量往里长（正文可见，而不是只有状态标记）
                             crate::app::writers::push_chat_entry(
                                 &mut self.state,
-                                crate::app::state::ChatEntry {
-                                    who: crate::app::state::ChatWho::Helix,
-                                    ts: crate::app::handler::now_hhmm(),
-                                    text: String::new(),
-                                },
+                                crate::app::state::ChatEntry::new(crate::app::state::ChatWho::Helix, crate::app::handler::now_hhmm(), String::new()),
                             );
                             crate::app::writers::set_last_response(
                                 &mut self.state,
@@ -628,6 +624,8 @@ fn adapt_manifest(
                         {
                             /* 思考流：**不进对话**，只计数（读数在状态栏 `[think:N]`）。 */
                             self.thinking_chunks += 1;
+                            // 思考进**同一消息**的 Reasoning 块（不是旁挂字符串）
+                            crate::app::writers::append_thinking_delta(&mut self.state, &delta);
                             // 新一轮开始思考 ⇒ **展开**（按需：只在有过程时占高度）
                             self.renderer.process_collapsed = false;
                             self.last_think_at = std::time::Instant::now();
@@ -665,11 +663,7 @@ fn adapt_manifest(
                             {
                                 crate::app::writers::push_chat_entry(
                                     &mut self.state,
-                                    crate::app::state::ChatEntry {
-                                        who: crate::app::state::ChatWho::Helix,
-                                        ts: crate::app::handler::now_hhmm(),
-                                        text: String::new(),
-                                    },
+                                    crate::app::state::ChatEntry::new(crate::app::state::ChatWho::Helix, crate::app::handler::now_hhmm(), String::new()),
                                 );
                             }
                             crate::app::writers::append_stream_delta(&mut self.state, &delta);
@@ -1323,11 +1317,7 @@ impl App {
 fn a_chat_only_change_is_a_view_change() {
     use crate::app::state::{ChatEntry, ChatWho};
     let snap = cellrix_protocol::SemanticSnapshot::new(1, "ok".into());
-    let entry = |text: &str| ChatEntry {
-        who: ChatWho::Helix,
-        ts: "12:00".into(),
-        text: text.into(),
-    };
+    let entry = |text: &str| ChatEntry::new(ChatWho::Helix, "12:00", text);
 
     let none = view_identity_with_chat(&snap, 80, 24, &[]);
     let one = view_identity_with_chat(&snap, 80, 24, &[entry("hello")]);

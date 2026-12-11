@@ -11,7 +11,27 @@ use crate::widgets::prove_track::ProveTrackViewState;
 pub struct ChatEntry {
     pub who: ChatWho,
     pub ts: String,
-    pub text: String,
+    /// **消息内部结构**（2026-12-11 · 对齐 DSH）：正文/思考/工具按**发生顺序**存放。
+    /// 不再另存一份"整段正文"——`text()` 由它推导（事实单源）。
+    pub blocks: crate::blocks::Blocks,
+}
+
+impl ChatEntry {
+    /// 纯文本消息（用户发言、系统提示等）：等价于"一个 Text 块"。
+    pub fn new(who: ChatWho, ts: impl Into<String>, text: impl Into<String>) -> Self {
+        let mut blocks = crate::blocks::Blocks::default();
+        blocks.push_text(&text.into());
+        Self { who, ts: ts.into(), blocks }
+    }
+
+    /// 可见正文（由块推导）。
+    pub fn text(&self) -> String { self.blocks.text() }
+
+    /// 追加正文增量。
+    pub fn push_text(&mut self, delta: &str) { self.blocks.push_text(delta); }
+
+    /// 追加思考增量。
+    pub fn push_reasoning(&mut self, delta: &str) { self.blocks.push_reasoning(delta); }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,16 +242,8 @@ mod tests {
         assert_eq!(state.input_buffer(), "hi helix");
         // send: keep focus for the conversation, store the reply
         crate::app::writers::clear_input_buffer(&mut state);
-        crate::app::writers::push_chat_entry(&mut state, ChatEntry {
-            who: ChatWho::Driver,
-            ts: "12:00".to_string(),
-            text: "hi helix".to_string(),
-        });
-        crate::app::writers::push_chat_entry(&mut state, ChatEntry {
-            who: ChatWho::Helix,
-            ts: "12:00".to_string(),
-            text: "hello driver".to_string(),
-        });
+        crate::app::writers::push_chat_entry(&mut state, ChatEntry::new(ChatWho::Driver, "12:00".to_string(), "hi helix".to_string()));
+        crate::app::writers::push_chat_entry(&mut state, ChatEntry::new(ChatWho::Helix, "12:00".to_string(), "hello driver".to_string()));
         crate::app::writers::set_last_response(&mut state, Some("hello driver".to_string()));
         assert!(state.chat_focused());
         assert_eq!(state.chat_history().len(), 2);
@@ -255,6 +267,6 @@ impl ChatEntry {
     /// 为什么按内容判而不是新加 `ChatWho::Error`：身份（谁说的）与状态（说成了没有）是两个轴；
     /// 把错误塞进"说话人"会让"谁说的"失真（DSH 的做法也是 error 行独立于角色）。
     pub fn is_error(&self) -> bool {
-        self.text.trim_start().starts_with('✗')
+        self.text().trim_start().starts_with('✗')
     }
 }

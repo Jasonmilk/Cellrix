@@ -96,7 +96,7 @@ impl<'a> Widget for InputBoxWidget<'a> {
          * 文本比对在两种情况下会误伤 —— 用户真的连发两次同样的话；以及两句话恰好内容相同。 */
         let mut tail: Vec<_> = self.chat.history.iter().take(end).rev().take(second).collect();
         tail.dedup_by(|a, b| {
-            a.who == crate::app::state::ChatWho::Helix && b.who == a.who && a.text == b.text
+            a.who == crate::app::state::ChatWho::Helix && b.who == a.who && a.text() == b.text()
         });
         let last_helix_pos = tail.iter().position(|e| e.who == crate::app::state::ChatWho::Helix);
         for (pos, entry) in tail.iter().rev().enumerate() {
@@ -141,7 +141,7 @@ impl<'a> Widget for InputBoxWidget<'a> {
             let prefix = format!("{who} {}  ", entry.ts);
             let indent = " ".repeat(unicode_width::UnicodeWidthStr::width(prefix.as_str()));
             let text_w = (area.width as usize).saturating_sub(indent.len() + 2).max(8);
-            for (i, row) in crate::widgets::wrap_with_indent(&entry.text, text_w, &indent).into_iter().enumerate() {
+            for (i, row) in crate::widgets::wrap_with_indent(&entry.text(), text_w, &indent).into_iter().enumerate() {
                 let mut spans = Vec::new();
                 if i == 0 {
                     spans.push(ratatui::text::Span::styled(format!("{who} "), who_style));
@@ -163,13 +163,9 @@ impl<'a> Widget for InputBoxWidget<'a> {
          * `msg_geometry` 这个**参照物**比一下。两者不一致 ⇒ 说明 oracle 或装配有一方错了，
          * 而"看起来一样"不算数。只在显式开环境变量时打印，不改行为。 */
         if std::env::var("CELLRIX_DEBUG_CHAT").is_ok() {
-            let msgs: Vec<(usize, &str)> = self
-                .chat
-                .history
-                .iter()
-                .enumerate()
-                .map(|(i, e)| (i, e.text.as_str()))
-                .collect();
+            let texts: Vec<String> = self.chat.history.iter().map(|e| e.text()).collect();
+            let msgs: Vec<(usize, &str)> =
+                texts.iter().enumerate().map(|(i, t)| (i, t.as_str())).collect();
             let oracle: u16 = crate::widgets::msg_geometry::message_geometry(&msgs, area.width.saturating_sub(2))
                 .last()
                 .map(|(_, s, r)| s + r)

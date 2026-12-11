@@ -134,11 +134,7 @@ impl InputHandler {
                     }
                     // Driver message enters the conversation record first
                     // (isomorphic with the WebUI message flow).
-                    crate::app::writers::push_chat_entry(&mut state, super::state::ChatEntry {
-                        who: super::state::ChatWho::Driver,
-                        ts: now_hhmm(),
-                        text: message.clone(),
-                    });
+                    crate::app::writers::push_chat_entry(&mut state, super::state::ChatEntry::new(super::state::ChatWho::Driver, now_hhmm(), message.clone()));
                     let req = ActionRequest {
                         action_id: action_id.clone(),
                         parameters: serde_json::json!({ "message": message }),
@@ -158,15 +154,16 @@ impl InputHandler {
                              * （实测过两种坏形态：草稿为空而回复另起一行；以及正文出现两遍。） */
                             if let Some(last) = state.chat_history_mut().last_mut() {
                                 if last.who == super::state::ChatWho::Helix {
-                                    last.text = message;
+                                    /* 权威回复**覆盖**本轮内容（不是追加）：块列表重置为一个 Text 块。 */
+                                    last.blocks = {
+                                        let mut b = crate::blocks::Blocks::default();
+                                        b.push_text(&message);
+                                        b
+                                    };
                                     return Ok(None);
                                 }
                             }
-                            crate::app::writers::push_chat_entry(&mut state, super::state::ChatEntry {
-                                who: super::state::ChatWho::Helix,
-                                ts: now_hhmm(),
-                                text: message,
-                            });
+                            crate::app::writers::push_chat_entry(&mut state, super::state::ChatEntry::new(super::state::ChatWho::Helix, now_hhmm(), message));
                         }
                         Ok(ActionResponse::Failure { error, recoverable }) => {
                             // Transport/system errors stay in the status line
@@ -806,9 +803,9 @@ mod tests {
         assert!(state.chat_focused());
         assert_eq!(state.chat_history().len(), 2);
         assert_eq!(state.chat_history()[0].who, crate::app::state::ChatWho::Driver);
-        assert_eq!(state.chat_history()[0].text, "ping");
+        assert_eq!(state.chat_history()[0].text(), "ping");
         assert_eq!(state.chat_history()[1].who, crate::app::state::ChatWho::Helix);
-        assert_eq!(state.chat_history()[1].text, "ok");
+        assert_eq!(state.chat_history()[1].text(), "ok");
         // 状态行现在只报"收到回复"与字数（正文在记录里），不再重复正文
         assert_eq!(state.last_response().as_deref(), Some("[chat:reply] 2 字"));
         assert_eq!(*sent.lock().unwrap(), vec!["ping"]);

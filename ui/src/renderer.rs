@@ -488,7 +488,7 @@ impl Renderer {
                 mix(&(c.history.len() as u64).to_be_bytes());
                 for e in c.history {
                     mix(e.ts.as_bytes());
-                    mix(e.text.as_bytes());
+                    mix(e.text().as_bytes());
                 }
             }
             None => mix(b"<no-chat>"),
@@ -757,11 +757,7 @@ mod tests {
                 }),
             }),
         };
-        let history = vec![crate::app::state::ChatEntry {
-            who: crate::app::state::ChatWho::Driver,
-            ts: "12:00".into(),
-            text: "hi".into(),
-        }];
+        let history = vec![crate::app::state::ChatEntry::new(crate::app::state::ChatWho::Driver, "12:00", "hi")];
         let chat_state = ChatUiState {
                 thinking: "", thinking_expanded: false, thinking_scroll: 0, thinking_max_rows: 6,
                 input_only: false,
@@ -798,11 +794,7 @@ mod tests {
             thinking_scroll: 0,
             thinking_max_rows: 6,
                 input_only: false,
-            history: &[ChatEntry {
-                who: ChatWho::Driver,
-                ts: "20:00".into(),
-                text: "hi".into(),
-            }],
+            history: &[ChatEntry::new(ChatWho::Driver, "20:00", "hi")],
             buffer: "hel",
             last_response: Some("pong"),
             input_active: true,

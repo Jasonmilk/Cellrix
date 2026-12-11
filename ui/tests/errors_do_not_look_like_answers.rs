@@ -8,7 +8,7 @@
 use cellrix_ui::app::state::{ChatEntry, ChatWho};
 
 fn entry(text: &str) -> ChatEntry {
-    ChatEntry { who: ChatWho::Helix, ts: "00:00".into(), text: text.into() }
+    ChatEntry::new(ChatWho::Helix, "00:00", text)
 }
 
 #[test]
