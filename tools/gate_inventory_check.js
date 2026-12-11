@@ -6,7 +6,10 @@
  *   ① CI 里**必须存在**的具名门步骤（缺一个 ⇒ 红）
  *   ② CI 里**必须是 notice 模式**的步骤（被误写成硬门 ⇒ 红，因为它在无活链时会假红）
  *   ③ 仅本地门清单**必须与记录一致**（多一个/少一个 ⇒ 红，防悄悄把门搬走或凭空宣称已进 CI）
- *   ④ `cargo test --workspace` 必须出现在 CI（workspace 门是 P1/P1-D/五契约/真 TUI 的实际承载）
+ *   ④ CI 里必须有 `cargo test`（门是 P1/P1-D/五契约/真 TUI 的实际承载）。
+ *      **订正（2026-12-11）**：上一行原写「`--workspace` 必须出现」——本文件第 94 行实际是
+ *      `--(workspace|all-features)`，CI 跑的是 `--all-features` ⇒ 措辞比判据窄，`④` 一直是绿的。
+ *      这是**注释文案过时**，不是既存红，也不必 owner 裁。
  *
  * 反样本：删掉任一硬门步骤 / 把 notice 步骤改成硬门 / 改本地清单 ⇒ rc=1。
  * 用法：node tools/gate_inventory_check.js [--ci .github/workflows/ci.yml]
