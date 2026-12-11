@@ -48,9 +48,15 @@ impl<'a> InputBoxWidget<'a> {
         let total = all.len() as u16;
         let h = self.chat.thinking_max_rows.max(1);
         let (a, b) = crate::presentation::process_window(total, self.chat.thinking_scroll, h);
-        let mut out: Vec<String> = all.iter().skip(a as usize).take((b - a) as usize)
-            .map(|l| format!("  │ {l}"))
-            .collect();
+        /* **按宽度折行**（2026-12-11 实测：长句不折 ⇒ 续行跑到边框外/无缩进）。 */
+        let indent = "  │ ";
+        let body_w = (width as usize).saturating_sub(indent.len() + 2).max(8);
+        let mut out: Vec<String> = Vec::new();
+        for l in all.iter().skip(a as usize).take((b - a) as usize) {
+            for row in crate::widgets::wrap_with_indent(l, body_w, indent) {
+                out.push(if row.starts_with(indent) { row } else { format!("{indent}{row}") });
+            }
+        }
         if total > h {
             out.push(format!("  │ … {total} 行（alt+↑/↓ 翻）"));
         }
