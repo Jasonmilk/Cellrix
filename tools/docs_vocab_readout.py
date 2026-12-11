@@ -47,6 +47,33 @@ def snake(name: str) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
+def decl_section(text: str):
+    """**声明节**：标题含「子集声明」+「机器可读字段」的那一节（到下一个标题止）。
+
+    为什么必须限定节内（2026-12-11 · SYB 指出的半格）：三个字段过去是**全文**搜索，
+    于是字段可以被搬出声明节（甚至搬进一段订正文或代码块）而判据仍然绿——
+    那正是「声明在、字段在、但不在该在的地方」，人读时会以为节内自足。
+    找不到该标题 ⇒ 返回 `None`（**缺节即红**，不是退回全文搜索）。
+    """
+    lines = text.splitlines()
+    start = next(
+        (
+            i
+            for i, ln in enumerate(lines)
+            if ln.lstrip().startswith("#") and "子集声明" in ln and "机器可读字段" in ln
+        ),
+        None,
+    )
+    if start is None:
+        return None
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if lines[j].lstrip().startswith("#"):
+            end = j
+            break
+    return "\n".join(lines[start:end])
+
+
 def main() -> int:
     # **默认根 = 脚本所在仓**（2026-12-11 实测：从父目录跑会去找 `../protocol/src` 并崩）
     root = (
@@ -94,21 +121,29 @@ def main() -> int:
     if "--check" in sys.argv:
         # **结构化断言**（2026-12-11 升级）：解析声明节里的机器可读字段。
         # 三字段缺一即红；`authority` 里的路径**必须存在**（这是可证伪的部分）。
+        # 2026-12-11 收紧：三字段只在**声明节内**认（全文搜索会让字段搬位仍绿）；
+        # `covers` 必须**非空**（原文就写「非空即可」，但机器过去连空清单也放行）。
         decl = "子集声明" in text
-        covers = re.search(r"^- covers = \[([^\]]*)\]", text, re.M)
-        auth = re.search(r'^- authority = "([^"]+)"', text, re.M)
-        scope = re.search(r'^- scope = "([^"]+)"', text, re.M)
+        sec = decl_section(text)
+        body = sec if sec is not None else ""
+        covers = re.search(r"^- covers = \[([^\]]*)\]", body, re.M)
+        auth = re.search(r'^- authority = "([^"]+)"', body, re.M)
+        scope = re.search(r'^- scope = "([^"]+)"', body, re.M)
         missing = [n for n, v in (("covers", covers), ("authority", auth), ("scope", scope)) if v is None]
+        if sec is None:
+            missing.insert(0, "声明节(子集声明·机器可读字段)")
+        covers_empty = covers is not None and not [w for w in covers.group(1).split(",") if w.strip()]
         auth_ok, bad_paths = True, []
         if auth:
             for pth in [p.strip() for p in auth.group(1).split(",") if p.strip()]:
                 if not (root / pth).exists():
                     auth_ok = False
                     bad_paths.append(pth)
-        ok = (len(real_drift) == 0) and decl and not missing and auth_ok
+        ok = (len(real_drift) == 0) and decl and not missing and not covers_empty and auth_ok
         print(
-            f"CHECK ①a={len(real_drift)} 声明={decl} 缺字段={missing} "
-            f"权威源路径缺失={bad_paths} ⇒ {'PASS' if ok else 'RED'}"
+            f"CHECK ①a={len(real_drift)} 声明={decl} 声明节={'在' if sec is not None else '缺'} "
+            f"缺字段={missing} covers空={covers_empty} 权威源路径缺失={bad_paths} "
+            f"⇒ {'PASS' if ok else 'RED'}"
         )
         return 0 if ok else 1
 
