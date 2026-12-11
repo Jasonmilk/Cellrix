@@ -30,11 +30,19 @@ impl Blocks {
         }
     }
 
+    /// 思考增量**并进同一个 Reasoning 块**（2026-12-11 实测修正）：
+    /// 上游的 `think` 与正文 `delta` 会在不同帧里**交替到达**，若按"相邻同类才合并"，
+    /// 一次回答会被切成十几段 Think 行（真机读数：`Think 我是 Ag` / `Think nes-3.0-flash，由`…）。
+    /// 思考在语义上是**一段**（这条回答的推理），因此合并到**第一个** Reasoning 块。
+    /// **具名局限**：若模型真在中途多次思考，这里会把它们并成一段（顺序信息丢失）。
     pub fn push_reasoning(&mut self, delta: &str) {
-        match self.0.last_mut() {
-            Some(Block::Reasoning(t)) => t.push_str(delta),
-            _ => self.0.push(Block::Reasoning(delta.to_string())),
+        for b in self.0.iter_mut() {
+            if let Block::Reasoning(t) = b {
+                t.push_str(delta);
+                return;
+            }
         }
+        self.0.push(Block::Reasoning(delta.to_string()));
     }
 
     pub fn push_tool(&mut self, name: &str, ok: bool, ms: u64) {
@@ -83,6 +91,20 @@ mod tests {
         }).collect();
         assert_eq!(kinds, vec!["reasoning", "text"], "顺序必须与发生顺序一致");
         assert_eq!(b.text(), "答案");
+    }
+
+    /// 判据三：**交替到达的思考并成一段**（真机实测的形态）。
+    #[test]
+    fn alternating_reasoning_still_forms_one_block() {
+        let mut b = Blocks::default();
+        b.push_reasoning("我是 Ag");
+        b.push_text("答案");
+        b.push_reasoning("nes-3.0");
+        assert_eq!(b.len(), 2, "思考并成一块，正文一块");
+        let kinds: Vec<&str> = b.iter().map(|x| match x {
+            Block::Text(_) => "text", Block::Reasoning(_) => "reasoning", Block::Tool { .. } => "tool",
+        }).collect();
+        assert_eq!(kinds, vec!["reasoning", "text"], "思考仍在正文之前");
     }
 
     /// 判据二：**折叠摘要取最后一个思考块的末行**（不是首行、不是全文）。
