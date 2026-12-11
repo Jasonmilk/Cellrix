@@ -67,6 +67,8 @@ pub struct App {
     pub force_all_zones: bool,
     /// 侧栏里选中的会话序号（0-based）。`None` ⇒ 没选（不静默用默认）。
     pub session_sel: Option<usize>,
+    /// 上次点击（时刻 + 行列）：用于**双击激活**（同一格 400ms 内两次）。
+    pub last_click: Option<(std::time::Instant, u16, u16)>,
     /// 思考区展开态与滚动（视图状态；`alt+t` 切换）。
     pub think_expanded: bool,
     pub think_scroll: u16,
@@ -368,6 +370,7 @@ fn adapt_manifest(
             current_height: 0,
             force_all_zones: false,
             session_sel: None,
+            last_click: None,
             think_expanded: false,
             think_scroll: 0,
             lifecycles: crate::lifecycle::Lifecycles::default(),
@@ -968,7 +971,20 @@ fn adapt_manifest(
                                     if id == "sessions" {
                                         if let Some(i) = self.renderer.row_index_in_node("sessions", mouse.row) {
                                             let n = self.session_count();
-                                            if n > 0 && i < n { self.session_sel = Some(i); }
+                                            if n > 0 && i < n {
+                                                self.session_sel = Some(i);
+                                                /* **双击 = 直接继续**（2026-12-11）。 */
+                                                let dbl = self.last_click.map(|(t, c, r)| {
+                                                    t.elapsed() < std::time::Duration::from_millis(400)
+                                                        && c == mouse.column && r == mouse.row
+                                                }).unwrap_or(false);
+                                                if dbl {
+                                                    InputHandler::send_resume_session(
+                                                        &mut self.transport, &self.req_map, i,
+                                                    ).await;
+                                                }
+                                                self.last_click = Some((std::time::Instant::now(), mouse.column, mouse.row));
+                                            }
                                         }
                                     }
                                 }
@@ -1139,6 +1155,7 @@ fn adapt_manifest(
                     };
                     /* **断点适配**（2026-12-10 · 附录 Q）：同一份 grid，按当前宽高**去掉该档不出现的行**。
                      * 不写第二套布局；被去掉的 zone 由状态栏报数（隐藏可数）。 */
+                    self.renderer.session_sel = self.session_sel;
                     let bp = crate::presentation::breakpoint(main_area.width, main_area.height);
                     let hidden =
                         crate::presentation::effective_hidden(bp, self.force_all_zones);

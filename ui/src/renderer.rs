@@ -50,6 +50,8 @@ pub struct Renderer {
     /// **过程带是否折叠**（2026-12-10 · 按需）：一轮结束 ⇒ 收成 1 行摘要；
     /// 新一轮开始时展开。`verbose` 档（策略表）不折叠。
     pub process_collapsed: bool,
+    /// 侧栏会话列表的选中行（0-based）。**视图状态**：只影响画哪个 `▶`。
+    pub session_sel: Option<usize>,
     last_rect: std::collections::HashMap<String, (u16, u16, u16, u16)>,
     prev_cells: Vec<ratatui::buffer::Cell>,
     prev_area: (u16, u16),
@@ -79,6 +81,7 @@ impl Renderer {
             blocks_repainted: 0,
             process_scroll: 0,
             process_collapsed: true,
+            session_sel: None,
             last_rect: std::collections::HashMap::new(),
             prev_cells: Vec::new(),
             prev_area: (0, 0),
@@ -240,6 +243,16 @@ impl Renderer {
                         NodeType::StateTree => {
                             let widget = StateTreeWidget::new(node, &ctx);
                             Widget::render(widget, area, buffer);
+                            /* **选中行 ▶**（2026-12-11）：画在渲染之后，否则被覆盖。
+                             * 没有标记时，"我选了哪条"在列表里没有答案。 */
+                            if active_node_id == "sessions" {
+                                if let Some(sel) = self.session_sel {
+                                    let y = area.y.saturating_add(1).saturating_add(sel as u16);
+                                    if y + 1 < area.y + area.height {
+                                        buffer.set_string(area.x + 1, y, "▶", ratatui::style::Style::default());
+                                    }
+                                }
+                            }
                         }
                         NodeType::TextPanel => {
                             /* 块列表（2026-12-10）：声明了 `content.blocks` 就按块画，

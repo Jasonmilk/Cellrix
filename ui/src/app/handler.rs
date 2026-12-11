@@ -510,7 +510,10 @@ impl InputHandler {
                 let _ = renderer.handle_mouse_event(mouse);
             }
             _ => {
-                if renderer.is_selection_dragging() {
+                /* **普通拖拽不复制**（2026-12-11 owner 裁定）：默认拖放应是终端自身的文字选择；
+                 * 只有按住 Alt 的"泳道选择"才由本程序接管并复制。 */
+                let lane = mouse.modifiers.contains(crossterm::event::KeyModifiers::ALT);
+                if renderer.is_selection_dragging() && lane {
                     if let Some(copied_text) = renderer.handle_mouse_event(mouse) {
                         let b64 = base64_encode(copied_text.as_bytes());
                         let osc52_sequence = format!("\x1b]52;c;{}\x07", b64);

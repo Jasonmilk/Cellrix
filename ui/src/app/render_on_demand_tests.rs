@@ -265,6 +265,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         current_height: 0,
         force_all_zones: false,
         session_sel: None,
+        last_click: None,
         think_expanded: false,
         think_scroll: 0,
         lifecycles: crate::lifecycle::Lifecycles::default(),
@@ -889,7 +890,7 @@ async fn all_three_outcomes_show_a_marker_in_the_status_bar() {
 /// 注入侧独立任务、按「已画帧数」推进（与既有鼠标测试同一手法）：
 /// 不靠固定睡眠，也不让终止事件抢在鼠标事件前面（`select!` 两个就绪分支是随机挑的）。
 #[tokio::test]
-async fn a_default_drag_copies_and_leaves_no_highlight_behind() {
+async fn a_default_drag_leaves_the_text_to_the_terminal() {
     let (mut app, etx, ktx) = test_app();
     let shared = shared_counter();
     let shared_inj = shared.clone();
@@ -919,11 +920,12 @@ async fn a_default_drag_copies_and_leaves_no_highlight_behind() {
         !app.renderer.has_selection_for_test(),
         "松手后选区必须已经清掉（否则屏幕上留高亮残影）"
     );
-    // 必须**真的抄到东西**：否则「什么都没发生」也能满足上一条断言（本会话栽过的假绿）
+    /* **默认拖拽不接管**（2026-12-11 owner 裁定）：默认拖放应是**终端自身**的文字选择，
+     * 本程序只在按住 Alt（泳道选择）时接管并复制。所以这里断言"没有复制回执"。 */
     let resp = app.state.last_response().unwrap_or_default();
     assert!(
-        resp.starts_with("[copy:"),
-        "默认拖动应产出可读回执（旧实现默认模式松手什么也不发生）：{resp:?}"
+        !resp.starts_with("[copy:"),
+        "默认拖拽不得接管复制（应交给终端自身选择）：{resp:?}"
     );
 }
 /* ═══ S2：事件源可插拔 —— 同一串事件，从**两个不同来源**进来 ⇒ 屏上逐字相同 ═══ */
