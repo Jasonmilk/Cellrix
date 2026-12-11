@@ -92,9 +92,24 @@ def main() -> int:
     # **`--check`：红门**（owner 2026-12-11 裁定「子集声明」后接线）。
     # 判据：①a == 0（零状态，无可继续残留的旧词）**且**文档含子集声明。
     if "--check" in sys.argv:
+        # **结构化断言**（2026-12-11 升级）：解析声明节里的机器可读字段。
+        # 三字段缺一即红；`authority` 里的路径**必须存在**（这是可证伪的部分）。
         decl = "子集声明" in text
-        ok = (len(real_drift) == 0) and decl
-        print(f"CHECK ①a={len(real_drift)} 声明存在={decl} ⇒ {'PASS' if ok else 'RED'}")
+        covers = re.search(r"^- covers = \[([^\]]*)\]", text, re.M)
+        auth = re.search(r'^- authority = "([^"]+)"', text, re.M)
+        scope = re.search(r'^- scope = "([^"]+)"', text, re.M)
+        missing = [n for n, v in (("covers", covers), ("authority", auth), ("scope", scope)) if v is None]
+        auth_ok, bad_paths = True, []
+        if auth:
+            for pth in [p.strip() for p in auth.group(1).split(",") if p.strip()]:
+                if not (root / pth).exists():
+                    auth_ok = False
+                    bad_paths.append(pth)
+        ok = (len(real_drift) == 0) and decl and not missing and auth_ok
+        print(
+            f"CHECK ①a={len(real_drift)} 声明={decl} 缺字段={missing} "
+            f"权威源路径缺失={bad_paths} ⇒ {'PASS' if ok else 'RED'}"
+        )
         return 0 if ok else 1
 
     # ⑤ **取现量 + 分列读数**（不吞汇总行）

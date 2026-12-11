@@ -156,3 +156,17 @@ Cellrix 是 **CommonIntents-144 (CI-144)** 协议家族的官方参考实现。
 ⇒ 现况命名：**双字符串断言**（不叫"结构化"）。
 ⇒ 升级路径（未做）：声明节内提供机器可读字段（如 `covers = ["AgentEvent","NodeType"]` / `authority = "protocol/src/*.rs"`），
 判据改为**解析这些字段**并断言其值；届时本条一并订正。
+
+### 子集声明 · 机器可读字段（2026-12-11 · append-only）
+
+- covers = ["AgentEvent", "NodeType"]
+- authority = "protocol/src/agent_event.rs,protocol/src/snapshot.rs"
+- scope = "core words only; transport shape described elsewhere"
+
+### 订正三（2026-12-11 · append-only）
+
+上节"双字符串断言"**已升级为结构化断言**：`--check` 现在**解析**声明节的三个字段
+（`covers` / `authority` / `scope`），并断言 `authority` 里的**每条路径都存在**。
+- 缺字段 ⇒ 红（实测：删掉 `scope` ⇒ `缺字段=['scope'] ⇒ RED`，rc=1）
+- 权威源路径不存在 ⇒ 红（实测：改成 `protocol/src/no_such_file.rs` ⇒ RED）
+故"声明可写成空话仍绿"这条**已不成立**；仍不解析的只剩 `covers` 的**取值是否合理**（非空即可）。
