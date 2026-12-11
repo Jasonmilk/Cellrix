@@ -72,6 +72,59 @@ pub const fn policy_for(mode: ViewMode) -> PresentationPolicy {
     }
 }
 
+/// **布局量**（2026-12-10 · 禁魔法值）：全部有默认值，且**可外部覆盖**。
+///
+/// 为什么外置：`70%`、`12 行`、`1 行` 这些数不是"真理"，是**当下取舍**；
+/// 写死在渲染代码里，调档就没有单一入口，也无法在配置层被审计。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayoutLimits {
+    /// 对话主体最小宽度占比（百分比）。
+    pub conversation_min_pct: u16,
+    /// 过程展开时的最大行数（超出内部滚动）。
+    pub process_max_rows: u16,
+    /// 状态栏行数（读数区）。
+    pub status_rows: u16,
+    /// 折叠思考行摘要的最大字符数。
+    pub think_summary_chars: u16,
+}
+
+impl Default for LayoutLimits {
+    fn default() -> Self {
+        Self {
+            conversation_min_pct: 70,
+            process_max_rows: 12,
+            status_rows: 2,
+            think_summary_chars: 96,
+        }
+    }
+}
+
+/// 从环境读取覆盖（缺省/非法 ⇒ **回落默认**，并**不静默**：非法值会被调用方记录）。
+/// 用环境而不是新增配置文件：**不新增面**；将来有配置文件时只需改这一处读取点。
+pub fn layout_limits_from_env() -> (LayoutLimits, Vec<String>) {
+    let d = LayoutLimits::default();
+    let mut notes = Vec::new();
+    let mut get = |key: &str, cur: u16| -> u16 {
+        match std::env::var(key) {
+            Ok(v) => match v.parse::<u16>() {
+                Ok(n) if n > 0 => n,
+                _ => {
+                    notes.push(format!("{key}={v} 非法 ⇒ 用默认 {cur}"));
+                    cur
+                }
+            },
+            Err(_) => cur,
+        }
+    };
+    let limits = LayoutLimits {
+        conversation_min_pct: get("CELLRIX_CONV_MIN_PCT", d.conversation_min_pct).min(100),
+        process_max_rows: get("CELLRIX_PROCESS_MAX_ROWS", d.process_max_rows),
+        status_rows: get("CELLRIX_STATUS_ROWS", d.status_rows),
+        think_summary_chars: get("CELLRIX_THINK_SUMMARY_CHARS", d.think_summary_chars),
+    };
+    (limits, notes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,6 +137,18 @@ mod tests {
         assert!(policy_for(ViewMode::Standard).settled_reasoning_preview);
         assert_eq!(policy_for(ViewMode::Detailed).step_grouping, StepGrouping::History);
         assert!(!policy_for(ViewMode::Verbose).fold_completed_turns);
+    }
+
+    /// 判据三：布局量**有默认值**，且非法环境值回落默认并**说出来**（不静默）。
+    #[test]
+    fn layout_limits_have_defaults_and_report_bad_overrides() {
+        let d = LayoutLimits::default();
+        assert_eq!(d.conversation_min_pct, 70, "默认值必须在代码里可见（禁魔法值 ⇒ 一处定义）");
+        std::env::set_var("CELLRIX_CONV_MIN_PCT", "abc");
+        let (l, notes) = layout_limits_from_env();
+        assert_eq!(l.conversation_min_pct, d.conversation_min_pct, "非法值 ⇒ 回落默认");
+        assert!(!notes.is_empty(), "回落必须被记录（不静默）");
+        std::env::remove_var("CELLRIX_CONV_MIN_PCT");
     }
 
     /// 判据二：**渲染器不比较档位**——除本文件外，`ViewMode::` 不得出现在 `ui/src` 里。
