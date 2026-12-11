@@ -254,7 +254,17 @@ impl Renderer {
                                 if let Some(sel) = self.session_sel {
                                     let y = area.y.saturating_add(1).saturating_add(sel as u16);
                                     if y + 1 < area.y + area.height {
+                                        /* **整行反色**（2026-12-11 · F4）：只画 `▶` 时"选中了哪行"
+                                         * 要盯着看才发现；整行背景让它在余光里可见。 */
                                         buffer.set_string(area.x + 1, y, "▶", ratatui::style::Style::default());
+                                        let hl = ratatui::style::Style::default()
+                                            .bg(ratatui::style::Color::Rgb(60, 60, 80));
+                                        for x in area.x..area.x + area.width {
+                                            if let Some(c) = buffer.content().get((y as usize) * (buffer.area.width as usize) + x as usize) {
+                                                let sym = c.symbol().to_string();
+                                                buffer.set_string(x, y, &sym, hl);
+                                            }
+                                        }
                                     }
                                 }
                             }
