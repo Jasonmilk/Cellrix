@@ -44,6 +44,9 @@ pub struct Renderer {
     /// 两类块不是同一种东西：看到读数时须按上下文区分"面板的块"与"消息的块"。
     /// **不拆成两个计数器**：那会在同一件事上造两个真源；此处用**标注**而不是拆分。
     pub blocks_repainted: u64,
+    /// **过程带滚动偏移**（2026-12-10）：距底部行数（0 = 贴底）。
+    /// 视图状态放渲染器（不是 `AppState`）：它只影响"画哪几行"，不进事实层。
+    pub process_scroll: u16,
     last_rect: std::collections::HashMap<String, (u16, u16, u16, u16)>,
     prev_cells: Vec<ratatui::buffer::Cell>,
     prev_area: (u16, u16),
@@ -71,6 +74,7 @@ impl Renderer {
             last_node_hash: std::collections::HashMap::new(),
             last_blocks: std::collections::HashMap::new(),
             blocks_repainted: 0,
+            process_scroll: 0,
             last_rect: std::collections::HashMap::new(),
             prev_cells: Vec::new(),
             prev_area: (0, 0),
@@ -253,8 +257,32 @@ impl Renderer {
                                     self.last_blocks.insert(active_node_id.clone(), blocks);
                                 }
                                 None => {
-                                    let widget = TextPanelWidget::new(node, &ctx);
-                                    Widget::render(widget, area, buffer);
+                                    /* **过程带窗口**（2026-12-10）：绑定到 `trajectory` 的文本面板
+                                     * 有高度上限 ⇒ 用 `process_window` 选可见段，**贴底**为默认。
+                                     * 这是"上限 + 窗口"的接线；键位改 offset 是下一步。 */
+                                    if node.slot_binding() == Some("trajectory") {
+                                        let lines: Vec<&str> = node
+                                            .content()
+                                            .get("text")
+                                            .and_then(|t| t.as_str())
+                                            .unwrap_or("")
+                                            .lines()
+                                            .collect();
+                                        let total = lines.len() as u16;
+                                        let h = area.height.saturating_sub(2).max(1);
+                                        let (a, b) =
+                                            crate::presentation::process_window(total, self.process_scroll, h);
+                                        let body: String =
+                                            lines[a as usize..b as usize].join("\n");
+                                        let para = ratatui::widgets::Paragraph::new(body)
+                                            .block(ratatui::widgets::Block::default()
+                                                .borders(ratatui::widgets::Borders::ALL)
+                                                .title(format!(" {}", node.label())));
+                                        Widget::render(para, area, buffer);
+                                    } else {
+                                        let widget = TextPanelWidget::new(node, &ctx);
+                                        Widget::render(widget, area, buffer);
+                                    }
                                 }
                             }
                         }
