@@ -194,9 +194,26 @@ pub fn process_window(total: u16, offset: u16, height: u16) -> (u16, u16) {
     (end - h, end)
 }
 
+/// **滚动步进**（纯函数）：向上/向下各一行，**夹在 0..=max_offset**。
+/// 键位层只知道"用户想往上/下"，夹紧由这里统一——否则每个调用点都要写一遍 clamp。
+pub fn bump_scroll(current: u16, delta: i32, total: u16, height: u16) -> u16 {
+    let max_off = total.saturating_sub(height.max(1));
+    let next = current as i32 + delta;
+    next.clamp(0, max_off as i32) as u16
+}
+
 #[cfg(test)]
 mod window_tests {
     use super::*;
+
+    /// 判据：向上+1、向下-1，且**两端夹紧**（不会越界、不会下溢）。
+    #[test]
+    fn scrolling_clamps_at_both_ends() {
+        assert_eq!(bump_scroll(0, 1, 10, 4), 1, "向上 1 行");
+        assert_eq!(bump_scroll(1, -1, 10, 4), 0, "向下到 0 即止");
+        assert_eq!(bump_scroll(99, 1, 10, 4), 6, "超过上限 ⇒ 夹到 max_offset");
+        assert_eq!(bump_scroll(0, -5, 10, 4), 0, "负数不得下溢");
+    }
 
     /// 贴底 / 翻顶 / 越界夹紧，三向都可判。
     #[test]
