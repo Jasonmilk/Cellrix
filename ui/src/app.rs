@@ -31,6 +31,21 @@ use dispatcher::EventDispatcher;
 
 pub const DEFAULT_HEARTBEAT_TIMEOUT_SECS: u64 = 40;
 
+/// **侧栏默认是否显示**——默认值的**唯一源**（2026-12-11）。
+///
+/// 为什么单独拿出来：它是一个**夹具会跟着走**的默认值。过去 `App::new` 写 `unwrap_or(true)`、
+/// `render_on_demand_tests.rs` 的夹具写 `sidebar_visible: true`，两处各写一个字面量
+/// ⇒ 默认值一改，夹具不会报错，而是静静地测另一件事（"夹具跟不上"就是这么来的）。
+/// 现在只留一个字面量，夹具引用它：**想分叉得先改常量，看得见**。
+/// 注：默认值本身属**待 owner 裁**（B1 余项）；这里不改值，只收口位置。
+pub const DEFAULT_SIDEBAR_VISIBLE: bool = true;
+
+/// 侧栏可见性的解析（**纯函数**，不读环境）：只认 `"0"` 为关，其余均开。
+/// 纯函数才好两向判（`None` / `"0"` / `"1"`），而不用在测试里改进程级环境变量（并发不安全）。
+pub fn sidebar_visible_from_env(raw: Option<&str>) -> bool {
+    raw.map(|v| v != "0").unwrap_or(DEFAULT_SIDEBAR_VISIBLE)
+}
+
 /// 焦点域（2026-12-11）：只有两个——**状态栏只读，不进循环**。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusDomain { Main, Sidebar }
@@ -384,7 +399,9 @@ fn adapt_manifest(
             focus_domain: FocusDomain::Main,
             status_detail: false,
             focus_before_detail: FocusDomain::Main,
-            sidebar_visible: std::env::var("CELLRIX_SIDEBAR_VISIBLE").map(|v| v != "0").unwrap_or(true),
+            sidebar_visible: sidebar_visible_from_env(
+                std::env::var("CELLRIX_SIDEBAR_VISIBLE").ok().as_deref(),
+            ),
             last_click: None,
             think_expanded: false,
             think_scroll: 0,

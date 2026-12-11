@@ -265,7 +265,8 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         current_height: 0,
         force_all_zones: false,
         session_sel: None,
-        sidebar_visible: true,
+        /* 夹具引用默认值的**唯一源**，不写字面量：默认值一改，夹具跟着走（否则会静静地测另一件事）。 */
+        sidebar_visible: super::DEFAULT_SIDEBAR_VISIBLE,
         status_detail: false,
         focus_before_detail: super::FocusDomain::Main,
         focus_domain: super::FocusDomain::Main,
