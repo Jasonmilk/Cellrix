@@ -56,3 +56,28 @@ mod tests {
         assert!(!holds(&missing, &m), "字段缺失 ⇒ 不成立（缺失不得被当作成立）");
     }
 }
+
+/// **输入区必须在阅读区下方**（2026-12-10 · 附录 N.4 第 2 条）。
+///
+/// 判据是**几何**，不是观感：输入槽位的 `y` 必须大于阅读槽位的底边。
+/// 纯函数，便于两向验证（把两块对调 ⇒ 必须返回 false）。
+pub fn input_is_below(reading: &(u16, u16, u16, u16), input: &(u16, u16, u16, u16)) -> bool {
+    let (_rx, ry, _rw, rh) = *reading;
+    let (_ix, iy, _iw, _ih) = *input;
+    iy > ry.saturating_add(rh).saturating_sub(1)
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+
+    /// 两向：正常顺序 ⇒ true；对调 ⇒ false。
+    #[test]
+    fn the_input_region_sits_below_the_reading_region() {
+        let reading = (0u16, 0u16, 100u16, 24u16); // 顶到第 24 行
+        let input = (0u16, 24u16, 100u16, 3u16); // 紧接其下
+        assert!(input_is_below(&reading, &input), "输入在阅读区下方 ⇒ true");
+
+        assert!(!input_is_below(&input, &reading), "对调后必须 false（否则判据恒真）");
+    }
+}
