@@ -68,3 +68,36 @@ fn the_chat_slot_sits_below_the_conversation_slot() {
     let chat2 = r2.get("chat").unwrap();
     assert!(!input_is_below(conv2, chat2), "把 chat 移到上行 ⇒ 判据必须红（否则恒真）");
 }
+
+/// **阅读区必须占主体宽度**（2026-12-10 · 附录 N.4 第 3 条）。
+///
+/// 判据用**可配置下限**（`LayoutLimits.conversation_min_pct`，默认 70），不写死数字。
+/// 反样本：把 conversation 压到 30% ⇒ 必须红。
+#[test]
+fn the_reading_region_keeps_the_majority_of_the_width() {
+    // 下限来自**配置**（默认 70）；本测试不依赖 ui crate，故从环境读同一变量、缺省 70。
+    let limit: u16 = std::env::var("CELLRIX_CONV_MIN_PCT").ok().and_then(|v| v.parse().ok()).unwrap_or(70);
+
+    let r = rects(manifest(false));
+    let conv = r.get("conversation").expect("conversation");
+    let pct = (conv.2 as u32 * 100 / 100) as u16; // 总宽 100 列 ⇒ 宽度即百分比
+    assert!(pct >= limit, "阅读区宽度 {pct}% < 下限 {limit}%");
+
+    // 反样本：把 conversation 压到 30%
+    let mut squeezed = manifest(false);
+    if let Some(h) = squeezed.layout_hints.as_mut() {
+        if let Some(g) = h.grid.as_mut() {
+            if let Some(mid) = g.rows.iter_mut().find(|r| r.id == "middle") {
+                for c in mid.columns.iter_mut() {
+                    if c.id == "conversation" {
+                        c.constraint = SlotConstraint::Percentage(30.0);
+                    }
+                }
+            }
+        }
+    }
+    let r2 = rects(squeezed);
+    let conv2 = r2.get("conversation").unwrap();
+    let pct2 = conv2.2 as u16;
+    assert!(pct2 < limit, "压到 30% 后必须不达标（否则判据恒真）：{pct2}%");
+}
