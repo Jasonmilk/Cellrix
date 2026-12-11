@@ -19,6 +19,12 @@ pub fn screen_text(bytes: &[u8], cols: u16, rows: u16) -> String {
                 // ESC [ params final
                 if it.peek() == Some(&'[') {
                     it.next();
+                    /* 私有模式前缀（`CSI ? 25 l` / `CSI > …`）必须先吃掉：
+                     * 不吃的话 `?` 会被当成终止符，剩下的 `25l` 会**当正文打印**——
+                     * 实测它污染了状态行（`[think:5025lsrc:live]`）。 */
+                    if matches!(it.peek(), Some('?') | Some('>') | Some('=')) {
+                        it.next();
+                    }
                     let mut params = String::new();
                     while let Some(&n) = it.peek() {
                         if n.is_ascii_digit() || n == ';' {
@@ -87,5 +93,14 @@ mod tests {
         let screen = screen_text(raw, 40, 3);
         assert!(screen.contains("[think:41]"), "还原后必须连起来：{screen:?}");
         assert!(!String::from_utf8_lossy(raw).contains("[think:41]"), "原始流里确实是断的");
+    }
+
+    /// **私有模式序列不得当正文打印**（实测它污染过状态行）。
+    #[test]
+    fn private_mode_sequences_leave_no_debris() {
+        let raw = b"\x1b[?25lA\x1b[?25hB";
+        let screen = screen_text(raw, 10, 2);
+        assert!(screen.contains("AB"), "纯净文本：{screen:?}");
+        assert!(!screen.contains("25"), "不得留下 25 之类的残渣：{screen:?}");
     }
 }
