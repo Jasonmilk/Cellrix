@@ -25,6 +25,16 @@ pub struct InputBoxWidget<'a> {
 impl<'a> InputBoxWidget<'a> {
     /// 思考块的可见行：折叠 ⇒ 最新非空一行；展开 ⇒ 窗口化多行（`thinking_scroll`）。
     /// 返回 `(单个 Line 文本, 是否还有更多行)`。
+    /// 已完成的轮：**只留一行**（最近一句），不看展开开关。
+    fn think_view_folded(&self, text: &str, width: u16) -> Vec<String> {
+        let cap = width.saturating_sub(12) as usize;
+        let line = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+        if line.is_empty() { return Vec::new(); }
+        let shown: String = line.chars().take(cap).collect();
+        let ell = if line.chars().count() > cap { "…" } else { "" };
+        vec![format!("  │ Think {shown}{ell}")]
+    }
+
     fn think_view(&self, text: &str, width: u16) -> Vec<String> {
         let cap = width.saturating_sub(12) as usize;
         if !self.chat.thinking_expanded {
@@ -147,13 +157,18 @@ impl<'a> Widget for InputBoxWidget<'a> {
             /* **按块渲染**（2026-12-11 · DSH `assistant.ts` 语义）：块的**发生顺序**就是绘制顺序。
              * 思考块 → 一行 dim 摘要（展开时窗口化）；工具块 → 一行；正文块 → 正常换行。 */
             let mut first = true;
+            /* **整轮折叠**（2026-12-11）：不是最后一条助手消息 ⇒ 已完成的轮 ⇒ 过程只留 1 行。
+             * 与策略表 `fold_completed_turns` 联动（verbose 档不折叠）。 */
+            let completed_turn = self.chat.fold_completed_turns && Some(pos) != last_helix_pos.map(|i| tail.len() - 1 - i);
             let dim = Style::default().fg(self.ctx.theme.secondary).bg(self.ctx.theme.background);
             for block in entry.blocks.iter() {
                 match block {
                     crate::blocks::Block::Reasoning(t) => {
-                        for l in self.think_view(t, area.width) {
+                        let lines_before = lines.len();
+                        for l in if completed_turn { self.think_view_folded(t, area.width) } else { self.think_view(t, area.width) } {
                             lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(l, dim)));
                         }
+                        let _ = lines_before;
                     }
                     crate::blocks::Block::Tool { name, ok, ms } => {
                         let mark = if *ok { "✓" } else { "✗" };

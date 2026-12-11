@@ -761,6 +761,7 @@ mod tests {
         let chat_state = ChatUiState {
                 thinking: "", thinking_expanded: false, thinking_scroll: 0, thinking_max_rows: 6,
                 input_only: false,
+        fold_completed_turns: true,
                 history: &history, buffer: "", last_response: None, input_active: false, scroll: 0 };
         let backend = TestBackend::new(80, 20);
         let mut terminal = Terminal::new(backend).unwrap();
@@ -794,6 +795,7 @@ mod tests {
             thinking_scroll: 0,
             thinking_max_rows: 6,
                 input_only: false,
+        fold_completed_turns: true,
             history: &[ChatEntry::new(ChatWho::Driver, "20:00", "hi")],
             buffer: "hel",
             last_response: Some("pong"),
@@ -846,6 +848,7 @@ mod tests {
             thinking_scroll: 0,
             thinking_max_rows: 6,
                 input_only: false,
+        fold_completed_turns: true,
             history: &[],
             buffer: "",
             last_response: Some("pong"),

@@ -1021,6 +1021,8 @@ fn adapt_manifest(
                         thinking_scroll: self.think_scroll,
                         thinking_max_rows: crate::presentation::LayoutLimits::default().process_max_rows,
                         input_only: false,
+                        fold_completed_turns: crate::presentation::policy_for(self.view_mode)
+                            .fold_completed_turns,
                         history: &self.state.chat_history(),
                         buffer: &self.state.input_buffer(),
                         last_response: self.state.last_response(),

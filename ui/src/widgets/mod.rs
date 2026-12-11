@@ -158,6 +158,8 @@ pub struct ChatUiState<'a> {
     pub thinking_max_rows: u16,
     /// **只画输入行**（`chat` 槽）：历史已移到 `conversation` 槽（2026-12-10 · 对齐 DSH）。
     pub input_only: bool,
+    /// **整轮折叠**（策略表 `fold_completed_turns`）：已完成的轮只留 1 行过程。
+    pub fold_completed_turns: bool,
 }
 
 #[allow(dead_code)]
