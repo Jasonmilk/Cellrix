@@ -59,8 +59,12 @@ def main() -> int:
         return 0
     text = doc.read_text(encoding="utf-8")
 
-    # **doc 侧抽取**：表格行里的反引号词（不硬编码任何名字）
-    doc_words = set(re.findall(r"`([a-z_]{3,})`", text)) | set(re.findall(r"`([A-Z][A-Za-z]+)`", text))
+    # **doc 侧抽取**：**只取表格行**（`| … |`）。全文反引号会把 `agent_event`/`sys_resume`
+    # 这类**非词表词**混进来，接成红门即永久红。
+    table_rows = [ln for ln in text.splitlines() if ln.strip().startswith("|")]
+    doc_words = set()
+    for ln in table_rows:
+        doc_words |= set(re.findall(r"`([a-z_]{3,})`", ln)) | set(re.findall(r"`([A-Z][A-Za-z]+)`", ln))
     doc_words_norm = {snake(w) for w in doc_words}
     code_norm = {snake(c) for c in code_types} | {snake(c) for c in code_events}
 
@@ -70,8 +74,8 @@ def main() -> int:
 
     print(f"契约文档：{doc} · {len(text.splitlines())} 行（splitlines 口径）")
     print(f"  代码侧：AgentEvent {len(code_events)} 变体 · NodeType {len(code_types)} 类")
-    print(f"  ① doc→code 缺（文档有、代码无）：{len(doc_only)} 个 {doc_only[:8]}")
-    print(f"  ② code→doc 缺（代码有、文档无）：{len(code_only)} 个 {code_only[:8]}")
+    print(f"  ① doc→code 缺（文档有、代码无）：{len(doc_only)} 个 {doc_only[:8]}{' …' if len(doc_only) > 8 else ''}")
+    print(f"  ② code→doc 缺（代码有、文档无）：{len(code_only)} 个 {code_only[:8]}{' …' if len(code_only) > 8 else ''}")
 
     # ⑤ **取现量 + 分列读数**（不吞汇总行）
     import subprocess
