@@ -785,6 +785,21 @@ fn adapt_manifest(
                                  * 都改可见状态（`active_view` / `interaction_mode` / `last_response`）
                                  * ⇒ 必须落到本轮 draw，**不得 continue**（2026-12-04 件丑·格 A）。 */
                                 let mut handled = false;
+                                /* **方向键选会话**（2026-12-11）：只在**输入框为空**时接管——
+                                 * 否则会抢走编辑用的上下键。这条判断本身就是"模式边界"。 */
+                                if self.state.input_buffer().trim().is_empty()
+                                    && self.session_count() > 0
+                                    && matches!(key.code, crossterm::event::KeyCode::Up | crossterm::event::KeyCode::Down)
+                                {
+                                    let n = self.session_count();
+                                    let cur = self.session_sel.unwrap_or(0);
+                                    self.session_sel = Some(if key.code == crossterm::event::KeyCode::Down {
+                                        (cur + 1).min(n - 1)
+                                    } else {
+                                        cur.saturating_sub(1)
+                                    });
+                                    handled = true;
+                                }
                                 let scroll = self.keymap_data.action_for(
                                     self.interaction_mode, &key.code, key.modifiers,
                                 );
@@ -801,7 +816,8 @@ fn adapt_manifest(
                                         self.chat_scroll = next;
                                         handled = true;
                                     }
-                                    Some("session_next") | Some("session_prev") => {
+                                    Some("session_next")
+                                    | Some("session_prev") => {
                                         let n = self.session_count();
                                         if n > 0 {
                                             let cur = self.session_sel.unwrap_or(0);

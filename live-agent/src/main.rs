@@ -507,8 +507,19 @@ async fn answer(
                 "epoch_time": SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
                 "status": "ready", "metrics": metrics, "semantic_tree": tree,
             }));
-            if let Ok(s) = snap {
+            if let Ok(mut s) = snap {
                 eprintln!("[live-agent] 上游已恢复：切回真链快照");
+                /* **恢复路径也要带会话**（2026-12-11 实测）：只在启动路径加了会话节点，
+                 * 启动时上游没起来 ⇒ 走恢复路径 ⇒ 侧栏永远没有会话面板。 */
+                let sessions = fetch_sessions(&endpoint, 8).await;
+                let mut n = IntentApplier::node(
+                    "sessions",
+                    NodeType::StateTree,
+                    if sessions.is_empty() { "会话（0）" } else { "会话" },
+                    serde_json::json!({ "branches": sessions }),
+                );
+                IntentApplier::set_slot_binding(&mut n, Some("sidebar".into()));
+                IntentApplier::push_node(&mut s, n);
                 write_msg(w, &AgentEvent::Snapshot(s)).await?;
             } else {
                 write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full, &who, &mem, &tools_raw.unwrap_or_else(|| "[]".to_string())))).await?;
@@ -584,16 +595,16 @@ async fn main() -> Result<()> {
                 Ok(mut s) => {
                     /* **会话列表也进真链快照**（2026-12-11）：否则真链模式下侧栏看不到可选的会话。 */
                     let sessions = fetch_sessions(&endpoint, 8).await;
-                    if !sessions.is_empty() {
-                        let mut n = IntentApplier::node(
-                            "sessions",
-                            NodeType::StateTree,
-                            "会话",
-                            serde_json::json!({ "branches": sessions }),
-                        );
-                        IntentApplier::set_slot_binding(&mut n, Some("sidebar".into()));
-                        IntentApplier::push_node(&mut s, n);
-                    }
+                    /* **空也要发**（2026-12-11）：面板不存在与"没有会话"在屏上同读数；
+                     * 一直是发"有内容才发"，于是拉取失败时用户看到的是一片空白且无从判断。 */
+                    let mut n = IntentApplier::node(
+                        "sessions",
+                        NodeType::StateTree,
+                        if sessions.is_empty() { "会话（0）" } else { "会话" },
+                        serde_json::json!({ "branches": sessions }),
+                    );
+                    IntentApplier::set_slot_binding(&mut n, Some("sidebar".into()));
+                    IntentApplier::push_node(&mut s, n);
                     (m.clone(), Some(s))
                 }
                 Err(e) => {
