@@ -98,7 +98,8 @@ impl<'a> Widget for InputBoxWidget<'a> {
         tail.dedup_by(|a, b| {
             a.who == crate::app::state::ChatWho::Helix && b.who == a.who && a.text == b.text
         });
-        for entry in tail.iter().rev() {
+        let last_helix_pos = tail.iter().position(|e| e.who == crate::app::state::ChatWho::Helix);
+        for (pos, entry) in tail.iter().rev().enumerate() {
             let who = match entry.who {
                 crate::app::state::ChatWho::Driver => "你",
                 crate::app::state::ChatWho::Helix => "Helix",
@@ -116,6 +117,27 @@ impl<'a> Widget for InputBoxWidget<'a> {
                 }
             };
             // 前缀与正文分开：续行用**与前缀等宽的缩进**挂上去（同一句的下一行不冒充下一条）
+            /* **思考行属于消息**（2026-12-11 · 对齐 DSH）：画在"最后一条助手消息"之前，
+             * 而不是独立在输入框上方——它描述的是这条回答，不是全局状态。 */
+            if Some(pos) == last_helix_pos.map(|i| tail.len() - 1 - i) {
+                let think_line = self
+                    .chat
+                    .thinking
+                    .lines()
+                    .rev()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("")
+                    .trim();
+                if !think_line.is_empty() {
+                    let cap = area.width.saturating_sub(8) as usize;
+                    let shown: String = think_line.chars().take(cap).collect();
+                    let ell = if think_line.chars().count() > cap { "…" } else { "" };
+                    lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
+                        format!("  │ Think {shown}{ell}"),
+                        Style::default().fg(self.ctx.theme.secondary).bg(self.ctx.theme.background),
+                    )));
+                }
+            }
             let prefix = format!("{who} {}  ", entry.ts);
             let indent = " ".repeat(unicode_width::UnicodeWidthStr::width(prefix.as_str()));
             let text_w = (area.width as usize).saturating_sub(indent.len() + 2).max(8);
@@ -159,47 +181,6 @@ impl<'a> Widget for InputBoxWidget<'a> {
                     oracle
                 );
             }
-        }
-        /* **折叠思考行**（参照 DSH）：只显示**最新非空行**，dim 色 + `Think` 前缀。
-         * 流式期间它跟随最新内容；一轮结束后由上层清空 ⇒ 自然收起（不占后续空间）。 */
-        let tail_line = self
-            .chat
-            .thinking
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("")
-            .trim();
-        /* **展开态**（2026-12-10）：高度上限 + 内部滚动，复用 `process_window`。
-         * 折叠态仍是一行摘要——两种形态共存，切换是**显式动作**（`alt+t`）。 */
-        if self.chat.thinking_expanded && !self.chat.thinking.is_empty() {
-            let all: Vec<&str> = self.chat.thinking.lines().collect();
-            let total = all.len() as u16;
-            let h = self
-                .chat
-                .thinking_max_rows
-                .min((area.height.saturating_sub(3)).max(1));
-            let (a, b) = crate::presentation::process_window(total, self.chat.thinking_scroll, h);
-            for line in all.iter().skip(a as usize).take((b - a) as usize) {
-                lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
-                    format!("│ {line}"),
-                    Style::default().fg(self.ctx.theme.secondary).bg(self.ctx.theme.background),
-                )));
-            }
-            if total > h {
-                lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
-                    format!("│ … {total} 行（alt+↑/↓ 翻）"),
-                    Style::default().fg(self.ctx.theme.secondary).bg(self.ctx.theme.background),
-                )));
-            }
-        } else if !tail_line.is_empty() {
-            let cap = area.width.saturating_sub(8) as usize;
-            let shown: String = tail_line.chars().take(cap).collect();
-            let ell = if tail_line.chars().count() > cap { "…" } else { "" };
-            lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
-                format!("Think {shown}{ell}"),
-                Style::default().fg(self.ctx.theme.secondary).bg(self.ctx.theme.background),
-            )));
         }
         let input_text = if active {
             format!("> {}{}", self.chat.buffer, "▌")
