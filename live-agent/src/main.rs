@@ -398,6 +398,20 @@ async fn answer(
             }
         }
     }
+    /* **工具轨迹以事件发出**（2026-12-11）：视图把它们记进消息的 Tool 块。 */
+    if let Some(raw) = tools_raw.as_deref() {
+        if let Ok(list) = serde_json::from_str::<serde_json::Value>(raw) {
+            if let Some(arr) = list.as_array() {
+                for (i, t) in arr.iter().enumerate() {
+                    let name = t.get("tool").and_then(|v| v.as_str()).unwrap_or("tool").to_string();
+                    let ok = t.get("ok").and_then(|v| v.as_bool()).unwrap_or(true);
+                    let id = format!("t{i}");
+                    let _ = write_msg(w, &AgentEvent::ToolCallStart { call_id: id.clone(), tool: name }).await;
+                    let _ = write_msg(w, &AgentEvent::ToolCallEnd { call_id: id, ok }).await;
+                }
+            }
+        }
+    }
     let answer = if full.trim().starts_with('{') && full.contains("\"calls\"") {
         reply.clone().unwrap_or_default()
     } else {

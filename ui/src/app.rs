@@ -604,6 +604,14 @@ fn adapt_manifest(
                                     cellrix_protocol::AgentEvent::tool_state_word(true, Some(ok))
                                 )),
                             );
+                            /* **工具结果进消息的 Tool 块**（2026-12-11 · 块模型）：工具是这条
+                             * 回答经历的一部分，不是旁边一块独立面板。 */
+                            if let Some(last) = self.state.chat_history_mut().last_mut() {
+                                if last.who == crate::app::state::ChatWho::Helix {
+                                    last.blocks.push_tool(&name, ok, 0);
+                                }
+                            }
+
                         }
                         /* 流式三段：**不写进对话记录**（那是事实面），只刷新可见性。
                          * delta 的累加语义由协议层 `AgentEvent::accumulate_text` 承担并被判据钉住（M-1 ②）。 */
