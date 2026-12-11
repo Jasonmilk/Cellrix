@@ -923,15 +923,25 @@ fn adapt_manifest(
                                         self.force_all_zones = !self.force_all_zones;
                                         handled = true;
                                     }
-                                    Some("process_back") => {
-                                        /* 过程带向上翻一行；**夹紧交给 `process_window`**（渲染时才知道总行数）。 */
-                                        self.renderer.process_scroll =
-                                            self.renderer.process_scroll.saturating_add(1);
-                                        handled = true;
-                                    }
-                                    Some("process_forward") => {
-                                        self.renderer.process_scroll =
-                                            self.renderer.process_scroll.saturating_sub(1);
+                                    Some("process_back") | Some("process_forward") => {
+                                        /* **两个滚动域分开**（2026-12-11 · F3）：
+                                         *  - 思考展开时，`alt+↑/↓` 滚**块内部**（`think_scroll`）；
+                                         *  - 否则滚过程带（`process_scroll`）。
+                                         * `PgUp/PgDn` 始终是对话区（`chat_scroll`）——三者互不抢占。 */
+                                        let up = matches!(scroll, Some("process_back"));
+                                        if self.think_expanded {
+                                            self.think_scroll = if up {
+                                                self.think_scroll.saturating_add(1)
+                                            } else {
+                                                self.think_scroll.saturating_sub(1)
+                                            };
+                                        } else {
+                                            self.renderer.process_scroll = if up {
+                                                self.renderer.process_scroll.saturating_add(1)
+                                            } else {
+                                                self.renderer.process_scroll.saturating_sub(1)
+                                            };
+                                        }
                                         handled = true;
                                     }
                                     Some("scroll_forward") => {
