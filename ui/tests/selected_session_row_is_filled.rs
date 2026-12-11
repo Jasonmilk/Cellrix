@@ -1,8 +1,10 @@
-//! **选中行必须"整行可辨"**（2026-12-11 · A4 判据，与 A6 同批思路）。
+//! **选中行必须"整行可辨"，且 `▶` 不被覆盖**（2026-12-11 · A4 判据）。
 //!
-//! 判据两向（**不写死 RGB**）：
-//!  ① 选中行的**样式 ≠ 未选中行**（取两行的 `Style` 比较，不比对具体色值）；
-//!  ② 选中行**仍有 `▶`**（标记不能被整行填充覆盖）。
+//! 判据（**两帧比较，不写死宽度**）：
+//!  ① 选中帧与未选中帧在**同一列**上样式不同 ⇒ 高亮生效；
+//!  ② 差异列数 ≥ **该节点矩形宽度 − 3**（3 是**标注的容差**，不是判据本体）；
+//!  ③ 差异**只在选中那一行**（不得溢出到邻行）；
+//!  ④ 选中帧里 `▶` **仍然存在**（整行填充不得把它盖掉）。
 
 use cellrix_protocol::{IntentApplier, NodeType};
 
@@ -23,10 +25,16 @@ fn the_selected_row_differs_from_the_unselected_one() {
     IntentApplier::push_node(&mut snap, n);
 
     let mut engine = LayoutEngine::new();
-    let _ = engine.compute(&LayoutRequest {
+    let out = engine.compute(&LayoutRequest {
         snapshot: snap.clone(), manifest: None, terminal_width: 100, terminal_height: 24,
         zen_focus_node_id: None, active_overrides: Default::default(), config: LayoutConfig::default(),
     }).unwrap();
+    let node_w = out
+        .node_rects
+        .iter()
+        .find(|(id, _)| id == "sessions")
+        .map(|(_, r)| r.width)
+        .expect("sessions 必须有矩形");
 
     /* **两帧比较**（2026-12-11 修）：上一版把"整行"按**全屏宽**断言，
      * 而高亮只覆盖侧栏节点宽 ⇒ 真实现也会被误判为红，并诱导把反色扩到全屏。
@@ -62,12 +70,21 @@ fn the_selected_row_differs_from_the_unselected_one() {
         .collect();
     assert!(!differing.is_empty(), "选中行必须与未选中态在样式上不同");
     let row = differing[0];
-    let cols_in_row = differing.iter().filter(|y| **y == row).count();
-    assert!(cols_in_row >= 3, "高亮至少要覆盖 3 列（实得 {cols_in_row}）");
+    let cols_in_row = differing.iter().filter(|y| **y == row).count() as u16;
+    /* 3 是**标注容差**（边框/占位格），不是判据本体；判据本体 = 覆盖整个节点宽度。 */
+    assert!(
+        cols_in_row + 3 >= node_w,
+        "高亮必须覆盖整个节点宽度：实得 {cols_in_row} / 节点宽 {node_w}"
+    );
     // 只在**一行**里不同：反色不得溢出到别的行
     assert!(
         differing.iter().all(|y| *y == row),
         "高亮只应在选中行内，不得跨行：{:?}",
         differing.iter().collect::<std::collections::BTreeSet<_>>()
     );
+    let has_arrow = with_sel
+        .iter()
+        .filter(|(y, _, _, sym)| *y == row && sym == "▶")
+        .count();
+    assert!(has_arrow >= 1, "选中帧里 `▶` 必须仍在（整行填充不得覆盖它）");
 }
