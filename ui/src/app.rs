@@ -649,6 +649,17 @@ impl App {
                                         self.chat_scroll = next;
                                         handled = true;
                                     }
+                                    Some("process_back") => {
+                                        /* 过程带向上翻一行；**夹紧交给 `process_window`**（渲染时才知道总行数）。 */
+                                        self.renderer.process_scroll =
+                                            self.renderer.process_scroll.saturating_add(1);
+                                        handled = true;
+                                    }
+                                    Some("process_forward") => {
+                                        self.renderer.process_scroll =
+                                            self.renderer.process_scroll.saturating_sub(1);
+                                        handled = true;
+                                    }
                                     Some("scroll_forward") => {
                                         if self.chat_scroll == 0 {
                                             crate::app::writers::set_last_response(

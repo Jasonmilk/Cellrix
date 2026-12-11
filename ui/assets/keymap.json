@@ -61,6 +61,18 @@
       "chord": "pagedown",
       "action": "scroll_forward",
       "hint": "PgDn scroll"
+    },
+    {
+      "mode": "normal",
+      "chord": "alt+up",
+      "action": "process_back",
+      "hint": "过程带向上翻"
+    },
+    {
+      "mode": "normal",
+      "chord": "alt+down",
+      "action": "process_forward",
+      "hint": "过程带向下翻"
     }
   ]
 }

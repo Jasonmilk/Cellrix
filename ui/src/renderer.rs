@@ -284,7 +284,13 @@ impl Renderer {
                                         let para = ratatui::widgets::Paragraph::new(body)
                                             .block(ratatui::widgets::Block::default()
                                                 .borders(ratatui::widgets::Borders::ALL)
-                                                .title(format!(" {}", node.label())));
+                                                /* **滚动状态可见**：滚过就标出来，
+                                                 * 否则"我在滚谁"没有屏幕答案。 */
+                                                .title(if self.process_scroll > 0 {
+                                                    format!(" {} · 滚动 -{} ", node.label(), self.process_scroll)
+                                                } else {
+                                                    format!(" {} ", node.label())
+                                                }));
                                         Widget::render(para, area, buffer);
                                     } else {
                                         let widget = TextPanelWidget::new(node, &ctx);
