@@ -3,8 +3,9 @@
 //! 量具 = 应用自己的 `CELLRIX_DUMP_STYLES`（打印会话面板每行的 `bg_kinds/uniform/arrow`）。
 //! 判据：点击会话行之后，**存在一行** `uniform=true && arrow=true`；且**只有一行** arrow。
 //!
-//! **具名跳过**：若本机没有会话节点（上游不可达、夹具没有该节点）⇒ 打印 SKIP 并返回，
-//! 不计为通过（"没测到" ≠ "绿"）。
+//! **默认不跑**：`#[ignore]` —— 它需要真链（有会话节点的快照）。
+//! 手动跑：`cargo test -p cellrix-cli --test selected_row_is_uniform_and_marked -- --ignored`。
+//! 若跑了但本机没有会话节点 ⇒ **panic 说明"未执行"**（红），**不静默通过**。
 
 use std::time::{Duration, Instant};
 
@@ -28,6 +29,7 @@ fn read_for(pane: &mut Pane, limit: Duration) -> String {
 }
 
 #[test]
+#[ignore = "needs a live chain that has session nodes; run with --ignored"]
 fn the_clicked_row_is_uniform_and_carries_the_marker() {
     let argv = vec![
         env!("CARGO_BIN_EXE_cellrix-cli").to_string(),
@@ -53,10 +55,10 @@ fn the_clicked_row_is_uniform_and_carries_the_marker() {
     let _ = pane.signal(15);
 
     let rows: Vec<&str> = out.lines().filter(|l| l.contains("[styles]")).collect();
-    if rows.is_empty() {
-        eprintln!("SKIP: 本机没有会话节点（[styles] 无输出）⇒ 端到端判据不成立，未执行");
-        return;
-    }
+    assert!(
+        !rows.is_empty(),
+        "本机没有会话节点（[styles] 无输出）：本次**未执行**，不得算通过"
+    );
     let marked: Vec<&&str> = rows.iter().filter(|l| l.contains("arrow=true")).collect();
     assert_eq!(marked.len(), 1, "必须**恰好一行**带 ▶（实得 {}）", marked.len());
     assert!(
