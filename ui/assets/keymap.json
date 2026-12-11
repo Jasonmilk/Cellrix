@@ -103,6 +103,12 @@
       "chord": "alt+r",
       "action": "session_resume",
       "hint": "继续所选会话"
+    },
+    {
+      "mode": "normal",
+      "chord": "ctrl+b",
+      "action": "toggle_sidebar",
+      "hint": "显示/隐藏侧栏"
     }
   ]
 }

@@ -31,6 +31,10 @@ use dispatcher::EventDispatcher;
 
 pub const DEFAULT_HEARTBEAT_TIMEOUT_SECS: u64 = 40;
 
+/// 焦点域（2026-12-11）：只有两个——**状态栏只读，不进循环**。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusDomain { Main, Sidebar }
+
 pub struct App {
     transport: Box<dyn CapTransport>,
     renderer: Renderer,
@@ -67,6 +71,10 @@ pub struct App {
     pub force_all_zones: bool,
     /// 侧栏里选中的会话序号（0-based）。`None` ⇒ 没选（不静默用默认）。
     pub session_sel: Option<usize>,
+    /// **侧栏是否显示**（视图状态，不进 `AppState`，与 `chat_scroll` 同族）。
+    pub sidebar_visible: bool,
+    /// **焦点域**：`Main`（输入/对话）或 `Sidebar`（会话列表）。**Status 不进循环**（只读）。
+    pub focus_domain: FocusDomain,
     /// 上次点击（时刻 + 行列）：用于**双击激活**（同一格 400ms 内两次）。
     pub last_click: Option<(std::time::Instant, u16, u16)>,
     /// 思考区展开态与滚动（视图状态；`alt+t` 切换）。
@@ -370,6 +378,8 @@ fn adapt_manifest(
             current_height: 0,
             force_all_zones: false,
             session_sel: None,
+            sidebar_visible: true,
+            focus_domain: FocusDomain::Main,
             last_click: None,
             think_expanded: false,
             think_scroll: 0,
@@ -795,7 +805,27 @@ fn adapt_manifest(
                                 let mut handled = false;
                                 /* **方向键选会话**（2026-12-11）：只在**输入框为空**时接管——
                                  * 否则会抢走编辑用的上下键。这条判断本身就是"模式边界"。 */
-                                if self.state.input_buffer().trim().is_empty()
+                                /* **Enter 两种语义**（2026-12-11）：焦点在侧栏 ⇒ 进入所选会话；
+                                 * 焦点在主区 ⇒ 发送消息（走既有 handler）。两条分开验。 */
+                                if key.code == crossterm::event::KeyCode::Enter
+                                    && self.focus_domain == FocusDomain::Sidebar
+                                {
+                                    if let Some(i) = self.session_sel {
+                                        InputHandler::send_resume_session(
+                                            &mut self.transport, &self.req_map, i,
+                                        )
+                                        .await;
+                                    }
+                                    handled = true;
+                                }
+                                /* **Esc**：只把焦点送回主区，**不隐藏侧栏**（与 Ctrl+B 分工不同）。 */
+                                if key.code == crossterm::event::KeyCode::Esc
+                                    && self.focus_domain == FocusDomain::Sidebar
+                                {
+                                    self.focus_domain = FocusDomain::Main;
+                                    handled = true;
+                                }
+                                if self.focus_domain == FocusDomain::Sidebar
                                     && self.session_count() > 0
                                     && matches!(key.code, crossterm::event::KeyCode::Up | crossterm::event::KeyCode::Down)
                                 {
@@ -822,6 +852,17 @@ fn adapt_manifest(
                                             );
                                         }
                                         self.chat_scroll = next;
+                                        handled = true;
+                                    }
+                                    Some("toggle_sidebar") => {
+                                        /* **Ctrl+B**（2026-12-11 · 参考 lazygit 的分工）：
+                                         * 显示 ⇔ 隐藏；显示时**焦点进侧栏**，隐藏时**焦点回主区**。 */
+                                        self.sidebar_visible = !self.sidebar_visible;
+                                        self.focus_domain = if self.sidebar_visible {
+                                            FocusDomain::Sidebar
+                                        } else {
+                                            FocusDomain::Main
+                                        };
                                         handled = true;
                                     }
                                     Some("session_next")
@@ -997,6 +1038,7 @@ fn adapt_manifest(
                                             let n = self.session_count();
                                             if n > 0 && i < n {
                                                 self.session_sel = Some(i);
+                                                self.focus_domain = FocusDomain::Sidebar;
                                                 /* **双击 = 直接继续**（2026-12-11）。 */
                                                 let dbl = self.last_click.map(|(t, c, r)| {
                                                     t.elapsed() < std::time::Duration::from_millis(400)
@@ -1181,8 +1223,13 @@ fn adapt_manifest(
                      * 不写第二套布局；被去掉的 zone 由状态栏报数（隐藏可数）。 */
                     self.renderer.session_sel = self.session_sel;
                     let bp = crate::presentation::breakpoint(main_area.width, main_area.height);
-                    let hidden =
-                        crate::presentation::effective_hidden(bp, self.force_all_zones);
+                    let mut hidden =
+                        crate::presentation::effective_hidden(bp, self.force_all_zones).to_vec();
+                    /* **Ctrl+B 隐藏侧栏**（2026-12-11）：直接不声明该区 —— 与断点隐藏同一条通路。 */
+                    if !self.sidebar_visible && !hidden.contains(&"sidebar") {
+                        hidden.push("sidebar");
+                    }
+                    let hidden: &[&str] = &hidden;
                     let manifest = Self::adapt_manifest(&self.manifest, hidden);
                     self.current_width = main_area.width;
                     self.current_height = main_area.height;
