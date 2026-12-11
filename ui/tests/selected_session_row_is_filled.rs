@@ -45,13 +45,21 @@ fn the_selected_row_differs_from_its_neighbours() {
         if row.contains('▶') { sel_row = Some(y); break; }
     }
     let y = sel_row.expect("选中行必须带 ▶");
-    let other = y + 1;
-    let cell_a = &buf.content()[y * w + 2];
-    let cell_b = &buf.content()[other * w + 2];
-    assert_ne!(
-        (cell_a.fg, cell_a.bg),
-        (cell_b.fg, cell_b.bg),
-        "选中行样式必须与邻行不同（整行可辨），且不依赖具体色值"
+    /* **逐 x 断言**（2026-12-11 修）：只取 x=2 一个点，变异"只填 3 格"仍会绿；
+     * 整行可辨必须**整行**成立 —— 逐列比较。 */
+    let other = if y + 1 < buf.area.height as usize { y + 1 } else { y.saturating_sub(1) };
+    assert_ne!(other, y, "必须有一个可比较的邻行（边界也有）");
+    let mut differing = 0;
+    for x in 0..w {
+        let a = &buf.content()[y * w + x];
+        let b = &buf.content()[other * w + x];
+        if (a.fg, a.bg) != (b.fg, b.bg) {
+            differing += 1;
+        }
+    }
+    assert!(
+        differing + 3 >= w,
+        "选中行必须**整行**可辨（实得 {differing}/{w} 列不同）"
     );
     let _ = Theme::default();
 }

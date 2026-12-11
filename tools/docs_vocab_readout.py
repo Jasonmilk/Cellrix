@@ -12,13 +12,12 @@ import sys
 from pathlib import Path
 
 
-def count_variants(src: str, name: str) -> int:
-    """数 `pub enum <name> { … }` 的**顶层**变体个数（只在深度 1 计数）。"""
+def count_variants(src: str, name: str) -> list:
+    """`pub enum <name> { … }` 的**顶层**变体名（只在深度 1 收集）。"""
     m = re.search(r"pub enum " + name + r" \{", src)
     if not m:
-        return -1
-    i = m.end()
-    depth, count = 1, 0
+        return []
+    i, depth, out = m.end(), 1, []
     at_line_start = False
     while i < len(src) and depth > 0:
         ch = src[i]
@@ -26,66 +25,67 @@ def count_variants(src: str, name: str) -> int:
             at_line_start = True
         elif at_line_start and not ch.isspace():
             if depth == 1 and ch.isupper():
-                count += 1
+                j = i
+                while j < len(src) and (src[j].isalnum() or src[j] == "_"):
+                    j += 1
+                out.append(src[i:j])
             at_line_start = False
         if ch == "{":
             depth += 1
         elif ch == "}":
             depth -= 1
         i += 1
-    return count
+    return out
+
+
+def snake(name: str) -> str:
+    """Rust 变体名 → serde `snake_case` 线名（`TextPanel` → `text_panel`）。
+
+    **为什么要有这一步**：文档写 `text_panel`、代码写 `TextPanel`，两者**是同一个词**；
+    不做归一化会把"命名风格差异"误读成"七个词不存在"。
+    """
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
 def main() -> int:
     root = Path(sys.argv[sys.argv.index("--root") + 1]) if "--root" in sys.argv else Path.cwd()
     doc = root / "docs/spec/contract.md"
+    snap = (root / "protocol/src/snapshot.rs").read_text(encoding="utf-8")
+    ev = (root / "protocol/src/agent_event.rs").read_text(encoding="utf-8")
+    code_events = count_variants(ev, "AgentEvent")
+    code_types = count_variants(snap, "NodeType")
     if not doc.exists():
         print("READOUT 契约文档不存在：docs/spec/contract.md")
         return 0
     text = doc.read_text(encoding="utf-8")
-    # **口径**：`splitlines()` 才是行数（`count("\n")+1` 把末尾换行虚算成一行，实测虚 1）
-    lines = len(text.splitlines())
 
-    # ① AgentEvent 变体数：**深度感知**（变体带 `{…}` 块，行内正则数不全 —— 实测漏 3 个）
-    ev = (root / "protocol/src/agent_event.rs").read_text(encoding="utf-8")
-    code_variants = count_variants(ev, "AgentEvent")
+    # **doc 侧抽取**：表格行里的反引号词（不硬编码任何名字）
+    doc_words = set(re.findall(r"`([a-z_]{3,})`", text)) | set(re.findall(r"`([A-Z][A-Za-z]+)`", text))
+    doc_words_norm = {snake(w) for w in doc_words}
+    code_norm = {snake(c) for c in code_types} | {snake(c) for c in code_events}
 
-    # ② NodeType 变体数
-    snap = (root / "protocol/src/snapshot.rs").read_text(encoding="utf-8")
-    m = re.search(r"pub enum NodeType \{(.*?)\n\}", snap, re.S)
-    code_types = len(re.findall(r"^\s{4}[A-Z][A-Za-z]+", m.group(1), re.M)) if m else -1
+    # **双向差集**
+    doc_only = sorted(w for w in doc_words_norm if w not in code_norm and "_" in w)
+    code_only = sorted(w for w in code_norm if w not in doc_words_norm)
 
-    # ③ view_hash 形态
-    vh = (root / "protocol/src/view_hash.rs").read_text(encoding="utf-8")
-    hash_shape = "[u8; 32]" if "[u8; 32]" in vh else "?"
+    print(f"契约文档：{doc} · {len(text.splitlines())} 行（splitlines 口径）")
+    print(f"  代码侧：AgentEvent {len(code_events)} 变体 · NodeType {len(code_types)} 类")
+    print(f"  ① doc→code 缺（文档有、代码无）：{len(doc_only)} 个 {doc_only[:8]}")
+    print(f"  ② code→doc 缺（代码有、文档无）：{len(code_only)} 个 {code_only[:8]}")
 
-    # ④ 节点字段数
-    nm = re.search(r"pub struct SemanticNode \{(.*?)\n\}", snap, re.S)
-    code_fields = len(re.findall(r"^\s{4}(?:pub )?([a-z_]+):", nm.group(1), re.M)) if nm else -1
-
-    # **doc 侧也抽取**（不靠字面量）：文档里列出的变体/类型名，与代码做**集合差集**
-    doc_events = sorted(set(re.findall(r"`(Snapshot|Action|Heartbeat|Suspend|Resume)`", text)))
-    snap_enum = re.search(r"pub enum NodeType \{(.*?)\n\}", snap, re.S)
-    code_type_names = re.findall(r"^\s{4}([A-Z][A-Za-z]+)", snap_enum.group(1), re.M) if snap_enum else []
-    doc_types = sorted(set(re.findall(r"`?([a-z_]+)`?", text)))
-    missing_in_code = [t for t in ["text_panel", "button", "input", "list", "table", "chart", "status_bar", "tab_bar"]
-                       if t in text and t.replace("_", "").lower() not in [c.lower() for c in code_type_names]]
-    print(f"契约文档：{doc} · {lines} 行")
-    print(f"  doc 侧列出的 AgentEvent 名：{len(doc_events)} 个 {doc_events}")
-    print(f"  doc 侧旧节点名在代码中不存在的：{len(missing_in_code)} 个 {missing_in_code}")
-    print("doc 声称 vs 代码实测")
-    print(f"  ① AgentEvent：doc 5 类 · code {code_variants} 变体")
-    print(f"  ② NodeType  ：doc 旧 8 类 · code {code_types} 类")
-    print(f"  ③ view_hash ：doc \"sha256:...\" · code {hash_shape}")
-    print(f"  ④ 节点字段  ：doc coords/interactive/metadata · code {code_fields} 字段")
+    # ⑤ **取现量 + 分列读数**（不吞汇总行）
     import subprocess
     try:
         r = subprocess.run(["node", str(root / "tools/surface-count.js")], capture_output=True, text=True, timeout=60)
-        surface = ((r.stdout or r.stderr).strip().splitlines() or ["（空输出）"])[-1][:80]
+        lines = (r.stdout or r.stderr).strip().splitlines()
+        print("  ⑤ 面计数（分项 / 汇总 / 量具 rc）：")
+        for ln in lines[:6]:
+            print(f"      {ln[:96]}")
+        print(f"      量具 rc={r.returncode}（4 = 有项不可量，属具名跳过）")
     except Exception as e:
-        surface = f"（surface-count 未能运行：{e}）"
-    print(f"  ⑤ 传输面    ：doc UDS/TCP 8443 · 现量 {surface}")
-    print("READOUT ONLY：本脚本不判红；接成红门属 ②。")
+        print(f"  ⑤ 面计数未能运行：{e}（不静默）")
+
+    print("READOUT ONLY：本脚本不判红（rc 恒 0）；接成红门属 ②。")
     return 0
 
 
