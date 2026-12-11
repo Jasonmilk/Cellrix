@@ -61,6 +61,15 @@ impl Lifecycles {
         *self.slot(StreamKind::Tool) = Phase::Closed;
     }
 
+    /// **仍然开着的流**（DS 的"半开流"判据）：本轮结束后必须为空。
+    /// 半开 = 用户以为还在进行，而实际已经结束（或反之）。
+    pub fn open_streams(&self) -> Vec<StreamKind> {
+        [StreamKind::Thinking, StreamKind::Answer, StreamKind::Tool]
+            .into_iter()
+            .filter(|k| self.phase(*k) == Phase::Open)
+            .collect()
+    }
+
     /// 新一轮：全部回到 Idle。
     pub fn begin_turn(&mut self) { *self = Self::default(); }
 }
@@ -84,5 +93,16 @@ mod tests {
 
         l.begin_turn();
         assert!(l.accepts(StreamKind::Answer) && l.phase(StreamKind::Answer) == Phase::Idle);
+    }
+
+    /// 判据：**本轮结束不得留下半开流**（`close_all` 之后必须为空）。
+    #[test]
+    fn a_finished_turn_leaves_no_stream_half_open() {
+        let mut l = Lifecycles::default();
+        l.open(StreamKind::Thinking);
+        l.open(StreamKind::Tool);
+        assert_eq!(l.open_streams().len(), 2, "开着的流必须被计到");
+        l.close_all();
+        assert!(l.open_streams().is_empty(), "定稿后不得有半开流");
     }
 }

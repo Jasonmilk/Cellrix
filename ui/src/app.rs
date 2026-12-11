@@ -606,9 +606,12 @@ fn adapt_manifest(
                             );
                             /* **工具结果进消息的 Tool 块**（2026-12-11 · 块模型）：工具是这条
                              * 回答经历的一部分，不是旁边一块独立面板。 */
-                            if let Some(last) = self.state.chat_history_mut().last_mut() {
-                                if last.who == crate::app::state::ChatWho::Helix {
-                                    last.blocks.push_tool(&name, ok, 0);
+                            if self.lifecycles.accepts(crate::lifecycle::StreamKind::Tool) {
+                                self.lifecycles.open(crate::lifecycle::StreamKind::Tool);
+                                if let Some(last) = self.state.chat_history_mut().last_mut() {
+                                    if last.who == crate::app::state::ChatWho::Helix {
+                                        last.blocks.push_tool(&name, ok, 0);
+                                    }
                                 }
                             }
 
