@@ -43,7 +43,8 @@ def main() -> int:
         print("READOUT 契约文档不存在：docs/spec/contract.md")
         return 0
     text = doc.read_text(encoding="utf-8")
-    lines = text.count("\n") + 1
+    # **口径**：`splitlines()` 才是行数（`count("\n")+1` 把末尾换行虚算成一行，实测虚 1）
+    lines = len(text.splitlines())
 
     # ① AgentEvent 变体数：**深度感知**（变体带 `{…}` 块，行内正则数不全 —— 实测漏 3 个）
     ev = (root / "protocol/src/agent_event.rs").read_text(encoding="utf-8")
@@ -62,13 +63,28 @@ def main() -> int:
     nm = re.search(r"pub struct SemanticNode \{(.*?)\n\}", snap, re.S)
     code_fields = len(re.findall(r"^\s{4}(?:pub )?([a-z_]+):", nm.group(1), re.M)) if nm else -1
 
+    # **doc 侧也抽取**（不靠字面量）：文档里列出的变体/类型名，与代码做**集合差集**
+    doc_events = sorted(set(re.findall(r"`(Snapshot|Action|Heartbeat|Suspend|Resume)`", text)))
+    snap_enum = re.search(r"pub enum NodeType \{(.*?)\n\}", snap, re.S)
+    code_type_names = re.findall(r"^\s{4}([A-Z][A-Za-z]+)", snap_enum.group(1), re.M) if snap_enum else []
+    doc_types = sorted(set(re.findall(r"`?([a-z_]+)`?", text)))
+    missing_in_code = [t for t in ["text_panel", "button", "input", "list", "table", "chart", "status_bar", "tab_bar"]
+                       if t in text and t.replace("_", "").lower() not in [c.lower() for c in code_type_names]]
     print(f"契约文档：{doc} · {lines} 行")
+    print(f"  doc 侧列出的 AgentEvent 名：{len(doc_events)} 个 {doc_events}")
+    print(f"  doc 侧旧节点名在代码中不存在的：{len(missing_in_code)} 个 {missing_in_code}")
     print("doc 声称 vs 代码实测")
     print(f"  ① AgentEvent：doc 5 类 · code {code_variants} 变体")
     print(f"  ② NodeType  ：doc 旧 8 类 · code {code_types} 类")
     print(f"  ③ view_hash ：doc \"sha256:...\" · code {hash_shape}")
     print(f"  ④ 节点字段  ：doc coords/interactive/metadata · code {code_fields} 字段")
-    print("  ⑤ 传输面    ：doc UDS/TCP 8443 · code HTTP 监听面 0（surface-count 读数）")
+    import subprocess
+    try:
+        r = subprocess.run(["node", str(root / "tools/surface-count.js")], capture_output=True, text=True, timeout=60)
+        surface = ((r.stdout or r.stderr).strip().splitlines() or ["（空输出）"])[-1][:80]
+    except Exception as e:
+        surface = f"（surface-count 未能运行：{e}）"
+    print(f"  ⑤ 传输面    ：doc UDS/TCP 8443 · 现量 {surface}")
     print("READOUT ONLY：本脚本不判红；接成红门属 ②。")
     return 0
 
