@@ -74,3 +74,14 @@ fn every_zone_survives_on_every_screen() {
         assert!(input_is_below(&r["conversation"], &r["chat"]), "输入必须在阅读区下方 @ {w}x{h}");
     }
 }
+
+/// **侧栏不得超宽**（2026-12-11 · F2）：≤30%（可经 `CELLRIX_SIDEBAR_MAX_PCT` 覆盖）。
+/// 反样本：把 sidebar 设成 35% ⇒ 红。
+#[test]
+fn the_sidebar_stays_within_its_share() {
+    let limit: u16 = std::env::var("CELLRIX_SIDEBAR_MAX_PCT").ok().and_then(|v| v.parse().ok()).unwrap_or(30);
+    let r = layout(120, 34);
+    let (_, _, w, _) = r["sidebar"];
+    let pct = (w as u32 * 100 / 120) as u16;
+    assert!(pct <= limit, "侧栏 {pct}% > 上限 {limit}%");
+}

@@ -164,6 +164,21 @@ impl<'a> Widget for InputBoxWidget<'a> {
                 }
             };
             // 前缀与正文分开：续行用**与前缀等宽的缩进**挂上去（同一句的下一行不冒充下一条）
+            /* **错误走次级槽**（2026-12-11 · F5）：失败不是"助手说了一句话"，
+             * 所以不套 `Helix 时间戳` 抬头，只画 `✗ …`（错误色）。 */
+            if entry.is_error() {
+                let indent = "  ".to_string();
+                let w = (area.width as usize).saturating_sub(4).max(8);
+                for row in crate::widgets::wrap_with_indent(&entry.text(), w, &indent) {
+                    lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
+                        format!("  {row}"),
+                        Style::default()
+                            .fg(ratatui::style::Color::Rgb(224, 108, 117))
+                            .bg(self.ctx.theme.background),
+                    )));
+                }
+                continue;
+            }
             let prefix = format!("{who} {}  ", entry.ts);
             let indent = " ".repeat(unicode_width::UnicodeWidthStr::width(prefix.as_str()));
             let text_w = (area.width as usize).saturating_sub(indent.len() + 2).max(8);
