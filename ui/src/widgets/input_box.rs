@@ -146,11 +146,36 @@ impl<'a> Widget for InputBoxWidget<'a> {
             a.who == crate::app::state::ChatWho::Helix && b.who == a.who && a.text() == b.text()
         });
         let last_helix_pos = tail.iter().position(|e| e.who == crate::app::state::ChatWho::Helix);
+        /* ── 对账口（2026-12-11 · 附录 I.6）：装配侧几何 vs `msg_geometry` 参照物 ──
+         * 记录区从这一行开始（上面的「更早 N 条」提示不属于任何一条消息）⇒ 起始行以它为基点。
+         * 参照物**独立**实现（不调用 `wrap_with_indent`），否则两边同错也算"一致"。 */
+        let record_base = lines.len() as u16;
+        let mut assembled_geom: Vec<(usize, u16, u16)> = Vec::new();
+        let mut oracle_spans: Vec<crate::widgets::msg_geometry::MsgSpan> = Vec::new();
+        /* 正文在循环里被借用两处（画 + 参照物）⇒ 先取出一份，避免在循环内借来借去。 */
+        let oracle_texts: Vec<String> = tail.iter().rev().map(|e| e.text()).collect();
         for (pos, entry) in tail.iter().rev().enumerate() {
+            let start_row = lines.len() as u16 - record_base;
             let who = match entry.who {
                 crate::app::state::ChatWho::Driver => "你",
                 crate::app::state::ChatWho::Helix => "Helix",
             };
+            /* 参照物输入必须在**同一处**取前缀宽，否则两边量的不是同一个宽度。 */
+            let prefix_for_oracle = if entry.is_error() {
+                2
+            } else {
+                unicode_width::UnicodeWidthStr::width(format!("{who} {}  ", entry.ts).as_str()) as u16
+            };
+            oracle_spans.push(crate::widgets::msg_geometry::MsgSpan {
+                idx: pos,
+                text: oracle_texts[pos].as_str(),
+                prefix_width: prefix_for_oracle,
+                /* 思考/工具块由下面另行拼行 ⇒ 参照物不建模（跳过要具名，不静默算） */
+                has_unmodelled_blocks: entry
+                    .blocks
+                    .iter()
+                    .any(|b| !matches!(b, crate::blocks::Block::Text(_))),
+            });
             let who_style = match entry.who {
                 crate::app::state::ChatWho::Driver => self.ctx.theme.style_reasoning(),
                 crate::app::state::ChatWho::Helix => {
@@ -177,6 +202,7 @@ impl<'a> Widget for InputBoxWidget<'a> {
                             .bg(self.ctx.theme.background),
                     )));
                 }
+                assembled_geom.push((pos, start_row, lines.len() as u16 - record_base - start_row));
                 continue;
             }
             let prefix = format!("{who} {}  ", entry.ts);
@@ -229,7 +255,25 @@ impl<'a> Widget for InputBoxWidget<'a> {
                     }
                 }
             }
+            assembled_geom.push((pos, start_row, lines.len() as u16 - record_base - start_row));
             let _ = first;
+        }
+
+        /* **对账一帧一次**（`CELLRIX_DEBUG_CHAT=1` 才打）：AGREE / SKIP / MISMATCH 三态都打，
+         * 因为"没打这一行"不能被读成绿。标记全 ASCII（终端字节流里禁搜宽字符）。 */
+        if std::env::var("CELLRIX_DEBUG_CHAT").is_ok() {
+            let verdict = if oracle_spans.is_empty() {
+                crate::widgets::msg_geometry::Verdict::Skip {
+                    reason: "no_messages_in_this_draw",
+                    idxs: Vec::new(),
+                }
+            } else {
+                crate::widgets::msg_geometry::reconcile(
+                    &assembled_geom,
+                    &crate::widgets::msg_geometry::message_geometry(&oracle_spans, area.width),
+                )
+            };
+            eprintln!("{}", verdict.as_log());
         }
 
         let input_text = if active {

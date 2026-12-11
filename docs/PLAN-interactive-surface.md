@@ -1174,3 +1174,40 @@ zone ∈ { sidebar | conversation | trajectory | chat }   ← manifest grid 的�
    与 `chat_scroll` 同族，**不进 `AppState`**；
 3. **滚动域分离**：`PgUp/PgDn` = 对话区（`chat_scroll`）；`alt+↑/↓` = 思考块内部（展开时）或过程带；
    判据：展开长块时按 `alt+↑/↓`，**对话区滚动位置不变**。
+
+### I.7 落地记录（2026-12-11 · append-only；I.6 的"下一步"已做完）
+
+I.5 那行读数（装配 8 · 参照物 6）当时的结论是"参照物窄了"。本轮按 I.6 的三条修完，并把**对账口接线**：
+
+| I.6 要求 | 现状 |
+|---|---|
+| `rows_of` 收 per-message 可用宽度 | `msg_geometry::avail_width(width, prefix_width)`；前缀宽由调用方按 `"{who} {ts}  "` 给（错误行 `"  "` = 2） |
+| 对比范围排除输入行 | 记录区基准 `record_base`，输入/状态行在基准之外 |
+| 修完长消息不再告警；prefix +1 ⇒ 重新告警 | 真链实测见下（AGREE / 变异后 MISMATCH） |
+
+**必须先说的一件事**：对这棵树做完测量后，`msg_geometry` 当时**一个调用方都没有**（只有它自己的单元测试）——
+即"参照物在、对账口不在树上"。I.5 的读数因此是**历史读数**，不是当前状态。本轮把它接上，
+并且把诊断行做成**纯 ASCII**（`[chat-geom] verdict=…`），因为在终端字节流里搜宽字符是已被禁止的读法。
+
+**读数（真链 · `live-agent` · `CELLRIX_DEBUG_CHAT=1` · 90×34）**
+
+```
+修好后：  [chat-geom] verdict=AGREE rows=5        （长消息折行，逐项一致）
+变异1：   [chat-geom] verdict=MISMATCH assembled=5 oracle=4   （把宽度退回"整条宽度"）
+```
+
+⇒ 判据**能红**：同一句话、同一尺寸，只改宽度模型，就从 AGREE 变 MISMATCH（与 I.5 的 8 vs 6 同族）。
+
+**判据位置**
+
+- 常跑（CI）：`ui/src/widgets/msg_geometry.rs` 单元测试 5 条——分界/总数两向、宽度模型、历史 8 vs 6 必须判红、
+  未建模块必须**具名 SKIP**（不报 AGREE）、以及**元判据**：参照物行数必须与装配原语 `wrap_with_indent` 逐数相等。
+- 真链（`#[ignore]`）：`cli/tests/chat_geometry_agrees_in_a_real_pty.rs`——至少一帧 AGREE、全程无 MISMATCH、
+  且 AGREE 那一帧行数 > 1（否则"对上"可能只是空记录）。
+
+**具名不建模**：思考块（折叠 1 行 / 展开成窗口）与工具块（每次 1 行）参照物不算 ⇒ 含这两类块的条目走 `SKIP`，
+**不**把"没建模"当成"对上了"。`SKIP` 的原因分两种：`unmodelled_blocks`（有过程块）、`no_messages_in_this_draw`
+（本帧记录区没有消息——例如夹具链根本没有 `conversation` 槽）。
+
+**夹具链的具名局限**：`mock-agent` 的 grid 只有 `sidebar/chat/trajectory`，没有 `conversation` 槽
+⇒ 历史面板不会被画 ⇒ 夹具上只能看到 `SKIP`。要读 AGREE 必须真链（这也是 e2e 用例标 `#[ignore]` 的原因）。
