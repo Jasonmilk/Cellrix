@@ -177,3 +177,34 @@ mod tests {
         assert!(offenders.is_empty(), "渲染器比较了档位（应改读策略字段）：{offenders:?}");
     }
 }
+
+/// **过程带的可视窗口**（2026-12-10 · 附录 M.5 第 1 条）：
+/// 附属区有高度上限 ⇒ 长过程必须**内部滚动**，而不是被裁掉（"看得见却读不全"是本季反复的缺陷）。
+///
+/// 返回 `(start, end)`（左闭右开）。`offset` = 距底部的行数（0 = 贴底）。
+/// 判据两向：贴底时窗口末尾 == 总行数；翻到顶部时 start == 0；offset 越界必被夹紧。
+pub fn process_window(total: u16, offset: u16, height: u16) -> (u16, u16) {
+    let h = height.max(1);
+    if total <= h {
+        return (0, total);
+    }
+    let max_offset = total - h;
+    let off = offset.min(max_offset);
+    let end = total - off;
+    (end - h, end)
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    /// 贴底 / 翻顶 / 越界夹紧，三向都可判。
+    #[test]
+    fn the_process_window_clamps_and_sticks_to_the_bottom() {
+        assert_eq!(process_window(10, 0, 4), (6, 10), "贴底 ⇒ 显示最后 4 行");
+        assert_eq!(process_window(10, 9, 4), (0, 4), "offset 越界 ⇒ 夹到顶，显示前 4 行");
+        assert_eq!(process_window(3, 5, 4), (0, 3), "总行数不足 ⇒ 全显（不越界）");
+        // 反样本：若忘了夹紧，offset 越界会把 end 减成负数（u16 下溢 ⇒ panic 或错值）
+        assert_eq!(process_window(10, 6, 4), (0, 4), "正好翻到顶");
+    }
+}
