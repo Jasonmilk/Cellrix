@@ -254,6 +254,35 @@ pub fn unbound_marker(n: usize) -> Option<String> {
     (n > 0).then(|| format!("[layout:{n} unbound] "))
 }
 
+/// **声明了条件、但被判的字段在 metrics 里根本不存在**的节点（2026-12-11）。
+///
+/// 为什么需要：`conditions::holds` 对"字段缺失"**保守地返回不成立**（宁可少画一个）——
+/// 方向没错，但它让"条件暂时不成立"与"字段名写错/上游改名"在屏上**完全一样**：
+/// 面板永远不出现，而没有任何东西说它为什么不在。这与"跳过必须被计数"是同一族。
+///
+/// 与"隐藏"的区别（判据就落在这里）：
+/// - 字段在、条件不成立 ⇒ **隐藏**（正常，`[nodes:hidden N]` 说的是它）；
+/// - 字段不在 ⇒ **条件已死**（`[when:N dead]`），要修的是声明或上游，不是等状态变化。
+pub fn dead_conditions(snap: &cellrix_protocol::SemanticSnapshot) -> Vec<String> {
+    let metrics = snap.metrics();
+    snap.semantic_tree()
+        .iter()
+        .filter_map(|n| {
+            let w = n.content().get("when")?;
+            let field = w.get("field")?.as_str()?;
+            /* `when` 不是对象 / 没有 field ⇒ 按"没声明"处理（与 `holds` 同口径），不算死条件。 */
+            Some((n.id().to_string(), field.to_string()))
+        })
+        .filter(|(_, field)| metrics.get(field.as_str()).is_none())
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// 状态栏里的"条件已死"标记（纯函数）：0 条 ⇒ 不出现。
+pub fn dead_condition_marker(n: usize) -> Option<String> {
+    (n > 0).then(|| format!("[when:{n} dead] "))
+}
+
 /// **节点差分**（2026-12-09）：相邻两帧按 id 比较，报"出现几项 / 消失几项"。
 ///
 /// 为什么需要：视图层现在**没有任何"变了没有"的读数**——节点悄悄消失与"本来就只有这些"
@@ -1468,6 +1497,16 @@ fn adapt_manifest(
                         m,
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(224, 108, 117)),
                     ));
+                }
+                /* **条件已死**单独报（与"隐藏"分开：隐藏是正常，条件是写错了或上游改名了）。 */
+                if let Some(dead) = self.state.snapshot() {
+                    let n = dead_conditions(dead).len();
+                    if let Some(m) = dead_condition_marker(n) {
+                        status_spans.push(ratatui::text::Span::styled(
+                            m,
+                            ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(224, 108, 117)),
+                        ));
+                    }
                 }
                 status_spans.push(ratatui::text::Span::raw("│"));
                 }

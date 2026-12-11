@@ -1329,3 +1329,39 @@ async fn nothing_unbound_means_no_marker() {
         .unwrap_or_default();
     assert!(!bar.contains("unbound"), "没有落空就不许画标记；屏上为：{bar}");
 }
+
+/* ── 「条件已死」必须上屏（2026-12-11） ── */
+#[tokio::test]
+async fn a_condition_on_a_missing_metric_shows_in_the_status_bar() {
+    use cellrix_protocol::{IntentApplier, NodeType};
+    let (mut app, etx, _ktx) = test_app();
+    let mut snap = IntentApplier::snapshot("ready");
+    let dead = IntentApplier::node(
+        "dead_panel",
+        NodeType::TextPanel,
+        "Panel",
+        serde_json::json!({ "text": "x", "when": { "field": "no_such_metric", "op": ">", "value": 0 } }),
+    );
+    IntentApplier::push_node(&mut snap, dead);
+    /* metrics 里没有 `no_such_metric` ⇒ 条件已死 */
+    let mut v = serde_json::to_value(&snap).unwrap();
+    v["metrics"] = serde_json::json!({ "degraded": 0 });
+    let snap: cellrix_protocol::SemanticSnapshot = serde_json::from_value(v).unwrap();
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(snap)).await.unwrap();
+        settle().await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let ctr = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let backend = RecordingBackend::new(90, 24, ctr);
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+    let bar: String = terminal
+        .backend()
+        .snapshots
+        .last()
+        .map(|cells| cells.iter().map(|c| c.symbol()).collect())
+        .unwrap_or_default();
+    assert!(bar.contains("[when:1 dead]"), "条件已死必须在状态栏说出来；屏上为：{bar}");
+}

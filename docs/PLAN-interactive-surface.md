@@ -1450,3 +1450,40 @@ I.10 的"同时测到的两处静默降级"第 ①条我写成：
 
 - 变异：只改参照物那一侧 ⇒ 红（宽屏用例抓不到的那条路径）；
 - **不钉**常量的取值：改常量会让两侧同步变、形态不变 ⇒ 仍绿。那是可调参数，钉它会变成"调参即红"的噪音。
+
+### I.15 「条件已死」与「隐藏」分开报（2026-12-11 · 已修 + 判据 + 一处跨仓读数）
+
+`conditions::holds` 对**字段缺失**保守返回不成立（"宁可少画一个"）。方向没错，副作用是：
+**"条件暂时不成立"与"字段名写错/上游改名"在屏上完全一样**——面板永远不在，且没有任何东西说它为什么不在。
+这与"跳过必须被计数"同族，所以补一个具名读数：
+
+- `dead_conditions(snap)`：`when.field` 在 `metrics` 里**根本不存在**的节点；
+- 状态栏 `[when:N dead]`（红色，紧跟 `[layout:N unbound]`）；
+- **与隐藏分开**：字段在、条件不成立 ⇒ 隐藏（`[nodes:hidden N]` 说的就是它）；字段不在 ⇒ 条件已死。
+
+**判据**（4 条 + 1 条端到端）
+- `a_condition_on_a_missing_metric_is_reported_as_dead`（正）· `a_condition_that_is_merely_false_is_not_dead`（反）
+- `a_condition_on_a_missing_metric_shows_in_the_status_bar`（整链上屏）
+- 变异真跑：凡 `when` 都算死 ⇒ 2 红；永不报死 ⇒ 单元 1 红 + 端到端 1 红；状态栏不画 ⇒ 端到端红。
+
+**真链读数**（120×34）：`[when:` 0 次 · `[layout:` 0 次——当前三个条件（`ledger_entries` / `episode_step` /
+`ecosystem_down`）的字段都在 `metrics` 里，**没有假阳性**。
+
+#### 顺带的跨仓读数（只读，未改，提议权）
+
+拉了一次**真链投影**（`GET :50061/v1/agent/snapshot`）：
+
+```
+metrics = { ecosystem_down: 0, ecosystem_total: 4, ecosystem_up: 4, episode_step: 0, ledger_entries: 1 }
+when 使用者 = ledger(ledger_entries>0) · episode(episode_step>0) · ecosystem(ecosystem_down>0)
+```
+
+对照 `anaphase-helix/tests/metrics_are_read_or_named.rs`：
+
+1. 它的 `UNREAD` 只登记 `ecosystem_up` / `ecosystem_total`（"等 `when` 的第一个使用者"）——与路线图的"剩 2"一致；
+2. 但**真链多产出一个键 `ecosystem_down`**，而它已被 `when` 读、**不在** `UNREAD` 里。该门能过，是因为它的
+   `produced` 来自 **Noop 适配器夹具**（`project_snapshot(&agent().capture())`），夹具里不产出 `ecosystem_down`
+   ⇒ 门看不到真链的键。"量具与被检对象不同形"这一族。
+3. ⇒ 两条给 owner 的事实：**a)** 门的 produced 集合与真链不同形，建议它从真链投影取（或显式声明夹具口径）；
+   **b)** `ecosystem_up/total` 目前被**内容携带**（ecosystem 面板 `{"total":4,"up":4}`，条件成立时可见）
+   但**不被判定**——"消费"的定义（`when.field` vs 内容展示）是 owner 的口径选择，本仓不改、不猜。

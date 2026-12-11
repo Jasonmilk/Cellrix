@@ -134,3 +134,49 @@ fn the_readout_and_the_tui_share_one_focus_decision() {
         "读数不得自己拼候选集（那会绕过「本帧会出现」这条过滤）"
     );
 }
+
+/* ── 「条件已死」与「隐藏」必须分开报（2026-12-11） ──
+ *
+ * `holds` 对"字段缺失"保守返回不成立（宁可少画一个）。方向没错，但副作用是：
+ * "条件暂时不成立" 与 "字段名写错 / 上游改名" 在屏上**完全一样**——面板永远不在，且没人说为什么。
+ * 这与"跳过必须被计数"同族。判据：
+ * - 字段在、条件不成立 ⇒ 隐藏（正常，不进 dead）；
+ * - 字段不在 ⇒ 条件已死（进 dead，状态栏 `[when:N dead]`）。
+ */
+#[test]
+fn a_condition_on_a_missing_metric_is_reported_as_dead() {
+    use cellrix_ui::app::{dead_condition_marker, dead_conditions};
+    let mut snap = IntentApplier::snapshot("ready");
+    let dead = IntentApplier::node(
+        "dead_panel",
+        NodeType::TextPanel,
+        "上游改名了",
+        serde_json::json!({ "text": "x", "when": { "field": "ecosystem_dowm", "op": ">", "value": 0 } }),
+    );
+    let alive = IntentApplier::node(
+        "alive_panel",
+        NodeType::TextPanel,
+        "字段在、只是不成立",
+        serde_json::json!({ "text": "y", "when": { "field": "degraded", "op": ">", "value": 0 } }),
+    );
+    IntentApplier::push_node(&mut snap, dead);
+    IntentApplier::push_node(&mut snap, alive);
+    let snap = with_metrics(&snap, serde_json::json!({ "degraded": 0 }));
+
+    let dead_ids = dead_conditions(&snap);
+    assert_eq!(dead_ids, vec!["dead_panel".to_string()], "只有「字段不存在」那条算死条件");
+    assert_eq!(
+        dead_condition_marker(dead_ids.len()).as_deref(),
+        Some("[when:1 dead] "),
+        "死条件必须在状态栏具名"
+    );
+}
+
+/// 反向：字段都在 ⇒ 不报死条件（否则这个标记会把"暂时不出现"也叫成病）。
+#[test]
+fn a_condition_that_is_merely_false_is_not_dead() {
+    use cellrix_ui::app::{dead_condition_marker, dead_conditions};
+    let snap = with_metrics(&two_panels(), serde_json::json!({ "degraded": 0 }));
+    assert!(dead_conditions(&snap).is_empty(), "字段在 ⇒ 不是死条件（它只是没成立）");
+    assert_eq!(dead_condition_marker(0), None, "0 条 ⇒ 不画标记");
+}
