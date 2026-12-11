@@ -69,6 +69,9 @@ fn the_answer_text_appears_once_on_screen() {
 /// **Think 行显示的是推理，不是答案**（2026-12-11 · 附录 R）。
 ///
 /// 反样本：把答案块画进 Think 行（或反之）⇒ 两个标记串位置对调 ⇒ 红。
+///
+/// **覆盖范围**：只验**第一条** Think 行。前提：一条消息当前**只有一个 Reasoning 块**
+/// （`Blocks::push_reasoning` 会把交替到达的增量并成一段）。若将来允许多段，扩展为逐段验。
 #[test]
 fn the_think_row_carries_reasoning_and_not_the_answer() {
     let node = IntentApplier::node("history", NodeType::TextPanel, "对话", serde_json::json!({"history": true}));
