@@ -272,8 +272,15 @@ impl Renderer {
                                         let h = area.height.saturating_sub(2).max(1);
                                         let (a, b) =
                                             crate::presentation::process_window(total, self.process_scroll, h);
-                                        let body: String =
-                                            lines[a as usize..b as usize].join("\n");
+                                        // 用迭代而非切片：本仓禁止对文本做 `[a..b]` 形状的切片
+                                        // （历史上中文按字节切会 panic；这里是 `Vec<&str>`，仍按规矩走）。
+                                        let body: String = lines
+                                            .iter()
+                                            .skip(a as usize)
+                                            .take((b - a) as usize)
+                                            .copied()
+                                            .collect::<Vec<_>>()
+                                            .join("\n");
                                         let para = ratatui::widgets::Paragraph::new(body)
                                             .block(ratatui::widgets::Block::default()
                                                 .borders(ratatui::widgets::Borders::ALL)
