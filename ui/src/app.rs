@@ -579,8 +579,10 @@ impl App {
                             self.renderer.process_collapsed = false;
                             self.last_think_at = std::time::Instant::now();
                             self.thinking_tail.push_str(&delta);
-                            if self.thinking_tail.chars().count() > 160 {
-                                let t: String = self.thinking_tail.chars().rev().take(160).collect();
+                            let keep = crate::presentation::LayoutLimits::default().think_keep_chars as usize;
+                            if self.thinking_tail.chars().count() > keep {
+                                // 超上限才截断，且**截断可察觉**（尾部省略号留给渲染层加）。
+                                let t: String = self.thinking_tail.chars().rev().take(keep).collect();
                                 self.thinking_tail = t.chars().rev().collect();
                             }
                             if std::env::var("CELLRIX_THINK_TRACE").is_ok() {

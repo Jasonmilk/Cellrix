@@ -99,6 +99,10 @@ pub struct LayoutLimits {
     pub status_rows: u16,
     /// 折叠思考行摘要的最大字符数。
     pub think_summary_chars: u16,
+    /// **展开时保留的思考全量上限**（字符）。默认 4000，给足冗余；
+    /// 超过才截断，且截断**必须可察觉**（末尾加省略号）。"隐性化 ≠ 删除"：删的是更早的，
+    /// 而完整轨迹仍在上游事件流里（可按 period 取回）。
+    pub think_keep_chars: u16,
 }
 
 impl Default for LayoutLimits {
@@ -108,6 +112,7 @@ impl Default for LayoutLimits {
             process_max_rows: 12,
             status_rows: 2,
             think_summary_chars: 96,
+            think_keep_chars: 4000,
         }
     }
 }
@@ -134,6 +139,7 @@ pub fn layout_limits_from_env() -> (LayoutLimits, Vec<String>) {
         process_max_rows: get("CELLRIX_PROCESS_MAX_ROWS", d.process_max_rows),
         status_rows: get("CELLRIX_STATUS_ROWS", d.status_rows),
         think_summary_chars: get("CELLRIX_THINK_SUMMARY_CHARS", d.think_summary_chars),
+        think_keep_chars: get("CELLRIX_THINK_KEEP_CHARS", d.think_keep_chars),
     };
     (limits, notes)
 }
@@ -255,6 +261,18 @@ pub fn bump_scroll(current: u16, delta: i32, total: u16, height: u16) -> u16 {
 #[cfg(test)]
 mod window_tests {
     use super::*;
+
+    /// 判据：展开上限**远大于**摘要上限（否则"展开"没有意义）。
+    #[test]
+    fn expanded_thinking_has_more_room_than_the_summary_needs() {
+        let l = LayoutLimits::default();
+        assert!(
+            l.think_keep_chars >= l.think_summary_chars * 10,
+            "展开上限 {}，摘要上限 {} ⇒ 展开必须有量级上的余量",
+            l.think_keep_chars,
+            l.think_summary_chars
+        );
+    }
 
     /// **判据 N.2-A 的结构性守卫**：策略表**不得**出现"按档位增删语义区"的字段。
     ///
