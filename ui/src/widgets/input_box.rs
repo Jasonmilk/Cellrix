@@ -23,6 +23,30 @@ pub struct InputBoxWidget<'a> {
 }
 
 impl<'a> InputBoxWidget<'a> {
+    /// 思考块的可见行：折叠 ⇒ 最新非空一行；展开 ⇒ 窗口化多行（`thinking_scroll`）。
+    /// 返回 `(单个 Line 文本, 是否还有更多行)`。
+    fn think_view(&self, text: &str, width: u16) -> Vec<String> {
+        let cap = width.saturating_sub(12) as usize;
+        if !self.chat.thinking_expanded {
+            let line = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+            if line.is_empty() { return Vec::new(); }
+            let shown: String = line.chars().take(cap).collect();
+            let ell = if line.chars().count() > cap { "…" } else { "" };
+            return vec![format!("  │ Think {shown}{ell}")];
+        }
+        let all: Vec<&str> = text.lines().collect();
+        let total = all.len() as u16;
+        let h = self.chat.thinking_max_rows.max(1);
+        let (a, b) = crate::presentation::process_window(total, self.chat.thinking_scroll, h);
+        let mut out: Vec<String> = all.iter().skip(a as usize).take((b - a) as usize)
+            .map(|l| format!("  │ {l}"))
+            .collect();
+        if total > h {
+            out.push(format!("  │ … {total} 行（alt+↑/↓ 翻）"));
+        }
+        out
+    }
+
     pub fn new(node: &'a SemanticNode, ctx: &'a WidgetContext<'a>, chat: &'a ChatUiState<'a>) -> Self {
         Self { node, ctx, chat }
     }
@@ -117,67 +141,44 @@ impl<'a> Widget for InputBoxWidget<'a> {
                 }
             };
             // 前缀与正文分开：续行用**与前缀等宽的缩进**挂上去（同一句的下一行不冒充下一条）
-            /* **思考行属于消息**（2026-12-11 · 对齐 DSH）：画在"最后一条助手消息"之前，
-             * 而不是独立在输入框上方——它描述的是这条回答，不是全局状态。 */
-            if Some(pos) == last_helix_pos.map(|i| tail.len() - 1 - i) {
-                let think_line = self
-                    .chat
-                    .thinking
-                    .lines()
-                    .rev()
-                    .find(|l| !l.trim().is_empty())
-                    .unwrap_or("")
-                    .trim();
-                if !think_line.is_empty() {
-                    let cap = area.width.saturating_sub(8) as usize;
-                    let shown: String = think_line.chars().take(cap).collect();
-                    let ell = if think_line.chars().count() > cap { "…" } else { "" };
-                    lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
-                        format!("  │ Think {shown}{ell}"),
-                        Style::default().fg(self.ctx.theme.secondary).bg(self.ctx.theme.background),
-                    )));
-                }
-            }
             let prefix = format!("{who} {}  ", entry.ts);
             let indent = " ".repeat(unicode_width::UnicodeWidthStr::width(prefix.as_str()));
             let text_w = (area.width as usize).saturating_sub(indent.len() + 2).max(8);
-            for (i, row) in crate::widgets::wrap_with_indent(&entry.text(), text_w, &indent).into_iter().enumerate() {
-                let mut spans = Vec::new();
-                if i == 0 {
-                    spans.push(ratatui::text::Span::styled(format!("{who} "), who_style));
-                    spans.push(ratatui::text::Span::styled(
-                        entry.ts.clone(),
-                        Style::default().fg(self.ctx.theme.secondary).bg(self.ctx.theme.background),
-                    ));
-                    spans.push(ratatui::text::Span::raw("  "));
+            /* **按块渲染**（2026-12-11 · DSH `assistant.ts` 语义）：块的**发生顺序**就是绘制顺序。
+             * 思考块 → 一行 dim 摘要（展开时窗口化）；工具块 → 一行；正文块 → 正常换行。 */
+            let mut first = true;
+            let dim = Style::default().fg(self.ctx.theme.secondary).bg(self.ctx.theme.background);
+            for block in entry.blocks.iter() {
+                match block {
+                    crate::blocks::Block::Reasoning(t) => {
+                        for l in self.think_view(t, area.width) {
+                            lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(l, dim)));
+                        }
+                    }
+                    crate::blocks::Block::Tool { name, ok, ms } => {
+                        let mark = if *ok { "✓" } else { "✗" };
+                        lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
+                            format!("  │ tool {name} {mark} {ms}ms"), dim)));
+                    }
+                    crate::blocks::Block::Text(t) => {
+                        for (i, row) in crate::widgets::wrap_with_indent(t, text_w, &indent).into_iter().enumerate() {
+                            let mut spans = Vec::new();
+                            if first && i == 0 {
+                                spans.push(ratatui::text::Span::styled(format!("{who} "), who_style));
+                                spans.push(ratatui::text::Span::styled(entry.ts.clone(), dim));
+                                spans.push(ratatui::text::Span::raw("  "));
+                                first = false;
+                            }
+                            spans.push(ratatui::text::Span::styled(row, Style::default()
+                                .fg(self.ctx.theme.foreground).bg(self.ctx.theme.background)));
+                            lines.push(ratatui::text::Line::from(spans));
+                        }
+                    }
                 }
-                spans.push(ratatui::text::Span::styled(
-                    row.clone(),
-                    Style::default().fg(self.ctx.theme.foreground).bg(self.ctx.theme.background),
-                ));
-                lines.push(ratatui::text::Line::from(spans));
             }
+            let _ = first;
         }
 
-        /* **对账口**（2026-12-10，与 `CELLRIX_DEBUG_LAYOUT` 同族）：把"装配出的行数"与
-         * `msg_geometry` 这个**参照物**比一下。两者不一致 ⇒ 说明 oracle 或装配有一方错了，
-         * 而"看起来一样"不算数。只在显式开环境变量时打印，不改行为。 */
-        if std::env::var("CELLRIX_DEBUG_CHAT").is_ok() {
-            let texts: Vec<String> = self.chat.history.iter().map(|e| e.text()).collect();
-            let msgs: Vec<(usize, &str)> =
-                texts.iter().enumerate().map(|(i, t)| (i, t.as_str())).collect();
-            let oracle: u16 = crate::widgets::msg_geometry::message_geometry(&msgs, area.width.saturating_sub(2))
-                .last()
-                .map(|(_, s, r)| s + r)
-                .unwrap_or(0);
-            if oracle != lines.len() as u16 {
-                eprintln!(
-                    "[chat] 行数对不上：装配 {} 行 · msg_geometry 参照物 {} 行",
-                    lines.len(),
-                    oracle
-                );
-            }
-        }
         let input_text = if active {
             format!("> {}{}", self.chat.buffer, "▌")
         } else {
