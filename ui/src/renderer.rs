@@ -239,6 +239,11 @@ impl Renderer {
                         }
                         continue;
                     }
+                    /* **空的不画**（2026-12-11 · 前端修正 F1）：内容为空的面板不占矩形。
+                     * 否则屏上出现"只有标题的空框"，读者分不清"没有数据"与"还在加载"。 */
+                    if crate::widgets::is_empty_node(node) {
+                        continue;
+                    }
                     match node.node_type() {
                         NodeType::StateTree => {
                             let widget = StateTreeWidget::new(node, &ctx);

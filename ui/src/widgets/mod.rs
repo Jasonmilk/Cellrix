@@ -261,3 +261,22 @@ mod truncate_tests {
 }
 pub mod blocks;
 pub mod msg_geometry;
+
+/// **这个节点是不是"没有内容"**（纯函数）：空文本、空对象、空数组、空 branches 都算。
+/// 判据两向：空 ⇒ 不画（省下矩形）；有内容 ⇒ 照画（不得误伤）。
+pub fn is_empty_node(node: &cellrix_protocol::SemanticNode) -> bool {
+    match node.content() {
+        serde_json::Value::Null => true,
+        serde_json::Value::String(s) => s.trim().is_empty(),
+        serde_json::Value::Array(a) => a.is_empty(),
+        serde_json::Value::Object(o) => {
+            if o.is_empty() { return true; }
+            // 只有 branches 且为空 ⇒ 空；只有 text 且为空 ⇒ 空
+            let branches_empty = o.get("branches").and_then(|b| b.as_array()).map(|a| a.is_empty());
+            let text_empty = o.get("text").and_then(|t| t.as_str()).map(|t| t.trim().is_empty());
+            matches!((branches_empty, text_empty), (Some(true), _) | (_, Some(true)))
+                && o.len() <= 1
+        }
+        _ => false,
+    }
+}
