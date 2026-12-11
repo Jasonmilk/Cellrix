@@ -19,7 +19,7 @@ mod keymap;
 pub mod blocks;
 pub mod presentation;
 mod renderer;
-mod widgets;
+pub mod widgets;
 mod theme;
 mod selection;
 mod energy;

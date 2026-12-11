@@ -79,6 +79,13 @@ impl<'a> InputBoxWidget<'a> {
 
 impl<'a> Widget for InputBoxWidget<'a> {
     fn render(self, area: ratatui::layout::Rect, buf: &mut ratatui::buffer::Buffer) {
+        /* **先清区再画**（2026-12-11 实测）：本控件用 `Paragraph` 逐行画，行数变少时
+         * **上一帧的旧行仍留在缓冲区** ⇒ 同一段话出现两遍、字符互相覆盖（真机截图可见）。
+         * 这一步是"画之前把地擦干净"，不是额外状态。 */
+        let blank = " ".repeat(area.width as usize);
+        for y in area.y..area.y + area.height {
+            buf.set_string(area.x, y, &blank, ratatui::style::Style::default());
+        }
         let node_focused = self.ctx.focus_manager.is_focused(&self.node.id());
         let active = node_focused && self.chat.input_active;
 
@@ -162,6 +169,14 @@ impl<'a> Widget for InputBoxWidget<'a> {
             let text_w = (area.width as usize).saturating_sub(indent.len() + 2).max(8);
             /* **按块渲染**（2026-12-11 · DSH `assistant.ts` 语义）：块的**发生顺序**就是绘制顺序。
              * 思考块 → 一行 dim 摘要（展开时窗口化）；工具块 → 一行；正文块 → 正常换行。 */
+            if std::env::var("CELLRIX_BLOCKS_TRACE").is_ok() {
+                let kinds: Vec<String> = entry.blocks.iter().map(|b| match b {
+                    crate::blocks::Block::Text(t) => format!("text({})", t.chars().count()),
+                    crate::blocks::Block::Reasoning(t) => format!("think({})", t.chars().count()),
+                    crate::blocks::Block::Tool { name, .. } => format!("tool({name})"),
+                }).collect();
+                eprintln!("[blocks] who={:?} n={} {kinds:?}", entry.who, self.chat.history.len());
+            }
             let mut first = true;
             /* **整轮折叠**（2026-12-11）：不是最后一条助手消息 ⇒ 已完成的轮 ⇒ 过程只留 1 行。
              * 与策略表 `fold_completed_turns` 联动（verbose 档不折叠）。 */

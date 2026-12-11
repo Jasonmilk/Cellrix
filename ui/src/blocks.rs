@@ -23,11 +23,17 @@ pub enum Block {
 pub struct Blocks(Vec<Block>);
 
 impl Blocks {
+    /// 正文增量并入**最后一个 Text 块**（同上理由：流式与思考交替到达）。
+    /// 为什么是"最后一个"而不是"第一个"：正文是连续的答案，思考最多一段且已归并到最前
+    /// ⇒ 这样稳定得到 `[Reasoning?, Text]` 两块，而不是被切成一串。
     pub fn push_text(&mut self, delta: &str) {
-        match self.0.last_mut() {
-            Some(Block::Text(t)) => t.push_str(delta),
-            _ => self.0.push(Block::Text(delta.to_string())),
+        for b in self.0.iter_mut().rev() {
+            if let Block::Text(t) = b {
+                t.push_str(delta);
+                return;
+            }
         }
+        self.0.push(Block::Text(delta.to_string()));
     }
 
     /// 思考增量**并进同一个 Reasoning 块**（2026-12-11 实测修正）：
