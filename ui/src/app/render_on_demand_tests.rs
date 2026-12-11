@@ -266,6 +266,8 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         force_all_zones: false,
         session_sel: None,
         sidebar_visible: true,
+        status_detail: false,
+        focus_before_detail: super::FocusDomain::Main,
         focus_domain: super::FocusDomain::Main,
         last_click: None,
         think_expanded: false,

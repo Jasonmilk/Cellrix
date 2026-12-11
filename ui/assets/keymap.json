@@ -109,6 +109,12 @@
       "chord": "ctrl+b",
       "action": "toggle_sidebar",
       "hint": "显示/隐藏侧栏"
+    },
+    {
+      "mode": "normal",
+      "chord": "ctrl+g",
+      "action": "toggle_status_detail",
+      "hint": "展开/收起详细状态"
     }
   ]
 }

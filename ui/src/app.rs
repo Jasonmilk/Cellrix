@@ -75,6 +75,9 @@ pub struct App {
     pub sidebar_visible: bool,
     /// **焦点域**：`Main`（输入/对话）或 `Sidebar`（会话列表）。**Status 不进循环**（只读）。
     pub focus_domain: FocusDomain,
+    /// **详细状态是否展开**（`Ctrl+G`）。展开前的焦点域用于 `Esc` 归还。
+    pub status_detail: bool,
+    pub focus_before_detail: FocusDomain,
     /// 上次点击（时刻 + 行列）：用于**双击激活**（同一格 400ms 内两次）。
     pub last_click: Option<(std::time::Instant, u16, u16)>,
     /// 思考区展开态与滚动（视图状态；`alt+t` 切换）。
@@ -378,8 +381,10 @@ fn adapt_manifest(
             current_height: 0,
             force_all_zones: false,
             session_sel: None,
-            sidebar_visible: true,
             focus_domain: FocusDomain::Main,
+            status_detail: false,
+            focus_before_detail: FocusDomain::Main,
+            sidebar_visible: std::env::var("CELLRIX_SIDEBAR_VISIBLE").map(|v| v != "0").unwrap_or(true),
             last_click: None,
             think_expanded: false,
             think_scroll: 0,
@@ -818,6 +823,11 @@ fn adapt_manifest(
                                     }
                                     handled = true;
                                 }
+                                if key.code == crossterm::event::KeyCode::Esc && self.status_detail {
+                                    self.status_detail = false;
+                                    self.focus_domain = self.focus_before_detail;
+                                    handled = true;
+                                }
                                 /* **Esc**：只把焦点送回主区，**不隐藏侧栏**（与 Ctrl+B 分工不同）。 */
                                 if key.code == crossterm::event::KeyCode::Esc
                                     && self.focus_domain == FocusDomain::Sidebar
@@ -852,6 +862,17 @@ fn adapt_manifest(
                                             );
                                         }
                                         self.chat_scroll = next;
+                                        handled = true;
+                                    }
+                                    Some("toggle_status_detail") => {
+                                        /* **Ctrl+G 展开详细状态**（2026-12-11）：状态栏只读，
+                                         * 但"想看细节"必须有一条路；`Esc` 收起并**回到展开前的域**。 */
+                                        self.status_detail = !self.status_detail;
+                                        if self.status_detail {
+                                            self.focus_before_detail = self.focus_domain;
+                                        } else {
+                                            self.focus_domain = self.focus_before_detail;
+                                        }
                                         handled = true;
                                     }
                                     Some("toggle_sidebar") => {
@@ -1351,6 +1372,16 @@ fn adapt_manifest(
                     status_spans.push(ratatui::text::Span::styled(
                         m,
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(97, 175, 239)),
+                    ));
+                }
+                if self.status_detail {
+                    status_spans.push(ratatui::text::Span::styled(
+                        format!(
+                            "[detail: health={} sensors={} model=? retries=?] ",
+                            self.health_checks.len(),
+                            self.state.active_agents().len()
+                        ),
+                        ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(200, 200, 120)),
                     ));
                 }
                 if self.session_count() > 0 {
