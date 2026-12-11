@@ -106,9 +106,13 @@ impl<'a> Widget for InputBoxWidget<'a> {
             let who_style = match entry.who {
                 crate::app::state::ChatWho::Driver => self.ctx.theme.style_reasoning(),
                 crate::app::state::ChatWho::Helix => {
-                    Style::default()
-                        .fg(self.ctx.theme.reasoning)
-                        .bg(self.ctx.theme.background)
+                    /* **错误行**用错误色（2026-12-11）：失败不该长得像回答。 */
+                    let fg = if entry.is_error() {
+                        ratatui::style::Color::Rgb(224, 108, 117)
+                    } else {
+                        self.ctx.theme.reasoning
+                    };
+                    Style::default().fg(fg).bg(self.ctx.theme.background)
                 }
             };
             // 前缀与正文分开：续行用**与前缀等宽的缩进**挂上去（同一句的下一行不冒充下一条）

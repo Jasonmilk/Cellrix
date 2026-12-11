@@ -246,3 +246,12 @@ mod tests {
         assert!(state.cockpit().is_some());
     }
 }
+
+impl ChatEntry {
+    /// **这行是一条错误**（2026-12-11）：正文以 `✗` 开头。
+    /// 为什么按内容判而不是新加 `ChatWho::Error`：身份（谁说的）与状态（说成了没有）是两个轴；
+    /// 把错误塞进"说话人"会让"谁说的"失真（DSH 的做法也是 error 行独立于角色）。
+    pub fn is_error(&self) -> bool {
+        self.text.trim_start().starts_with('✗')
+    }
+}
