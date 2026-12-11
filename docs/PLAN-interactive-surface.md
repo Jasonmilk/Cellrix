@@ -1132,3 +1132,26 @@ zone ∈ { sidebar | conversation | trajectory | chat }   ← manifest grid 的�
 根治 = **流对象生命周期**（`opened → chunks → completed|failed`），**所有通道共享"本轮定稿"状态**。
 现在的做法只在正文通道上锁存；工具通道若出现同类顺序问题，修法**不通用**——
 ⇒ 生命周期是下一步的结构性工作，不是这张补丁的延伸。
+
+## 附录 U · 会话选择（经历卡片的入口）——方案先行（2026-12-11）
+
+**用户问题**：无法选"会话"，于是没法"继续"某段对话。
+
+### U.1 事实（已有，不需要新建数据）
+- anaphase 已有 **`GET /v1/sessions`**：返回 `periods[]`，含 `period_id` / `job_id` / `preview` / `last_ts` / `count`；
+- **`POST /v1/chat` 支持 `job_id`**：带上它就是在**继续**该会话（不加则开新会话）。
+
+⇒ **能力齐全，缺的是"选择入口"**——不是缺数据，也不是缺协议。
+
+### U.2 分三步（每步独立可验）
+| 步 | 内容 | 判据 |
+|---|---|---|
+| **1** | 桥把 `/v1/sessions` 的最近 N 条发布成侧栏节点 `sessions`（只读） | 节点存在、条数 = min(N, 实际)、每条含 `period_id` 与 `preview` |
+| **2** | 选择：`alt+j/k` 移动、`alt+Enter` 发动作 `resume_session{period_id}` | 动作携带的 id **正是**所选行；未选时动作不可发（不静默用默认） |
+| **3** | 桥收到后把 `job_id` 设为该 period 的 job，后续消息继续该会话 | 下一轮 `/v1/chat` 带 `job_id`；anaphase 侧 `/v1/sessions` 里该 job 的记录增加 |
+
+**状态显示**：侧栏当前选中的会话行前加 `▶`，并在状态栏显示 `[session:<period前8位>]`——**"我在哪段对话里"必须有屏上答案**。
+
+### U.3 不做
+- 不做"新建/删除/重命名会话"（那是另一层，已有 `/v1/sessions/rename`，先不接）；
+- 不把会话列表缓存到本地（**事实单源在 anaphase**，每次拉取）。
