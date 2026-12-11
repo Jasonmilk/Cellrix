@@ -116,7 +116,8 @@ async fn fetch_sessions(endpoint: &str, n: usize) -> Vec<String> {
                 .map(|p| {
                     let preview = p.get("preview").and_then(|x| x.as_str()).unwrap_or("");
                     let id = p.get("period_id").and_then(|x| x.as_str()).unwrap_or("");
-                    format!("{} {}", &id[..id.len().min(13)], preview.chars().take(24).collect::<String>())
+                    let job = p.get("job_id").and_then(|x| x.as_str()).unwrap_or("");
+                    format!("{} {} → {}", &id[..id.len().min(13)], preview.chars().take(20).collect::<String>(), job)
                 })
                 .collect()
         })
@@ -136,6 +137,20 @@ fn snapshot_with_sessions(turn: u64, plan: &str, model: &str, memory: &str, tool
         IntentApplier::push_node(&mut snap, n);
     }
     snap
+}
+
+/// 取最近 N 条的 `(job_id, preview)`——**继续会话**只需要这两个。
+async fn fetch_session_jobs(endpoint: &str, n: usize) -> Vec<(String, String)> {
+    let Ok(v) = reqwest::get(format!("{endpoint}/v1/sessions")).await.and_then(|r| r.error_for_status()) else {
+        return Vec::new();
+    };
+    let Ok(json) = v.json::<serde_json::Value>().await else { return Vec::new() };
+    json.get("periods").and_then(|p| p.as_array()).map(|arr| {
+        arr.iter().take(n).map(|p| {
+            (p.get("job_id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+             p.get("preview").and_then(|x| x.as_str()).unwrap_or("").chars().take(20).collect())
+        }).collect()
+    }).unwrap_or_default()
 }
 
 fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> cellrix_protocol::SemanticSnapshot {
@@ -683,6 +698,31 @@ async fn main() -> Result<()> {
             .await?;
             continue;
         }
+        if req.action_id == "resume_session" {
+            /* **继续某段会话**（2026-12-11）：把该 period 的 job_id 设为后续对话的锚点。
+             * 依据：`/v1/sessions` 每个 period 都带 `job_id`；`/v1/chat` 带 `job_id` 即"继续"。 */
+            let idx = req.parameters.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            let list = fetch_session_jobs(&endpoint, 8).await;
+            match list.get(idx) {
+                Some((job, preview)) => {
+                    *job_slot.lock().await = Some(job.clone());
+                    eprintln!("[live-agent] 继续会话: job={job} preview={preview}");
+                    let _ = write_msg(
+                        &writer,
+                        &ActionResponse::Success { message: format!("继续会话 {job}") },
+                    )
+                    .await;
+                }
+                None => {
+                    let _ = write_msg(
+                        &writer,
+                        &ActionResponse::Failure { error: format!("没有第 {idx} 条会话"), recoverable: true },
+                    )
+                    .await;
+                }
+            }
+            continue;
+        }
         eprintln!("[live-agent] 收到请求 action={} message={:?}", req.action_id, message.chars().take(20).collect::<String>());
         turn += 1;
         let prev_job = job_slot.lock().await.clone();
@@ -704,7 +744,8 @@ async fn main() -> Result<()> {
             message.chars().take(30).collect::<String>(),
             answer.as_ref().map(|t| t.chars().take(40).collect::<String>()).unwrap_or_else(|e| format!("ERR:{e}"))
         );
-        let resp = match answer {
+        let _ = &message;
+    let resp = match answer {
             Ok(text) => ActionResponse::Success { message: text },
             Err(e) => ActionResponse::Failure { error: format!("anaphase: {e}"), recoverable: true },
         };

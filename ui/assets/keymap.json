@@ -85,6 +85,24 @@
       "chord": "alt+t",
       "action": "toggle_thinking",
       "hint": "展开/折叠思考"
+    },
+    {
+      "mode": "normal",
+      "chord": "alt+j",
+      "action": "session_next",
+      "hint": "下一段会话"
+    },
+    {
+      "mode": "normal",
+      "chord": "alt+k",
+      "action": "session_prev",
+      "hint": "上一段会话"
+    },
+    {
+      "mode": "normal",
+      "chord": "alt+enter",
+      "action": "session_resume",
+      "hint": "继续所选会话"
     }
   ]
 }

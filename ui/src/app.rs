@@ -65,6 +65,8 @@ pub struct App {
     pub current_height: u16,
     /// 用户显式要求"显示全部区域"（小屏也显示）——隐藏的**取回入口**。
     pub force_all_zones: bool,
+    /// 侧栏里选中的会话序号（0-based）。`None` ⇒ 没选（不静默用默认）。
+    pub session_sel: Option<usize>,
     /// 思考区展开态与滚动（视图状态；`alt+t` 切换）。
     pub think_expanded: bool,
     pub think_scroll: u16,
@@ -317,6 +319,15 @@ fn adapt_manifest(
     out
 }
 
+    /// 侧栏会话条数（来自快照节点 `sessions` 的 `branches`；没有 ⇒ 0）。
+    fn session_count(&self) -> usize {
+        self.state
+            .snapshot()
+            .and_then(|s| s.semantic_tree().iter().find(|n| n.id() == "sessions"))
+            .and_then(|n| n.content().get("branches").and_then(|b| b.as_array()).map(|a| a.len()))
+            .unwrap_or(0)
+    }
+
     pub async fn new(mut transport: Box<dyn CapTransport>) -> Result<Self, UiError> {
         let (manifest, raw_stream) = transport.connect().await?;
         let (health_tx, health_rx) = mpsc::channel::<Vec<(String, bool)>>(8);
@@ -356,6 +367,7 @@ fn adapt_manifest(
             current_width: 0,
             current_height: 0,
             force_all_zones: false,
+            session_sel: None,
             think_expanded: false,
             think_scroll: 0,
             lifecycles: crate::lifecycle::Lifecycles::default(),
@@ -786,6 +798,31 @@ fn adapt_manifest(
                                         self.chat_scroll = next;
                                         handled = true;
                                     }
+                                    Some("session_next") | Some("session_prev") => {
+                                        let n = self.session_count();
+                                        if n > 0 {
+                                            let cur = self.session_sel.unwrap_or(0);
+                                            let next = match scroll {
+                                                Some("session_next") => (cur + 1).min(n - 1),
+                                                _ => cur.saturating_sub(1),
+                                            };
+                                            self.session_sel = Some(next);
+                                        }
+                                        handled = true;
+                                    }
+                                    Some("session_resume") => {
+                                        if let Some(idx) = self.session_sel {
+                                            InputHandler::send_resume_session(
+                                                &mut self.transport, &self.req_map, idx,
+                                            ).await;
+                                        } else {
+                                            crate::app::writers::set_last_response(
+                                                &mut self.state,
+                                                Some("[session: 先用 alt+j/k 选一段]".to_string()),
+                                            );
+                                        }
+                                        handled = true;
+                                    }
                                     Some("toggle_thinking") => {
                                         self.think_expanded = !self.think_expanded;
                                         handled = true;
@@ -1211,6 +1248,12 @@ fn adapt_manifest(
                     status_spans.push(ratatui::text::Span::styled(
                         m,
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(97, 175, 239)),
+                    ));
+                }
+                if let Some(i) = self.session_sel {
+                    status_spans.push(ratatui::text::Span::styled(
+                        format!("[session:{}] ", i + 1),
+                        ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(140, 200, 255)),
                     ));
                 }
                 if let Some(n) = &status_bp_note {

@@ -664,6 +664,20 @@ impl InputHandler {
         }
     }
 
+    /// **继续某段会话**：把选中序号发给桥（桥负责映射到 job_id）。
+    pub async fn send_resume_session(
+        transport: &mut Box<dyn CapTransport>,
+        req_map: &Arc<Mutex<HashMap<String, oneshot::Sender<ActionResponse>>>>,
+        index: usize,
+    ) {
+        let req = ActionRequest {
+            action_id: "resume_session".into(),
+            parameters: serde_json::json!({ "index": index }),
+            view_hash: None,
+        };
+        let _ = Self::send_action_request(transport, req_map, req).await;
+    }
+
     async fn send_action_request(
         transport: &mut Box<dyn CapTransport>,
         req_map: &Arc<Mutex<HashMap<String, oneshot::Sender<ActionResponse>>>>,
