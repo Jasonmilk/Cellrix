@@ -63,6 +63,8 @@ pub struct App {
     /// 最近一帧的可用尺寸（只为**断点**与状态栏报数；不进事实层）。
     pub current_width: u16,
     pub current_height: u16,
+    /// 用户显式要求"显示全部区域"（小屏也显示）——隐藏的**取回入口**。
+    pub force_all_zones: bool,
     /// 上一帧的差分读数（出现/消失），状态栏用。
     pub frame_diff: (usize, usize),
     /// **agent 声明的 manifest**（2026-12-06）：布局引擎要靠它拿到 `layout_hints.grid`。
@@ -281,8 +283,8 @@ impl App {
     }
 
 /// 状态栏的断点报数（纯函数）：该尺寸下被隐藏的 zone 名，空 ⇒ 不显示。
-fn breakpoint_note_for(w: u16, h: u16) -> Option<String> {
-    let hidden = crate::presentation::hidden_zones(crate::presentation::breakpoint(w, h));
+fn breakpoint_note_for(w: u16, h: u16, force_all: bool) -> Option<String> {
+    let hidden = crate::presentation::effective_hidden(crate::presentation::breakpoint(w, h), force_all);
     (!hidden.is_empty()).then(|| format!("[zones:{}] ", hidden.join(",")))
 }
 
@@ -345,6 +347,7 @@ fn adapt_manifest(
             view_mode: crate::presentation::view_mode_from_env().0,
             current_width: 0,
             current_height: 0,
+            force_all_zones: false,
             frame_diff: (0, 0),
             event_rx,
             key_rx,
@@ -692,6 +695,10 @@ fn adapt_manifest(
                                         self.chat_scroll = next;
                                         handled = true;
                                     }
+                                    Some("show_all_zones") => {
+                                        self.force_all_zones = !self.force_all_zones;
+                                        handled = true;
+                                    }
                                     Some("process_back") => {
                                         /* 过程带向上翻一行；**夹紧交给 `process_window`**（渲染时才知道总行数）。 */
                                         self.renderer.process_scroll =
@@ -957,7 +964,8 @@ fn adapt_manifest(
                     /* **断点适配**（2026-12-10 · 附录 Q）：同一份 grid，按当前宽高**去掉该档不出现的行**。
                      * 不写第二套布局；被去掉的 zone 由状态栏报数（隐藏可数）。 */
                     let bp = crate::presentation::breakpoint(main_area.width, main_area.height);
-                    let hidden = crate::presentation::hidden_zones(bp);
+                    let hidden =
+                        crate::presentation::effective_hidden(bp, self.force_all_zones);
                     let manifest = Self::adapt_manifest(&self.manifest, hidden);
                     self.current_width = main_area.width;
                     self.current_height = main_area.height;
@@ -1017,7 +1025,7 @@ fn adapt_manifest(
                  * anaphase：有投影=绿；配了但还没数据=黄；出错=红。
                  * tuck：有审计条目=蓝（签名/凭据链在位）；配了没数据=黄；错误=红。
                  * mind：本轮记忆摘要含 nodes ⇒ 绿；明确 unreachable ⇒ 红；否则灰（没配）。 */
-                let status_bp_note = Self::breakpoint_note_for(self.current_width, self.current_height);
+                let status_bp_note = Self::breakpoint_note_for(self.current_width, self.current_height, self.force_all_zones);
                 let mut status_spans = vec![ratatui::text::Span::raw(" ")];
                 {
                     use crate::widgets::lights::Lamp;

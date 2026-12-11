@@ -263,6 +263,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         view_mode: crate::presentation::ViewMode::Standard,
         current_width: 0,
         current_height: 0,
+        force_all_zones: false,
         frame_diff: (0, 0),
         transport: Box::new(NullTransport),
         renderer: crate::Renderer::new(),

@@ -211,6 +211,17 @@ pub fn hidden_zones(bp: Breakpoint) -> &'static [&'static str] {
     }
 }
 
+/// **实际隐藏的 zone**（2026-12-10 · 附录 P 硬约束 ⑥「可取回」）：
+/// `force_all` = 用户显式要求"全都要" ⇒ **不隐藏任何区**（小屏也不隐藏）。
+/// 这是"隐藏必须可取回"的**可执行形态**：隐藏是默认决策，取回是显式动作。
+pub fn effective_hidden(bp: Breakpoint, force_all: bool) -> &'static [&'static str] {
+    if force_all {
+        &[]
+    } else {
+        hidden_zones(bp)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,6 +339,14 @@ pub fn bump_scroll(current: u16, delta: i32, total: u16, height: u16) -> u16 {
 #[cfg(test)]
 mod window_tests {
     use super::*;
+
+    /// 判据：**取回是显式动作**——`force_all` 在最小屏也把隐藏集合清空。
+    #[test]
+    fn forcing_all_zones_overrides_the_breakpoint() {
+        let bp = breakpoint(30, 8);
+        assert!(!effective_hidden(bp, false).is_empty(), "小屏默认隐藏");
+        assert!(effective_hidden(bp, true).is_empty(), "显式取回 ⇒ 一个都不隐藏");
+    }
 
     /// 判据：断点与隐藏集合成对出现；**任何断点下对话与输入都不得被隐藏**。
     #[test]

@@ -73,6 +73,12 @@
       "chord": "alt+down",
       "action": "process_forward",
       "hint": "过程带向下翻"
+    },
+    {
+      "mode": "normal",
+      "chord": "alt+z",
+      "action": "show_all_zones",
+      "hint": "显示全部区域"
     }
   ]
 }
