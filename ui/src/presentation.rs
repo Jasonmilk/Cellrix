@@ -72,6 +72,19 @@ pub const fn policy_for(mode: ViewMode) -> PresentationPolicy {
     }
 }
 
+/// 从环境读视图档位（缺省 `standard`；非法值 ⇒ 默认，并记 note）。
+/// **档位是策略输入**，不是魔法值；调用方拿到 mode 后只经 `policy_for` 读能力。
+pub fn view_mode_from_env() -> (ViewMode, Option<String>) {
+    match std::env::var("CELLRIX_VIEW_MODE").ok().as_deref() {
+        None => (ViewMode::Standard, None),
+        Some("compact") => (ViewMode::Compact, None),
+        Some("standard") => (ViewMode::Standard, None),
+        Some("detailed") => (ViewMode::Detailed, None),
+        Some("verbose") => (ViewMode::Verbose, None),
+        Some(other) => (ViewMode::Standard, Some(format!("CELLRIX_VIEW_MODE={other} 非法 ⇒ standard"))),
+    }
+}
+
 /// **布局量**（2026-12-10 · 禁魔法值）：全部有默认值，且**可外部覆盖**。
 ///
 /// 为什么外置：`70%`、`12 行`、`1 行` 这些数不是"真理"，是**当下取舍**；
@@ -139,6 +152,22 @@ mod tests {
         assert!(!policy_for(ViewMode::Verbose).fold_completed_turns);
     }
 
+    /// 判据：档位非法值回落默认**并说出来**；`verbose` 档不折叠。
+    #[test]
+    fn the_view_mode_is_read_from_configuration_not_hardcoded() {
+        std::env::set_var("CELLRIX_VIEW_MODE", "verbose");
+        let (m, note) = view_mode_from_env();
+        assert_eq!(m, ViewMode::Verbose);
+        assert!(note.is_none());
+        assert!(!policy_for(m).fold_completed_turns, "verbose ⇒ 不折叠");
+
+        std::env::set_var("CELLRIX_VIEW_MODE", "nonsense");
+        let (m2, note2) = view_mode_from_env();
+        assert_eq!(m2, ViewMode::Standard, "非法 ⇒ 默认");
+        assert!(note2.is_some(), "非法必须被记录（不静默）");
+        std::env::remove_var("CELLRIX_VIEW_MODE");
+    }
+
     /// 判据三：布局量**有默认值**，且非法环境值回落默认并**说出来**（不静默）。
     #[test]
     fn layout_limits_have_defaults_and_report_bad_overrides() {
@@ -164,7 +193,13 @@ mod tests {
                 if p.is_dir() {
                     stack.push(p);
                 } else if p.extension().and_then(|x| x.to_str()) == Some("rs") {
-                    if p.file_name().and_then(|x| x.to_str()) == Some("presentation.rs") {
+                    let name = p.file_name().and_then(|x| x.to_str()).unwrap_or("");
+                    if name == "presentation.rs" {
+                        continue;
+                    }
+                    /* **测试夹具不算渲染器**：判据针对"渲染代码按档位分支"，
+                     * 而测试要构造 App，必然写出档位字面量。跳过 `*_tests.rs`。 */
+                    if name.ends_with("_tests.rs") {
                         continue;
                     }
                     let text = std::fs::read_to_string(&p).unwrap_or_default();

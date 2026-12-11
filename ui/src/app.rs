@@ -58,6 +58,8 @@ pub struct App {
     pub thinking_tail: String,
     /// 最后一次收到思考块的时刻（用于**按需折叠**：静默 2 秒即收起）。
     pub last_think_at: std::time::Instant,
+    /// 视图档位（来自配置，缺省 standard）；**折叠等能力只经策略表读**。
+    pub view_mode: crate::presentation::ViewMode,
     /// 上一帧的差分读数（出现/消失），状态栏用。
     pub frame_diff: (usize, usize),
     /// **agent 声明的 manifest**（2026-12-06）：布局引擎要靠它拿到 `layout_hints.grid`。
@@ -310,6 +312,7 @@ impl App {
             thinking_chunks: 0,
             thinking_tail: String::new(),
             last_think_at: std::time::Instant::now(),
+            view_mode: crate::presentation::view_mode_from_env().0,
             frame_diff: (0, 0),
             event_rx,
             key_rx,
@@ -856,7 +859,8 @@ impl App {
             }
             /* **按需折叠**：思考静默 2 秒 ⇒ 过程带收起（不靠"轮结束"事件，
              * 因为那要跨层传状态；静默本身就是"这轮说完了"的可靠读数）。 */
-            if !self.renderer.process_collapsed
+            if crate::presentation::policy_for(self.view_mode).fold_completed_turns
+                && !self.renderer.process_collapsed
                 && self.last_think_at.elapsed() > std::time::Duration::from_secs(2)
             {
                 self.renderer.process_collapsed = true;
