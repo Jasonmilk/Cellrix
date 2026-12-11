@@ -65,9 +65,15 @@ fn manifest() -> CapabilityManifest {
                         constraint: SlotConstraint::Percentage(100.0),
                         columns: vec![
                             slot("sidebar", SlotConstraint::Percentage(26.0)),
-                            slot("chat", SlotConstraint::Percentage(74.0)),
+                            /* **回落的 grid 必须与真链投影同形**（2026-12-11 实测）：
+                             * 这里过去把 74% 给了 `chat`（输入行），而记录面板是 `conversation` 槽 ——
+                             * 于是**上游一不可达**（正是最需要看得见记录的时候）记录面板整个消失：
+                             * `snapshot` 读数 `Slot active nodes: chat / sidebar` 里没有 conversation，
+                             * 屏上只剩一个写着 `[ Dialogue ]` 的空框。 */
+                            slot("conversation", SlotConstraint::Percentage(74.0)),
                         ],
                     },
+                    slot("chat", SlotConstraint::FixedLines(3)),
                     /* 计划（`{"calls":[…]}`）**归这里**，不进对话记录 —— 一事实两处表达，各归其位。 */
                     slot("trajectory", SlotConstraint::FixedLines(4)),
                 ],
@@ -203,9 +209,20 @@ fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> ce
         "semantic_tree": serde_json::to_value(snap.semantic_tree()).unwrap_or_default(),
     }))
     .expect("snapshot wire 往返");
+    /* **记录面板**（2026-12-11）：`id=history` 是渲染器记录面板钩子认的名字
+     * （`renderer.rs` 在 `TextPanel` 分支之前拦下它），内容 `{"history": true}` 是那个钩子的契约。
+     * 回落路径没有它 = 用户在上游抖动时**看不到任何对话**。 */
+    let mut history = IntentApplier::node(
+        "history",
+        NodeType::TextPanel,
+        "对话",
+        serde_json::json!({ "history": true }),
+    );
+    IntentApplier::set_slot_binding(&mut history, Some("conversation".into()));
     IntentApplier::push_node(&mut snap, guarded);
     IntentApplier::push_node(&mut snap, tree);
     IntentApplier::push_node(&mut snap, chat);
+    IntentApplier::push_node(&mut snap, history);
     /* **夹具自报身份**（2026-12-10）：没有这个标记时，"我在跑夹具还是真链"只能靠推断，
      * 而本周两次假绿都源于这个推断错了。真链的 projection.metrics 没有 `fixture` 键。 */
     serde_json::from_value::<cellrix_protocol::SemanticSnapshot>(serde_json::json!({

@@ -1284,3 +1284,39 @@ msgs=64  一帧 ≈ 4.05ms     ← 与 24 同（多出来的不画）
 
 **将来若做，优先形状**：不是"缓存每条的行"，而是**把记录区按消息切成独立子区**（结构分层）——
 那样"只重画最后一条"是**几何的后果**，不是缓存的后果。这条留给 P4。
+
+### I.10 回落路径（上游不可达）丢了记录面板（2026-12-11 · 已修 + 判据）
+
+I.7/I.8 只处理了"夹具链没有记录面板"。同日实测发现**回落路径**同样没有，而且更严重——
+那正是最需要看得见记录的时刻（上游抖动 = 用户不知道刚才问了什么）。
+
+**读法**（不需要活链，端口关着即可）：
+
+```
+ANAPHASE_ENDPOINT=http://127.0.0.1:59999 \
+  cargo run -p cellrix-cli -- snapshot --mode stdio --exec target/debug/live-agent
+```
+
+修前 `Slot active nodes: chat / sidebar`——**没有 `conversation`**，节点数 3，屏上只剩一个 `[ Dialogue ]` 空框。
+根因：`live-agent` 的**回落 grid** 与真链投影不同形——真链把右列给 `conversation`（记录），回落把右列给了 `chat`（输入行）。
+
+**修**：回落 grid 与真链同形（`middle{sidebar 26% | conversation 74%}` + `chat` 3 行 + `trajectory` 4 行），
+并补 `history` 节点（`id=history`，`content={"history": true}`，槽位 `conversation`）。
+
+**判据**：`cli/tests/fallback_keeps_the_record_panel.rs`（CI 常跑，无活链）
+— ① `conversation: history` 且 `history -> ` 有矩形；② `chat: chat_1` 仍在（不许"修好记录却打不了字"）。
+
+```
+M-1 回落 grid 退回 chat 列   ⇒ ①红
+M-2 不推 history 节点        ⇒ ①红
+M-3 去掉 chat 行             ⇒ ②红
+```
+
+**一条重要的量具边界**（实测）：`[chat-geom]` 对账口**看不出这个缺陷**——M-1 下它照样报 `AGREE`，
+因为记录区内部的几何自洽。槽位放错是对账口**管不到**的量。⇒ 槽位类判据只能用槽位读数，不能拿对账口的绿代替。
+
+**同时测到的两处静默降级**（未修，具名）：
+
+1. 未绑定/无槽的节点会被布局**塞进 `sidebar`**（M-1 下 `sidebar: history`，会话树被挤到下半）——静默降级，屏上没有说明；
+2. `snapshot` 读数 `Focus: guarded_1`，而该节点被 `when` 条件挡下、本帧**不可见**（节点数 3）：
+   焦点落在看不见的节点上。这条是下一格的候选（判据形状：焦点 id 必须 ∈ 本帧可见节点集）。
