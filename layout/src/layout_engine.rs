@@ -237,6 +237,19 @@ impl LayoutEngine {
             /* **横向**等分（2026-12-04 件庚·格 1 纠偏）：owner 的「物理上同行、被框隔开」是
              * 同一 y 行、左右并排（不同 x、同 y、同 height）。上一版切的是高度（上下堆叠），
              * 方向反了 —— 夹具自证同行必须 `y` 相等。宽度按 n 切，最后一块吃余数，总宽不变。 */
+            /* **侧栏纵向切分**（2026-12-11）：侧栏里的节点是"列表类"（会话、状态、账本），
+             * 横向切会把每块压成几列宽 ⇒ 读不了。**按内容性质切**：侧栏竖切，其余横切。 */
+            if slot_id == "sidebar" {
+                let base_h = slot_rect.height / n;
+                let rem_h = slot_rect.height % n;
+                let h = base_h + u16::from(idx + 1 == n) * rem_h;
+                let y = slot_rect.y + idx * base_h;
+                node_rects.push((
+                    node_id.clone(),
+                    LayoutRect { x: slot_rect.x, y, width: slot_rect.width, height: h },
+                ));
+                continue;
+            }
             let base_w = slot_rect.width / n;
             let rem_w = slot_rect.width % n;
             let w = base_w + u16::from(idx + 1 == n) * rem_w;

@@ -97,6 +97,47 @@ async fn upstream_bundle(
     Some((proj.get("semantic_tree")?.clone(), proj.get("metrics").cloned().unwrap_or_default(), manifest))
 }
 
+/// 拉 `/v1/sessions` 的最近 N 条（**事实单源在 anaphase**，本地不缓存）。
+async fn fetch_sessions(endpoint: &str, n: usize) -> Vec<String> {
+    let Ok(v) = reqwest::get(format!("{endpoint}/v1/sessions"))
+        .await
+        .and_then(|r| r.error_for_status())
+    else { return Vec::new() };
+    let Ok(json) = v.json::<serde_json::Value>().await else { return Vec::new() };
+    if std::env::var("CELLRIX_SESS_TRACE").is_ok() {
+        let n = json.get("periods").and_then(|p| p.as_array()).map(|a| a.len()).unwrap_or(0);
+        eprintln!("[sessions] 拉到 {n} 条");
+    }
+    json.get("periods")
+        .and_then(|p| p.as_array())
+        .map(|arr| {
+            arr.iter()
+                .take(n)
+                .map(|p| {
+                    let preview = p.get("preview").and_then(|x| x.as_str()).unwrap_or("");
+                    let id = p.get("period_id").and_then(|x| x.as_str()).unwrap_or("");
+                    format!("{} {}", &id[..id.len().min(13)], preview.chars().take(24).collect::<String>())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn snapshot_with_sessions(turn: u64, plan: &str, model: &str, memory: &str, tools: &str, sessions: &[String]) -> cellrix_protocol::SemanticSnapshot {
+    let mut snap = snapshot(turn, plan, model, memory, tools);
+    if !sessions.is_empty() {
+        let mut n = IntentApplier::node(
+            "sessions",
+            NodeType::StateTree,
+            "会话",
+            serde_json::json!({ "branches": sessions }),
+        );
+        IntentApplier::set_slot_binding(&mut n, Some("sidebar".into()));
+        IntentApplier::push_node(&mut snap, n);
+    }
+    snap
+}
+
 fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> cellrix_protocol::SemanticSnapshot {
     let mut snap = IntentApplier::snapshot("ready");
     let mut tree = IntentApplier::node(
@@ -525,7 +566,21 @@ async fn main() -> Result<()> {
                 }),
             );
             match snap {
-                Ok(s) => (m.clone(), Some(s)),
+                Ok(mut s) => {
+                    /* **会话列表也进真链快照**（2026-12-11）：否则真链模式下侧栏看不到可选的会话。 */
+                    let sessions = fetch_sessions(&endpoint, 8).await;
+                    if !sessions.is_empty() {
+                        let mut n = IntentApplier::node(
+                            "sessions",
+                            NodeType::StateTree,
+                            "会话",
+                            serde_json::json!({ "branches": sessions }),
+                        );
+                        IntentApplier::set_slot_binding(&mut n, Some("sidebar".into()));
+                        IntentApplier::push_node(&mut s, n);
+                    }
+                    (m.clone(), Some(s))
+                }
                 Err(e) => {
                     eprintln!("Warning: upstream projection unusable ({e}); fixture in use");
                     (None, None)
@@ -546,7 +601,8 @@ async fn main() -> Result<()> {
      * （表现为"账本面板声明了却没上屏"，而 `[layout]` 对账显示它在真帧里明明有矩形）。
      * 真链在跑时，状态归 anaphase；这个进程只当桥，不再自己造快照。 */
     let real_chain = up_snapshot.is_some();
-    let first = up_snapshot.unwrap_or_else(|| snapshot(0, "", "", "", "[]"));
+    let sessions0 = fetch_sessions(&endpoint, 8).await;
+    let first = up_snapshot.unwrap_or_else(|| snapshot_with_sessions(0, "", "", "", "[]", &sessions0));
     write_msg(&writer, &AgentEvent::Snapshot(first)).await?;
 
     let beat = std::sync::Arc::clone(&writer);
