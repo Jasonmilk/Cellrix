@@ -122,3 +122,29 @@ Cellrix/main = 083c690031e527fd2442d69ce4d63f9426734b79
 - 上文「当轮锚点」`c49efc29…` 为**建档时**锚点，**保留为历史**；
 - 复查锚点（本轮）：`Cellrix/rs = 159c24de`（本文件后续追加皆以此为基线）。
 - 口径：**锚点逐轮重取，不覆写旧行**。
+
+## 六、B2 措辞落定：权威源在**代码侧**，文档只是派生物（2026-12-11）
+
+**三个箱子别指错**（上一版把"以 ADR-0015 为准"当答案，指错了箱子）：
+
+| 箱子 | 管什么 | 不管什么 |
+|---|---|---|
+| `ADR-0015` | **视觉令牌**（tokens / 组件只 `var()` / 拒框架） | 不管 DOM `id/class`、不管语义词表 |
+| `docs/dom-contract.md` | **DOM `id` / `class`**（由 `dom_contract_scan.py` 生成比对） | 不管节点类型词表 |
+| `ADR-0048.index` | **K11 装配层**词表（会话/装配相关） | 不管协议 `NodeType` |
+
+**正解（本轮落定）**：
+1. **权威源 = 代码侧 `NodeType` + 唯一词表函数**（`protocol/src/snapshot.rs` 的枚举 + 降级路径）；
+2. **文档是派生物**：`docs/spec/contract.md` 应从代码**抽取生成**，不得手写第二份；
+3. **人（owner）是 Accountable**：加词/删词/改义由人裁，代码是事实、文档是投影。
+
+**当前状态**：`tools/docs_vocab_readout.py` 只**报数**（rc 恒 0）；
+接成红门（`docs_vocab_equals_code_vocab`）属 **②**，接线前须先处理两件：
+① `doc_only` 里 `node_type` 是**表格列名非词表词**（需分列，否则门永久红）；
+② `code_only` 16 项需 owner 决定"补文档"还是"承认文档只覆盖子集"。
+
+**可复现**（不存 sha，按 `README.md:8`「要读数跑命令」）：
+```
+git ls-remote https://github.com/Jasonmilk/Cellrix.git refs/heads/rs
+python3 tools/docs_vocab_readout.py
+```
