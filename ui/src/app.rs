@@ -56,6 +56,8 @@ pub struct App {
     /// **思考内容尾部**（2026-12-10）：用户要看到"在想什么"，不是"数了多少块"。
     /// 只留尾部（不截断语义，只截长度），完整轨迹仍在上游/事件流里。
     pub thinking_tail: String,
+    /// 最后一次收到思考块的时刻（用于**按需折叠**：静默 2 秒即收起）。
+    pub last_think_at: std::time::Instant,
     /// 上一帧的差分读数（出现/消失），状态栏用。
     pub frame_diff: (usize, usize),
     /// **agent 声明的 manifest**（2026-12-06）：布局引擎要靠它拿到 `layout_hints.grid`。
@@ -307,6 +309,7 @@ impl App {
             last_node_ids: Vec::new(),
             thinking_chunks: 0,
             thinking_tail: String::new(),
+            last_think_at: std::time::Instant::now(),
             frame_diff: (0, 0),
             event_rx,
             key_rx,
@@ -569,6 +572,9 @@ impl App {
                         {
                             /* 思考流：**不进对话**，只计数（读数在状态栏 `[think:N]`）。 */
                             self.thinking_chunks += 1;
+                            // 新一轮开始思考 ⇒ **展开**（按需：只在有过程时占高度）
+                            self.renderer.process_collapsed = false;
+                            self.last_think_at = std::time::Instant::now();
                             self.thinking_tail.push_str(&delta);
                             if self.thinking_tail.chars().count() > 160 {
                                 let t: String = self.thinking_tail.chars().rev().take(160).collect();
@@ -847,6 +853,13 @@ impl App {
              * 读到 == 1 ⇒ 根本没再进绘制段。 */
             if std::env::var("CELLRIX_DRAW_TRACE").is_ok() {
                 eprintln!("[draw] think={} draw_count={}", self.thinking_chunks, draw_count);
+            }
+            /* **按需折叠**：思考静默 2 秒 ⇒ 过程带收起（不靠"轮结束"事件，
+             * 因为那要跨层传状态；静默本身就是"这轮说完了"的可靠读数）。 */
+            if !self.renderer.process_collapsed
+                && self.last_think_at.elapsed() > std::time::Duration::from_secs(2)
+            {
+                self.renderer.process_collapsed = true;
             }
             terminal.draw(|f| {
                 let size = f.size();

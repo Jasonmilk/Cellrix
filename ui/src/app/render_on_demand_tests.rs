@@ -259,6 +259,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         last_node_ids: Vec::new(),
         thinking_chunks: 0,
         thinking_tail: String::new(),
+        last_think_at: std::time::Instant::now(),
         frame_diff: (0, 0),
         transport: Box::new(NullTransport),
         renderer: crate::Renderer::new(),

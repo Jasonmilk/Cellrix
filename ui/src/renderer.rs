@@ -47,6 +47,9 @@ pub struct Renderer {
     /// **过程带滚动偏移**（2026-12-10）：距底部行数（0 = 贴底）。
     /// 视图状态放渲染器（不是 `AppState`）：它只影响"画哪几行"，不进事实层。
     pub process_scroll: u16,
+    /// **过程带是否折叠**（2026-12-10 · 按需）：一轮结束 ⇒ 收成 1 行摘要；
+    /// 新一轮开始时展开。`verbose` 档（策略表）不折叠。
+    pub process_collapsed: bool,
     last_rect: std::collections::HashMap<String, (u16, u16, u16, u16)>,
     prev_cells: Vec<ratatui::buffer::Cell>,
     prev_area: (u16, u16),
@@ -75,6 +78,7 @@ impl Renderer {
             last_blocks: std::collections::HashMap::new(),
             blocks_repainted: 0,
             process_scroll: 0,
+            process_collapsed: true,
             last_rect: std::collections::HashMap::new(),
             prev_cells: Vec::new(),
             prev_area: (0, 0),
@@ -269,6 +273,16 @@ impl Renderer {
                                             .lines()
                                             .collect();
                                         let total = lines.len() as u16;
+                                        /* **折叠态只画 1 行摘要**（最新一行），省下的高度还给阅读区。 */
+                                        if self.process_collapsed {
+                                            let last = lines.last().copied().unwrap_or("");
+                                            let para = ratatui::widgets::Paragraph::new(last.to_string())
+                                                .block(ratatui::widgets::Block::default()
+                                                    .borders(ratatui::widgets::Borders::ALL)
+                                                    .title(format!(" {} · 已折叠 ", node.label())));
+                                            Widget::render(para, area, buffer);
+                                            continue;
+                                        }
                                         let h = area.height.saturating_sub(2).max(1);
                                         let (a, b) =
                                             crate::presentation::process_window(total, self.process_scroll, h);
