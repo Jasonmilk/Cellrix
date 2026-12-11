@@ -1393,3 +1393,33 @@ ANAPHASE_ENDPOINT=http://127.0.0.1:59999 cellrix-cli snapshot --mode stdio --exe
 按"能靠结构消灭的不留冗余"，把它删了；现在每道过滤都有能红它的用例（删唯一那道 ⇒ 2 红）。
 
 **修后读数**（同一命令）：`Focus: chat_1`——可见节点，且与 TUI 同一决议。
+
+### I.13 订正 I.10 的一处**我写错的判断**（2026-12-11 · append-only，不改上文）
+
+I.10 的"同时测到的两处静默降级"第 ①条我写成：
+
+> 未绑定/无槽的节点会被布局**塞进 `sidebar`**……**屏上无说明**
+
+**后半句是错的**。实测（把回落 grid 退回旧形、跑真终端读数）：
+
+```
+[layout:1 unbound]      ← 状态栏确实打出来了（1 次）；恢复正确 grid 后不再出现
+```
+
+`LayoutEngine::assign_nodes_to_slots` 早就在**绑定了但槽位不存在**时 `unbound.push(id)`，
+`ui` 侧 `unbound_marker(n)` 也在状态栏画 `[layout:N unbound]`（红色）。所以：
+
+- **落位仍是"猜的"**（TextPanel → `main` → 第一个槽）——这是**设计如此**（`layout/tests` 的
+  `a_binding_to_a_missing_slot_is_reported_not_swallowed` 写明「回落行为不变，但"没放对地方"要看得见」）；
+- **"猜"这件事本身有标记**，不是静默。
+
+⇒ 我上轮把"落位靠猜"读成了"没有任何说明"，把一个**已具名**的行为写成了缺陷。订正为：**本条不是缺陷**。
+
+**顺手补的那条用例**（原来缺"记名 → 上屏"这一段整链，只有两端的单点覆盖）：
+
+- `a_binding_to_a_missing_slot_is_reported_in_the_status_bar`（正）
+- `nothing_unbound_means_no_marker`（反）
+
+变异真跑：状态栏不画标记 ⇒ 正例红；`unbound_marker` 恒 `None` ⇒ 正例红；恒 `Some` ⇒ 反例红。
+
+**还留着的一条真缺口**（I.10 第 ②条，未修）：焦点原先会落在被 `when` 挡下的节点上 —— 那一条已在 I.12 修掉并钉住。

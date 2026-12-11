@@ -1268,3 +1268,64 @@ async fn every_status_marker_stays_fully_visible() {
         text.matches("think").count()
     );
 }
+
+/* ── 「绑定落空」必须上屏（2026-12-11） ──
+ *
+ * 链有三段：布局记名（`unbound_nodes`，`layout/tests` 已盖）→ 渲染器暴露（`Renderer::unbound_nodes`）
+ * → 状态栏画标记（`unbound_marker`，单函数已盖）。**中间段与整链没有用例**
+ * ——而这次是靠真终端读数才确认它确实在跑（M-1 下屏上出现 `[layout:1 unbound]`）。
+ * 下面两向把整链钉进 CI：有落空 ⇒ 出标记；没落空 ⇒ 不出现。
+ */
+#[tokio::test]
+async fn a_binding_to_a_missing_slot_is_reported_in_the_status_bar() {
+    use cellrix_protocol::{IntentApplier, NodeType};
+    let (mut app, etx, _ktx) = test_app();
+    let mut snap = IntentApplier::snapshot("ready");
+    let mut bad = IntentApplier::node(
+        "n_bad",
+        NodeType::TextPanel,
+        "Panel",
+        serde_json::json!({ "text": "body" }),
+    );
+    IntentApplier::set_slot_binding(&mut bad, Some("no_such_slot".into()));
+    IntentApplier::push_node(&mut snap, bad);
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(snap)).await.unwrap();
+        settle().await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let ctr = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let backend = RecordingBackend::new(90, 24, ctr);
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+    let bar: String = terminal
+        .backend()
+        .snapshots
+        .last()
+        .map(|cells| cells.iter().map(|c| c.symbol()).collect())
+        .unwrap_or_default();
+    assert!(bar.contains("[layout:1 unbound]"), "绑定落空必须在状态栏说出来；屏上为：{bar}");
+}
+
+#[tokio::test]
+async fn nothing_unbound_means_no_marker() {
+    let (mut app, etx, _ktx) = test_app();
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+        settle().await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let ctr = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let backend = RecordingBackend::new(90, 24, ctr);
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+    let bar: String = terminal
+        .backend()
+        .snapshots
+        .last()
+        .map(|cells| cells.iter().map(|c| c.symbol()).collect())
+        .unwrap_or_default();
+    assert!(!bar.contains("unbound"), "没有落空就不许画标记；屏上为：{bar}");
+}
