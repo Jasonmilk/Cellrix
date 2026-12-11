@@ -64,6 +64,9 @@ jobs:
         run: cargo test -p cellrix-ui --lib grid -- --nocapture
       - name: P0.5 · &mut self 驻留（判红：同一 renderer 两次渲染网格不同）
         run: cargo test -p cellrix-ui --lib render_twice_produces_an_identical_grid
+      - name: 词表 · 契约文档不得残留已删词，且必须带子集声明（判红：①a>0 或缺声明）
+        run: python3 tools/docs_vocab_readout.py --check
+
       - name: P0b · 重放确定性（判红；无 tape ⇒ rc=4 记 notice）
         run: |
           set +e
