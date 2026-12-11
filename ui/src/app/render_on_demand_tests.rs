@@ -261,6 +261,8 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         thinking_tail: String::new(),
         last_think_at: std::time::Instant::now(),
         view_mode: crate::presentation::ViewMode::Standard,
+        current_width: 0,
+        current_height: 0,
         frame_diff: (0, 0),
         transport: Box::new(NullTransport),
         renderer: crate::Renderer::new(),

@@ -60,6 +60,9 @@ pub struct App {
     pub last_think_at: std::time::Instant,
     /// 视图档位（来自配置，缺省 standard）；**折叠等能力只经策略表读**。
     pub view_mode: crate::presentation::ViewMode,
+    /// 最近一帧的可用尺寸（只为**断点**与状态栏报数；不进事实层）。
+    pub current_width: u16,
+    pub current_height: u16,
     /// 上一帧的差分读数（出现/消失），状态栏用。
     pub frame_diff: (usize, usize),
     /// **agent 声明的 manifest**（2026-12-06）：布局引擎要靠它拿到 `layout_hints.grid`。
@@ -277,6 +280,33 @@ impl App {
         self.state.set_intent_sink(v);
     }
 
+/// 状态栏的断点报数（纯函数）：该尺寸下被隐藏的 zone 名，空 ⇒ 不显示。
+fn breakpoint_note_for(w: u16, h: u16) -> Option<String> {
+    let hidden = crate::presentation::hidden_zones(crate::presentation::breakpoint(w, h));
+    (!hidden.is_empty()).then(|| format!("[zones:{}] ", hidden.join(",")))
+}
+
+/// **按断点裁剪 manifest 的 grid**（附录 Q）：只去掉"该档不出现"的行，其它原样。
+fn adapt_manifest(
+    m: &cellrix_protocol::CapabilityManifest,
+    hidden: &[&str],
+) -> cellrix_protocol::CapabilityManifest {
+    let mut out = m.clone();
+    if hidden.is_empty() {
+        return out;
+    }
+    if let Some(h) = out.layout_hints.as_mut() {
+        if let Some(g) = h.grid.as_mut() {
+            g.rows.retain(|r| !hidden.contains(&r.id.as_str()));
+            // 嵌套列同样处理（sidebar 在 middle 的 columns 里）
+            for row in g.rows.iter_mut() {
+                row.columns.retain(|c| !hidden.contains(&c.id.as_str()));
+            }
+        }
+    }
+    out
+}
+
     pub async fn new(mut transport: Box<dyn CapTransport>) -> Result<Self, UiError> {
         let (manifest, raw_stream) = transport.connect().await?;
         let (health_tx, health_rx) = mpsc::channel::<Vec<(String, bool)>>(8);
@@ -313,6 +343,8 @@ impl App {
             thinking_tail: String::new(),
             last_think_at: std::time::Instant::now(),
             view_mode: crate::presentation::view_mode_from_env().0,
+            current_width: 0,
+            current_height: 0,
             frame_diff: (0, 0),
             event_rx,
             key_rx,
@@ -922,12 +954,19 @@ impl App {
                         input_active: self.state.chat_focused(),
                         scroll: self.chat_scroll,
                     };
+                    /* **断点适配**（2026-12-10 · 附录 Q）：同一份 grid，按当前宽高**去掉该档不出现的行**。
+                     * 不写第二套布局；被去掉的 zone 由状态栏报数（隐藏可数）。 */
+                    let bp = crate::presentation::breakpoint(main_area.width, main_area.height);
+                    let hidden = crate::presentation::hidden_zones(bp);
+                    let effective_manifest = Self::adapt_manifest(&self.manifest, hidden);
+                    self.current_width = main_area.width;
+                    self.current_height = main_area.height;
                     #[cfg(test)]
                     {
                         self.render_calls += 1; // 强度分项：每调用一次 render 计一次
                     }
                     match self.renderer.render(
-                        f, snap, Some(&self.manifest), (main_area.width, main_area.height), &self.state.focus_manager(),
+                        f, snap, Some(&effective_manifest), (main_area.width, main_area.height), &self.state.focus_manager(),
                         self.state.active_slot_nodes().clone(), zen_node_id.as_deref(),
                         self.state.cockpit(),
                         self.state.mouse_capture(),
@@ -978,6 +1017,7 @@ impl App {
                  * anaphase：有投影=绿；配了但还没数据=黄；出错=红。
                  * tuck：有审计条目=蓝（签名/凭据链在位）；配了没数据=黄；错误=红。
                  * mind：本轮记忆摘要含 nodes ⇒ 绿；明确 unreachable ⇒ 红；否则灰（没配）。 */
+                let status_bp_note = Self::breakpoint_note_for(self.current_width, self.current_height);
                 let mut status_spans = vec![ratatui::text::Span::raw(" ")];
                 {
                     use crate::widgets::lights::Lamp;
@@ -1039,6 +1079,12 @@ impl App {
                     status_spans.push(ratatui::text::Span::styled(
                         m,
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(97, 175, 239)),
+                    ));
+                }
+                if let Some(n) = &status_bp_note {
+                    status_spans.push(ratatui::text::Span::styled(
+                        n.clone(),
+                        ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(229, 192, 123)),
                     ));
                 }
                 if self.thinking_chunks > 0 {
