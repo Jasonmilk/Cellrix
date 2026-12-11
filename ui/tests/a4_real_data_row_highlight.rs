@@ -105,6 +105,8 @@ fn the_selected_session_row_is_filled_on_real_data() {
             differing += 1;
         }
     }
+    /* `/2` 的依据：宽字符使**一半的格是占位**（不参与比较），
+     * 所以"真被画过的格"数量上限约等于 `node_w/2`；低于此值说明截图或布局异常，判据不可信。 */
     assert!(checked >= node_w as usize / 2, "该行被画的格太少（{checked}），判据不可信");
     assert_eq!(
         differing, checked,

@@ -1276,6 +1276,26 @@ fn adapt_manifest(
                         Some(&chat_state),
                     ) {
                         Ok(layout_output) => {
+                            /* **样式导出（真终端判据用）**（2026-12-11）：旧 dump 只导出
+                             * input_box 区域、且只取符号 ⇒ 读不到侧栏选中行、看不出 `bg`。
+                             * 本帧画完后按会话节点矩形导出每行背景与 `▶` 状态。 */
+                            if std::env::var("CELLRIX_DUMP_STYLES").is_ok() {
+                                match self.renderer.sessions_rect() {
+                                    None => eprintln!("[styles] 无会话节点矩形"),
+                                    Some(r) => {
+                                        let buf = f.buffer_mut();
+                                        let bw = buf.area.width as usize;
+                                        for y in r.y..r.y + r.height {
+                                            let cells: Vec<String> = (r.x..r.x + r.width)
+                                                .map(|x| format!("{:?}", buf.content()[(y as usize) * bw + x as usize].bg))
+                                                .collect();
+                                            let uniq: std::collections::BTreeSet<&String> = cells.iter().collect();
+                                            let arrow = (r.x..r.x + r.width).any(|x| buf.content()[(y as usize) * bw + x as usize].symbol() == "▶");
+                                            eprintln!("[styles] y={y} distinct_bg={} arrow={arrow}", uniq.len());
+                                        }
+                                    }
+                                }
+                            }
                             /* **布局对账口**（2026-12-10）：`CELLRIX_DEBUG_LAYOUT=1` 时把三样同时打出来
                              * —— 实际收到的槽位、实际分配的几何、被条件挡下的节点。
                              * 有它才能回答"声明了却没上屏"到底断在哪一层（槽位？几何？渲染？）。 */

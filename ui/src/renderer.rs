@@ -113,6 +113,13 @@ impl Renderer {
     }
 
     /// 被出现条件挡下的节点（给状态栏报数用）。**隐藏而不计数 = 静默丢弃**。
+    /// 会话节点的矩形（真终端判据用；没有 ⇒ None）。
+    pub fn sessions_rect(&self) -> Option<ratatui::layout::Rect> {
+        self.last_layout.as_ref()?.node_rects.iter().find(|(id, _)| id == "sessions").map(|(_, r)| {
+            ratatui::layout::Rect::new(r.x, r.y, r.width, r.height)
+        })
+    }
+
     pub fn hidden_nodes(&self) -> &[String] {
         self.last_layout.as_ref().map(|l| l.hidden_nodes.as_slice()).unwrap_or(&[])
     }
