@@ -328,6 +328,19 @@ async fn answer(
              * 答案在收尾帧的 `reply` 里 ⇒ **只把 reply 上屏**，按块发以保留打字感。 */
             if let Some(delta) = delta_of(line.trim_end()) {
                 full.push_str(&delta);
+                /* **答案流**（2026-12-10 实测：上游确实在流 —— 73 帧里 16 帧答案非空）。
+                 * 之前只拼进 `full`，等到收尾才一次性发 ⇒ 用户看到"跑完才给"。
+                 * 现在逐块转发；收尾的权威回复仍会**覆盖**最后一条（既有合并规则），不会重复。 */
+                if !delta.is_empty() {
+                    let _ = write_msg(
+                        w,
+                        &AgentEvent::TextMessageContent {
+                            message_id: "stream".into(),
+                            delta: delta.clone(),
+                        },
+                    )
+                    .await;
+                }
                 /* **思考流：只做管道**（2026-12-10 · 六流盘点步骤 1）。
                  * 上游本来就是真流（边生成边发）⇒ 这里**原样转发**，用独立 `message_id`
                  * 让消费端能把它与答案分开（`thinking` ≠ 对话正文）。

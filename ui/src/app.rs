@@ -634,8 +634,27 @@ fn adapt_manifest(
                             if std::env::var("CELLRIX_THINK_TRACE").is_ok() {
                                 eprintln!("[tui-text] id={} len={}", message_id, delta.len());
                             }
-                            // 正文**进记录**（不再空实现）；状态栏仍不逐 delta 刷
+                            // 正文**进记录**；状态栏仍不逐 delta 刷
                             reliability_dirty = true;
+                            /* **没有 Helix 记录就先建一条**（2026-12-10 实测）：
+                             * `append_stream_delta` 只往"最后一条 Helix"追加；若还没有，
+                             * 答案流的块会被**静默丢弃** —— 用户看到的是"跑完才给"。 */
+                            if self
+                                .state
+                                .chat_history()
+                                .last()
+                                .map(|e| e.who != crate::app::state::ChatWho::Helix)
+                                .unwrap_or(true)
+                            {
+                                crate::app::writers::push_chat_entry(
+                                    &mut self.state,
+                                    crate::app::state::ChatEntry {
+                                        who: crate::app::state::ChatWho::Helix,
+                                        ts: crate::app::handler::now_hhmm(),
+                                        text: String::new(),
+                                    },
+                                );
+                            }
                             crate::app::writers::append_stream_delta(&mut self.state, &delta);
                         }
                         Some(AgentEvent::TextMessageEnd { message_id }) => {
