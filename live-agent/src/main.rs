@@ -621,6 +621,13 @@ async fn main() -> Result<()> {
             &writer, &plan, &model_slot, &job_slot, &mem_slot, &think_slot, &tools_slot, &endpoint, &message, turn, prev_job.as_deref(),
         )
         .await;
+        /* **本轮流式到此为止**（2026-12-11）：发一个 End 给视图，
+         * 它据此丢弃"晚到的块"——否则那些块会追加到已定稿的回复后面，同一段话出现两遍。 */
+        let _ = write_msg(
+            &writer,
+            &AgentEvent::TextMessageEnd { message_id: "stream".into() },
+        )
+        .await;
         let resp = match answer {
             Ok(text) => ActionResponse::Success { message: text },
             Err(e) => ActionResponse::Failure { error: format!("anaphase: {e}"), recoverable: true },

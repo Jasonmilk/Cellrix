@@ -68,6 +68,9 @@ pub struct App {
     /// 思考区展开态与滚动（视图状态；`alt+t` 切换）。
     pub think_expanded: bool,
     pub think_scroll: u16,
+    /// 本轮的流式是否已终结（收到权威回复后置真）：**晚到的 delta 必须丢弃**，
+    /// 否则会追加到已定稿的那条后面 ⇒ 同一段话出现两遍（2026-12-11 实测）。
+    pub stream_closed: bool,
     /// 上一帧的差分读数（出现/消失），状态栏用。
     pub frame_diff: (usize, usize),
     /// **agent 声明的 manifest**（2026-12-06）：布局引擎要靠它拿到 `layout_hints.grid`。
@@ -353,6 +356,7 @@ fn adapt_manifest(
             force_all_zones: false,
             think_expanded: false,
             think_scroll: 0,
+            stream_closed: false,
             frame_diff: (0, 0),
             event_rx,
             key_rx,
@@ -635,6 +639,10 @@ fn adapt_manifest(
                                 eprintln!("[tui-text] id={} len={}", message_id, delta.len());
                             }
                             // 正文**进记录**；状态栏仍不逐 delta 刷
+                            if self.stream_closed {
+                                // 权威回复已定稿 ⇒ 晚到的块丢弃（否则正文重复）。
+                                continue;
+                            }
                             reliability_dirty = true;
                             /* **没有 Helix 记录就先建一条**（2026-12-10 实测）：
                              * `append_stream_delta` 只往"最后一条 Helix"追加；若还没有，
@@ -656,6 +664,13 @@ fn adapt_manifest(
                                 );
                             }
                             crate::app::writers::append_stream_delta(&mut self.state, &delta);
+                        }
+                        Some(AgentEvent::TextMessageEnd { message_id })
+                            if message_id == "stream" || message_id == "thinking" =>
+                        {
+                            /* 本轮流式结束 ⇒ **晚到的块一律丢弃**（2026-12-11 实测：正文重复）。 */
+                            self.stream_closed = true;
+                            reliability_dirty = true;
                         }
                         Some(AgentEvent::TextMessageEnd { message_id }) => {
                             reliability_dirty = true;
@@ -698,6 +713,15 @@ fn adapt_manifest(
                     match key_event {
                         Some(crossterm::event::Event::Key(key)) => {
                             if key.kind == crossterm::event::KeyEventKind::Press {
+                                /* **新一轮开始**（2026-12-11 实测）：清掉上一轮的流式状态与思考残留——
+                                 * 否则"不在?"会显示上一轮的 Think 行，晚到的块也会追加到旧回复后面（正文重复）。 */
+                                if key.code == crossterm::event::KeyCode::Enter
+                                    && !self.state.input_buffer().trim().is_empty()
+                                {
+                                    self.stream_closed = false;
+                                    self.thinking_tail.clear();
+                                    self.thinking_chunks = 0;
+                                }
                                 /* P2-2/P2-1：先按 keymap 数据解析动作；代码只认动作名。
                                  * `handled` 的键（上一轮 Ctrl+E 切视图 / Tab 切模式；**本轮新增 F3 焦点框**）
                                  * 都改可见状态（`active_view` / `interaction_mode` / `last_response`）
