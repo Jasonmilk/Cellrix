@@ -114,6 +114,18 @@ impl Renderer {
         self.last_layout.as_ref().map(|l| l.hidden_nodes.as_slice()).unwrap_or(&[])
     }
 
+    /// 点击落在某节点内时的**行号**（0-based，减去边框）——供列表类节点做选择。
+    pub fn row_index_in_node(&self, node_id: &str, row: u16) -> Option<usize> {
+        let layout = self.last_layout.as_ref()?;
+        let (_, rect) = layout.node_rects.iter().find(|(id, _)| id == node_id)?;
+        // 顶部边框占 1 行；内容行从 rect.y+1 开始
+        let top = rect.y.saturating_add(1);
+        if row < top || row >= rect.y + rect.height.saturating_sub(1) {
+            return None;
+        }
+        Some((row - top) as usize)
+    }
+
     pub fn hit_test(&self, col: u16, row: u16) -> Option<String> {
         let layout = self.last_layout.as_ref()?;
         for (node_id, rect) in &layout.node_rects {

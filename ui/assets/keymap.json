@@ -100,7 +100,7 @@
     },
     {
       "mode": "normal",
-      "chord": "alt+enter",
+      "chord": "alt+r",
       "action": "session_resume",
       "hint": "继续所选会话"
     }

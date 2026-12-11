@@ -690,14 +690,6 @@ async fn main() -> Result<()> {
             .and_then(|v| v.as_str())
             .unwrap_or_default()
             .to_string();
-        if message.trim().is_empty() {
-            write_msg(
-                &writer,
-                &ActionResponse::Failure { error: "empty message".into(), recoverable: true },
-            )
-            .await?;
-            continue;
-        }
         if req.action_id == "resume_session" {
             /* **继续某段会话**（2026-12-11）：把该 period 的 job_id 设为后续对话的锚点。
              * 依据：`/v1/sessions` 每个 period 都带 `job_id`；`/v1/chat` 带 `job_id` 即"继续"。 */
@@ -721,6 +713,14 @@ async fn main() -> Result<()> {
                     .await;
                 }
             }
+            continue;
+        }
+        if message.trim().is_empty() {
+            write_msg(
+                &writer,
+                &ActionResponse::Failure { error: "empty message".into(), recoverable: true },
+            )
+            .await?;
             continue;
         }
         eprintln!("[live-agent] 收到请求 action={} message={:?}", req.action_id, message.chars().take(20).collect::<String>());

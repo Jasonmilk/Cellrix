@@ -811,6 +811,9 @@ fn adapt_manifest(
                                         handled = true;
                                     }
                                     Some("session_resume") => {
+                                        if std::env::var("CELLRIX_KEY_TRACE").is_ok() {
+                                            eprintln!("[key] session_resume sel={:?}", self.session_sel);
+                                        }
                                         if let Some(idx) = self.session_sel {
                                             InputHandler::send_resume_session(
                                                 &mut self.transport, &self.req_map, idx,
@@ -958,6 +961,18 @@ fn adapt_manifest(
                             }
                         }
                         Some(crossterm::event::Event::Mouse(mouse)) => {
+                            /* **点击会话行即选中**（2026-12-11）：列表类节点必须能点，
+                             * 只给键盘快捷键等于逼用户记键位。 */
+                            if mouse.kind == crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left) {
+                                if let Some(id) = self.renderer.hit_test(mouse.column, mouse.row) {
+                                    if id == "sessions" {
+                                        if let Some(i) = self.renderer.row_index_in_node("sessions", mouse.row) {
+                                            let n = self.session_count();
+                                            if n > 0 && i < n { self.session_sel = Some(i); }
+                                        }
+                                    }
+                                }
+                            }
                             input_dirty = input_event_needs_draw(&crossterm::event::Event::Mouse(mouse));
                             if self.state.mouse_capture() {
                                 InputHandler::handle_mouse(&mut self.state, &mut self.renderer, mouse).await;
@@ -1248,6 +1263,12 @@ fn adapt_manifest(
                     status_spans.push(ratatui::text::Span::styled(
                         m,
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(97, 175, 239)),
+                    ));
+                }
+                if self.session_count() > 0 {
+                    status_spans.push(ratatui::text::Span::styled(
+                        "[会话: 点击行 或 alt+j/k 选 · alt+Enter 继续] ",
+                        ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(150, 150, 150)),
                     ));
                 }
                 if let Some(i) = self.session_sel {

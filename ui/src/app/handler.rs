@@ -675,7 +675,10 @@ impl InputHandler {
             parameters: serde_json::json!({ "index": index }),
             view_hash: None,
         };
-        let _ = Self::send_action_request(transport, req_map, req).await;
+        let r = Self::send_action_request(transport, req_map, req).await;
+        if std::env::var("CELLRIX_KEY_TRACE").is_ok() {
+            eprintln!("[key] resume sent -> {:?}", r.map(|a| format!("{a:?}")).map_err(|e| e.to_string()));
+        }
     }
 
     async fn send_action_request(
