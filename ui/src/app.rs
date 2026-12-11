@@ -638,6 +638,9 @@ fn adapt_manifest(
                              * 回答经历的一部分，不是旁边一块独立面板。 */
                             if self.lifecycles.accepts(crate::lifecycle::StreamKind::Tool) {
                                 self.lifecycles.open(crate::lifecycle::StreamKind::Tool);
+                                /* 工具块也要有落点：上一个分支（`TextMessageStart`）
+                                 * **不再**预先建空记录（F5），所以在这里按需建。 */
+                                crate::app::writers::ensure_helix_tail(&mut self.state);
                                 if let Some(last) = self.state.chat_history_mut().last_mut() {
                                     if last.who == crate::app::state::ChatWho::Helix {
                                         last.blocks.push_tool(&name, ok, 0);
@@ -650,11 +653,11 @@ fn adapt_manifest(
                          * delta 的累加语义由协议层 `AgentEvent::accumulate_text` 承担并被判据钉住（M-1 ②）。 */
                         Some(AgentEvent::TextMessageStart { message_id, .. }) => {
                             reliability_dirty = true;
-                            // 建一条**空的** Helix 记录，增量往里长（正文可见，而不是只有状态标记）
-                            crate::app::writers::push_chat_entry(
-                                &mut self.state,
-                                crate::app::state::ChatEntry::new(crate::app::state::ChatWho::Helix, crate::app::handler::now_hhmm(), String::new()),
-                            );
+                            /* **流开始 ≠ 说了一句话**（2026-12-11 · F5 余项）：这里过去先建一条
+                             * **空的**助手记录，然后才等增量。若本轮以失败告终（上游不可达 / 动作失败），
+                             * 这条空记录就留在对话里 —— 一个空气泡，而且让 `failure_status`
+                             * 把「有记录」当成「答案已由事件流提供」。现在只在**内容真的到了**时建
+                             * （`ensure_helix_tail`，思考/正文/工具三个分支共用）。 */
                             crate::app::writers::set_last_response(
                                 &mut self.state,
                                 Some(format!("[stream:{message_id}] …")),
@@ -678,22 +681,7 @@ fn adapt_manifest(
                             self.thinking_chunks += 1;
                             /* **思考先到也要有记录**（2026-12-11 实测）：思考块常比正文先到，
                              * 若只在正文分支建记录，先到的思考会被**静默丢弃**。 */
-                            if self
-                                .state
-                                .chat_history()
-                                .last()
-                                .map(|e| e.who != crate::app::state::ChatWho::Helix)
-                                .unwrap_or(true)
-                            {
-                                crate::app::writers::push_chat_entry(
-                                    &mut self.state,
-                                    crate::app::state::ChatEntry::new(
-                                        crate::app::state::ChatWho::Helix,
-                                        crate::app::handler::now_hhmm(),
-                                        "",
-                                    ),
-                                );
-                            }
+                            crate::app::writers::ensure_helix_tail(&mut self.state);
                             crate::app::writers::append_thinking_delta(&mut self.state, &delta);
                             // 新一轮开始思考 ⇒ **展开**（按需：只在有过程时占高度）
                             self.renderer.process_collapsed = false;
@@ -723,18 +711,7 @@ fn adapt_manifest(
                             /* **没有 Helix 记录就先建一条**（2026-12-10 实测）：
                              * `append_stream_delta` 只往"最后一条 Helix"追加；若还没有，
                              * 答案流的块会被**静默丢弃** —— 用户看到的是"跑完才给"。 */
-                            if self
-                                .state
-                                .chat_history()
-                                .last()
-                                .map(|e| e.who != crate::app::state::ChatWho::Helix)
-                                .unwrap_or(true)
-                            {
-                                crate::app::writers::push_chat_entry(
-                                    &mut self.state,
-                                    crate::app::state::ChatEntry::new(crate::app::state::ChatWho::Helix, crate::app::handler::now_hhmm(), String::new()),
-                                );
-                            }
+                            crate::app::writers::ensure_helix_tail(&mut self.state);
                             crate::app::writers::append_stream_delta(&mut self.state, &delta);
                         }
                         Some(AgentEvent::TextMessageEnd { message_id })

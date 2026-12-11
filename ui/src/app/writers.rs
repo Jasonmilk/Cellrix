@@ -114,6 +114,66 @@ pub fn failure_status(error: &str, recoverable: bool, stream_produced: bool) -> 
 
 pub fn push_chat_entry(state: &mut AppState, entry: super::state::ChatEntry) { state.chat_history_mut().push(entry); }
 
+/// **流式事件写进消息的唯一入口**（2026-12-11 · F5 余项）：末尾没有助手记录就先建一条。
+///
+/// 建记录的理由是内容无处可去（思考常比正文先到，工具结果也可以先到）；
+/// **不**在建记录的理由是「流开始了」——那就是一条空记录，
+/// 失败时它会留在对话里变成一个空气泡（F5 余项）。
+pub fn ensure_helix_tail(state: &mut AppState) {
+    let needs = state
+        .chat_history()
+        .last()
+        .map(|e| e.who != super::state::ChatWho::Helix)
+        .unwrap_or(true);
+    if needs {
+        push_chat_entry(
+            state,
+            super::state::ChatEntry::new(
+                super::state::ChatWho::Helix,
+                super::handler::now_hhmm(),
+                String::new(),
+            ),
+        );
+    }
+}
+
+/// **本轮是否真的答了**：末尾助手记录的**可见正文非空**。
+/// 空记录 / 只有思考 / 只有工具都不算——它们不是「答案已由事件流提供」。
+pub fn last_turn_has_answer_text(state: &AppState) -> bool {
+    state
+        .chat_history()
+        .last()
+        .map(|e| e.who == super::state::ChatWho::Helix && e.has_answer_text())
+        .unwrap_or(false)
+}
+
+/// **丢掉末尾的空助手记录**（返回是否丢掉）：失败不新增记录，也不留空记录。
+/// 只删「一个字都没说」的那条；有思考/工具/正文的记录一律不动（那是发生过的事实）。
+pub fn drop_blank_helix_tail(state: &mut AppState) -> bool {
+    let blank = state
+        .chat_history()
+        .last()
+        .map(|e| e.who == super::state::ChatWho::Helix && e.is_blank())
+        .unwrap_or(false);
+    if blank {
+        state.chat_history_mut().pop();
+    }
+    blank
+}
+
+/// **失败落点的唯一入口**（2026-12-11 · F5）：
+/// ① 判「答了没有」按**正文非空**（不是「有没有记录」）；
+/// ② 对话记录里**不留空助手记录**；
+/// ③ 失败信息**只进状态行**（不进正文：正文是模型说的话）。
+pub fn record_failure(state: &mut AppState, error: &str, recoverable: bool) {
+    let stream_produced = last_turn_has_answer_text(state);
+    drop_blank_helix_tail(state);
+    set_last_response(
+        state,
+        Some(failure_status(error, recoverable, stream_produced)),
+    );
+}
+
 /// Snapshot 到达时的**唯一焦点决议入口**（2026-12-03 · 焦点契约补缝）。
 ///
 /// 收口前这里散在 `app.rs`：`rebuild(focusable_ids, current_focus)` 从不读

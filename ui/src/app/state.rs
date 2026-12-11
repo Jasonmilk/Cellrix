@@ -32,6 +32,14 @@ impl ChatEntry {
 
     /// 追加思考增量。
     pub fn push_reasoning(&mut self, delta: &str) { self.blocks.push_reasoning(delta); }
+
+    /// **空记录**：一个字都没说（不是 `blocks.is_empty()`，见 `Blocks::has_content`）。
+    /// 空记录不该留在对话里：它会被画成一个空助手气泡，也会让 `failure_status`
+    /// 把「有一条记录」误读成「流已产出」。
+    pub fn is_blank(&self) -> bool { !self.blocks.has_content() }
+
+    /// **可见正文非空**：只有它才算「答案已由事件流提供」（思考/工具都不算答案）。
+    pub fn has_answer_text(&self) -> bool { !self.text().is_empty() }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

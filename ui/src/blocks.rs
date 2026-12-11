@@ -59,6 +59,19 @@ impl Blocks {
     pub fn len(&self) -> usize { self.0.len() }
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
+    /// **这条记录说了没有**（2026-12-11 · F5 余项）：正文/思考/工具**任一**非空即为有内容。
+    ///
+    /// 为什么不能直接用 `is_empty()`：`ChatEntry::new(_, _, "")` 会留下一个**空 Text 块**
+    /// ⇒ `is_empty()` 为假，而这条记录其实一个字都没说。
+    /// 用它判"空"，空记录就会被当成"流已产出"（`failure_status` 的假阳性正是这一处）。
+    pub fn has_content(&self) -> bool {
+        self.0.iter().any(|b| match b {
+            Block::Text(t) => !t.is_empty(),
+            Block::Reasoning(t) => !t.is_empty(),
+            Block::Tool { .. } => true,
+        })
+    }
+
     /// 可见正文 = 所有 `Text` 块按顺序拼接（**唯一来源**）。
     pub fn text(&self) -> String {
         let mut out = String::new();

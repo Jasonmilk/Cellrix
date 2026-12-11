@@ -166,23 +166,19 @@ impl InputHandler {
                             crate::app::writers::push_chat_entry(&mut state, super::state::ChatEntry::new(super::state::ChatWho::Helix, now_hhmm(), message));
                         }
                         Ok(ActionResponse::Failure { error, recoverable }) => {
-                            // Transport/system errors stay in the status line
-                            // (red), never in the conversation flow — same
-                            // semantics as the WebUI toast.
-                            let stream_produced = state
-                                .chat_history()
-                                .last()
-                                .map(|e| e.who == super::state::ChatWho::Helix)
-                                .unwrap_or(false);
-                            crate::app::writers::set_last_response(
-                                &mut state,
-                                Some(super::writers::failure_status(&error, recoverable, stream_produced)),
-                            );
+                            /* 失败落点收口到 writers（F5 · 2026-12-11）：
+                             * 「答了没有」按**正文非空**判（不是「有没有记录」——
+                             * 流开始时会留一条空记录，那是假阳性）；
+                             * 并**不留空助手记录**在对话里。 */
+                            crate::app::writers::record_failure(&mut state, &error, recoverable);
                         }
                         Ok(ActionResponse::Pending { .. }) => {
                             crate::app::writers::set_last_response(&mut state, Some("… 处理中 (pending)".to_string()));
                         }
-                        Err(_) => crate::app::writers::set_last_response(&mut state, Some("✗ 发送失败 (无法连接 agent)".to_string())),
+                        Err(_) => {
+                            /* 连不上 = 一个字都没说 ⇒ 不得新增/保留助手记录。 */
+                            crate::app::writers::record_failure(&mut state, "无法连接 agent", false);
+                        }
                     }
                     // Stay focused: the next Enter sends the next message.
                     crate::app::writers::set_input_action(&mut state, Some(action_id.clone()));
