@@ -50,7 +50,9 @@ impl<'a> InputBoxWidget<'a> {
         let (a, b) = crate::presentation::process_window(total, self.chat.thinking_scroll, h);
         /* **按宽度折行**（2026-12-11 实测：长句不折 ⇒ 续行跑到边框外/无缩进）。 */
         let indent = "  │ ";
-        let body_w = (width as usize).saturating_sub(indent.len() + 2).max(8);
+        let body_w = (width as usize)
+            .saturating_sub(indent.len() + 2)
+            .max(crate::presentation::MIN_TEXT_WIDTH as usize);
         let mut out: Vec<String> = Vec::new();
         for l in all.iter().skip(a as usize).take((b - a) as usize) {
             for row in crate::widgets::wrap_with_indent(l, body_w, indent) {
@@ -199,7 +201,9 @@ impl<'a> Widget for InputBoxWidget<'a> {
              * 所以不套 `Helix 时间戳` 抬头，只画 `✗ …`（错误色）。 */
             if entry.is_error() {
                 let indent = "  ".to_string();
-                let w = (area.width as usize).saturating_sub(4).max(8);
+                let w = (area.width as usize)
+                    .saturating_sub(4)
+                    .max(crate::presentation::MIN_TEXT_WIDTH as usize);
                 for row in crate::widgets::wrap_with_indent(&entry.text(), w, &indent) {
                     lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
                         format!("  {row}"),
@@ -213,7 +217,9 @@ impl<'a> Widget for InputBoxWidget<'a> {
             }
             let prefix = format!("{who} {}  ", entry.ts);
             let indent = " ".repeat(unicode_width::UnicodeWidthStr::width(prefix.as_str()));
-            let text_w = (area.width as usize).saturating_sub(indent.len() + 2).max(8);
+            let text_w = (area.width as usize)
+                .saturating_sub(indent.len() + 2)
+                .max(crate::presentation::MIN_TEXT_WIDTH as usize);
             /* **按块渲染**（2026-12-11 · DSH `assistant.ts` 语义）：块的**发生顺序**就是绘制顺序。
              * 思考块 → 一行 dim 摘要（展开时窗口化）；工具块 → 一行；正文块 → 正常换行。 */
             if std::env::var("CELLRIX_BLOCKS_TRACE").is_ok() {

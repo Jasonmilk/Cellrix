@@ -39,11 +39,11 @@ pub struct MsgSpan<'a> {
 /// 装配侧每条消息的可用宽度（**与 `input_box` 的 `text_w` 同构**）。
 ///
 /// 与装配侧的对应关系必须逐字一致，否则"对账"只是在比两个不同的量：
-/// 装配 `let text_w = (area.width as usize).saturating_sub(indent.len() + 2).max(8);`
+/// 装配 `let text_w = width - (indent.len() + 2)`，下限是 `presentation::MIN_TEXT_WIDTH`（唯一字面量）。
 pub fn avail_width(width: u16, prefix_width: u16) -> usize {
     (width as usize)
         .saturating_sub(prefix_width as usize + 2)
-        .max(8)
+        .max(crate::presentation::MIN_TEXT_WIDTH as usize)
 }
 
 /// 该条消息在给定可用宽度下占的行数（**最少 1 行**：空消息也占一行）。
@@ -209,6 +209,28 @@ mod tests {
                     "参照物与装配原语不同构：text={text:?} avail={avail} oracle={oracle} assembly={assembly}"
                 );
             }
+        }
+    }
+
+    /// **窄到夹紧时也必须逐数相等**（2026-12-11）：
+    /// 两侧的最小可读宽度现在是同一个常量（`presentation::MIN_TEXT_WIDTH`）；过去是四处各写一个 `8`，
+    /// 只要有人只改一处，两侧就会在"窄到夹紧"的宽度上分叉——而宽屏读数全绿（夹紧不生效）。
+    /// **反样本**：把**某一侧**的夹紧值改掉（两侧不再同源）⇒ 本用例红（宽屏用例抓不到）。
+    /// **不钉**常量的取值：改常量会让两侧同步变、形态不变 ⇒ 本条仍绿。那个数是可调参数，
+    /// 钉它会变成"调参即红"的噪音；这里只钉"两侧同源"。
+    #[test]
+    fn the_reference_agrees_with_the_assembly_below_the_minimum_width() {
+        let text = "一二三四五六七八九十".repeat(3);
+        for width in [9u16, 10, 12, 14, 16, 20] {
+            let avail = avail_width(width, 13);
+            assert_eq!(
+                avail,
+                crate::presentation::MIN_TEXT_WIDTH as usize,
+                "宽度 {width} 上必须夹到最小值（否则本用例没走到夹紧这条路径）"
+            );
+            let oracle = rows_of(&text, avail);
+            let assembly = crate::widgets::wrap_with_indent(&text, avail, "  ").len() as u16;
+            assert_eq!(oracle, assembly, "宽度 {width}：夹紧后两侧必须仍逐数相等");
         }
     }
 
