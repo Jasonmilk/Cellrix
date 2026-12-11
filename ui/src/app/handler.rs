@@ -524,11 +524,9 @@ impl InputHandler {
                         Self::write_clipboard(&copied_text);
                         crate::app::writers::set_last_response(
                             &mut state,
-                            Some(format!(
-                                "[copy:{}x{}] {}",
+                            Some(crate::app::copy_marker(
                                 Self::copied_columns(&copied_text),
                                 copied_text.lines().count().max(1),
-                                copied_text.lines().next().unwrap_or("")
                             )),
                         );
                     }

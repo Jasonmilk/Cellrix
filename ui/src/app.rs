@@ -223,6 +223,12 @@ pub fn source_marker(fixture: bool) -> String {
     format!("[src:{}] ", if fixture { "fixture" } else { "live" })
 }
 
+/// **复制确认标记**（纯函数）：只报尺寸，**不回显被复制的正文**。
+/// 状态栏是读数区，不是内容区——把正文塞进去会挤掉真正的读数（实测发生过）。
+pub fn copy_marker(cols: usize, rows: usize) -> String {
+    format!("[copy:{cols}x{rows}]")
+}
+
 /// **这条事件是思考流还是对话正文**（纯函数，判据用）：
 /// `message_id == "thinking"` ⇒ 只计数；其余照旧进对话。
 pub fn thinking_goes_to_counter_not_chat(message_id: &str) -> bool {
