@@ -541,3 +541,5 @@ Cellrix 是 Helix 的皮肤（对外可见交互面），也是语义投影终�
 - 真正的实现修法（谁发起 append、接缝怎么走）属**设计判断**（`:489`）⇒ 由持有人确认，不在此节预判。
 
 > **同构 / 渲染词表 / Theme 裁决与腐烂找回（2026-12-11 · append-only）**：`docs/observations/2026-12-11/decay-recovery.md`。裁决＝**不立项子协议**（"先用完再提炼"）；10 格已腐/断链逐条具名并给取回命令。**为什么留这一行：没有指针的补充等于不存在。**
+
+> **语义词汇表研究与 14 条坑（2026-12-11 · append-only）**：`docs/observations/2026-12-11/vocabulary-research.md`。一个词 = 六字段（kind/type/payload/state/source/vocab_version）；**判据接线属 ②**；升格三条件当轮 **0/3**。
