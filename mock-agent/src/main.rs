@@ -345,11 +345,16 @@ fn make_manifest() -> CapabilityManifest {
                         /* 对话式版式（对齐 DSH / llama.cpp / 各家 web chat）：**左边栏 + 右边主对话**，
                          * 对话记录与输入行同在右列（输入钉在列底），不再让对话带横在底部占掉整行。
                          * 轨迹带保留为窄条（4 行）—— 它是我们的附加信息，不占主对话高度。 */
+                        /* **与真链同形**（2026-12-11）：右列是**对话记录**（`conversation`），
+                         * 输入行是它下面的**独立一行区**（`chat`）。之前这里只有一个 `chat` 列，
+                         * 而 `needs_input` 节点按 F1 只画输入行 ⇒ **夹具链上记录面板根本不存在**
+                         * ⇒ 记录区的一切（几何、折行、对账）在夹具上零覆盖，只能靠真链读。 */
                         columns: vec![
                             GridSlot { id: "sidebar".into(), constraint: SlotConstraint::Percentage(26.0), columns: Vec::new() },
-                            GridSlot { id: "chat".into(), constraint: SlotConstraint::Percentage(74.0), columns: Vec::new() },
+                            GridSlot { id: "conversation".into(), constraint: SlotConstraint::Percentage(74.0), columns: Vec::new() },
                         ],
                     },
+                    GridSlot { id: "chat".into(), constraint: SlotConstraint::FixedLines(3), columns: Vec::new() },
                     GridSlot { id: "trajectory".into(), constraint: SlotConstraint::FixedLines(4), columns: Vec::new() },
                 ],
             }),
@@ -397,8 +402,10 @@ fn make_snapshot() -> SemanticSnapshot {
             "text": cellrix_protocol::AgentEvent::tool_trail_lines(&trail_events()).join("\n"),
         }),
     );
-    /* chat 区必须是 **needs_input** 动作节点：`Enter` 一到，渲染器就把它画成输入框（对话记录 + 输入行）。
-     * 没有它，打字无处显示 —— 实测：沙盒里"键入 ping，屏幕无变化"。 */
+    /* chat 区必须是 **needs_input** 动作节点：`Enter` 一到，渲染器就把它画成输入行。
+     * 没有它，打字无处显示 —— 实测：沙盒里"键入 ping，屏幕无变化"。
+     * **订正（2026-12-11）**：这里原写"画成输入框（对话记录 + 输入行）"——F1 之后它**只画输入行**，
+     * 对话记录在 `conversation` 槽的 `history` 节点里（见上面 grid 注释）。 */
     let mut button = IntentApplier::node(
         "button_1",
         NodeType::ActionButton,
@@ -407,9 +414,18 @@ fn make_snapshot() -> SemanticSnapshot {
     );
     /* 三个节点各自声明槽位：显式网格的槽位名与类型启发式不同名，
      * 不声明就会全部落到"第一个槽位"（实测过的静默降级）。 */
+    /* **对话记录节点**（2026-12-11）：`id` 必须是 `history`——渲染器的记录面板钩子正是这个 id
+     * （`renderer.rs` 在 `TextPanel` 分支之前拦下它）。内容 `{"history": true}` 是该钩子的契约。 */
+    let mut history = IntentApplier::node(
+        "history",
+        NodeType::TextPanel,
+        "对话",
+        serde_json::json!({"history": true}),
+    );
     IntentApplier::set_slot_binding(&mut tree, Some("sidebar".into()));
     IntentApplier::set_slot_binding(&mut trail, Some("trajectory".into()));
     IntentApplier::set_slot_binding(&mut button, Some("chat".into()));
+    IntentApplier::set_slot_binding(&mut history, Some("conversation".into()));
     IntentApplier::push_node(&mut snap, tree);
     IntentApplier::push_node(&mut snap, trail);
     /* 标签条（**夹具数据**，不是真执行）：让"标签长什么样"今天就能看，
@@ -427,6 +443,7 @@ fn make_snapshot() -> SemanticSnapshot {
     IntentApplier::set_slot_binding(&mut tags, Some("trajectory".into()));
     IntentApplier::push_node(&mut snap, tags);
     IntentApplier::push_node(&mut snap, button);
+    IntentApplier::push_node(&mut snap, history);
     IntentApplier::set_active_focus(&mut snap, Some("text_1".to_string()));
     snap
 }

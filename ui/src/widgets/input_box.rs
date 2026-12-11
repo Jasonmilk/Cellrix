@@ -170,11 +170,17 @@ impl<'a> Widget for InputBoxWidget<'a> {
                 idx: pos,
                 text: oracle_texts[pos].as_str(),
                 prefix_width: prefix_for_oracle,
-                /* 思考/工具块由下面另行拼行 ⇒ 参照物不建模（跳过要具名，不静默算） */
-                has_unmodelled_blocks: entry
+                /* 工具块：每个 1 行 ⇒ **进模型**（不建模它，真链上几乎每条回答都会被跳过）。
+                 * 思考块：折叠 1 行 / 展开成窗口，行数依赖轮次与折叠档 ⇒ **具名跳过**。 */
+                tool_rows: entry
                     .blocks
                     .iter()
-                    .any(|b| !matches!(b, crate::blocks::Block::Text(_))),
+                    .filter(|b| matches!(b, crate::blocks::Block::Tool { .. }))
+                    .count() as u16,
+                has_unmodelled_reasoning: entry
+                    .blocks
+                    .iter()
+                    .any(|b| matches!(b, crate::blocks::Block::Reasoning(_))),
             });
             let who_style = match entry.who {
                 crate::app::state::ChatWho::Driver => self.ctx.theme.style_reasoning(),

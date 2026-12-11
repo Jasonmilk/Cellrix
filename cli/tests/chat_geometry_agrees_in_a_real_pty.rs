@@ -84,6 +84,13 @@ fn the_record_geometry_agrees_with_the_reference_on_a_real_chain() {
         .collect();
 
     let agrees: Vec<&&str> = lines.iter().filter(|l| l.contains("verdict=AGREE")).collect();
+    /* **先判 MISMATCH 再判"有没有 AGREE"**（2026-12-11 实测的次序错误）：
+     * 反过来的话，一次真正的几何不一致会被读成"本次未执行"，把红说成没跑。 */
+    assert!(
+        !lines.iter().any(|l| l.contains("verdict=MISMATCH")),
+        "装配侧几何与参照物对不上：{:?}",
+        lines.iter().filter(|l| l.contains("MISMATCH")).collect::<Vec<_>>()
+    );
     assert!(
         !agrees.is_empty(),
         "本次**未执行**：一帧 AGREE 都没有（真链没起、焦点没进历史面板、或消息没发出去）\n\
@@ -91,12 +98,6 @@ fn the_record_geometry_agrees_with_the_reference_on_a_real_chain() {
         lines.len(),
         lines.iter().take(4).collect::<Vec<_>>()
     );
-    assert!(
-        !lines.iter().any(|l| l.contains("verdict=MISMATCH")),
-        "装配侧几何与参照物对不上：{:?}",
-        lines.iter().filter(|l| l.contains("MISMATCH")).collect::<Vec<_>>()
-    );
-
     let rows: u16 = agrees
         .iter()
         .filter_map(|l| {

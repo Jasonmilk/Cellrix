@@ -1211,3 +1211,35 @@ I.5 那行读数（装配 8 · 参照物 6）当时的结论是"参照物窄了"
 
 **夹具链的具名局限**：`mock-agent` 的 grid 只有 `sidebar/chat/trajectory`，没有 `conversation` 槽
 ⇒ 历史面板不会被画 ⇒ 夹具上只能看到 `SKIP`。要读 AGREE 必须真链（这也是 e2e 用例标 `#[ignore]` 的原因）。
+
+### I.8 夹具链补上记录面板（2026-12-11 · append-only；CI 从此能读记录区）
+
+I.7 里具名的局限是"夹具链没有 `conversation` 槽 ⇒ 记录面板不会被画 ⇒ 夹具上只能读到 `SKIP`"。
+本轮回补，因为"只能靠人手动跑真链"意味着 **CI 对记录区零覆盖**（折行、几何、对账全在无人跑的那一侧）。
+
+改动（夹具，不是生产）：
+
+- `mock-agent` 的 grid 与真链同形：`middle{sidebar 26% | conversation 74%}` + `chat`(3 行) + `trajectory`(4 行)；
+- 新增 `history` 节点（`TextPanel` + `content={"history": true}`，槽位 `conversation`）——
+  `id` 必须是 `history`，渲染器的记录面板钩子正是这个 id；
+- 订正一处陈旧注释：`chat` 槽的 `needs_input` 节点在 F1 之后**只画输入行**，记录在 `conversation`。
+
+参照物同时补一格：**工具块建模**（每个恰 1 行）。理由不是"顺手"——不建模它，真链上几乎每条回答都带工具块
+⇒ 对账口会被具名跳过到几乎不判（实测：补之前夹具链只读到 `SKIP reason=unmodelled_blocks`）。
+思考块仍**不建模**（折叠 1 行 / 展开成窗口，行数依赖轮次与折叠档）。
+
+**判据**：`cli/tests/chat_geometry_agrees_in_the_fixture.rs`（**CI 常跑**，只用在库夹具、无外部依赖）：
+至少一帧 `AGREE` · 全程无 `MISMATCH` · `AGREE` 那帧行数 > 1。
+
+**读数与变异（真跑）**
+
+```
+夹具链： [chat-geom] verdict=AGREE rows=8          （400 字回答折行 + 2 个工具块）
+M-a 宽度退回"整条宽度"  ⇒ MISMATCH assembled=8 oracle=7 ⇒ 用例红
+M-b 工具块不进模型      ⇒ MISMATCH assembled=8 oracle=6 ⇒ 用例红
+M-c 夹具不推记录面板    ⇒ 「本次未执行」              ⇒ 用例红
+```
+
+**一处自己的假绿先被抓住**：M-c 第一次跑却是**绿**的。先怀疑仪器：单目标 `cargo test` 不会重建
+`mock-agent`，我改的源码根本没进二进制 ⇒ 跑的是旧夹具。用例已改为"不存在**或**源码比二进制新就重编"，
+复跑即红。记在这里，因为它是"变异不红"最容易被误读成"判据没用"的那一类。

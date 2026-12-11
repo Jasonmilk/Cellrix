@@ -30,8 +30,10 @@ pub struct MsgSpan<'a> {
     pub text: &'a str,
     /// 该条前缀的显示宽度：`"Helix 12:00  "` / `"你 12:00  "` 各不同；错误行是 `"  "` = 2。
     pub prefix_width: u16,
-    /// 该条是否含**参照物未建模**的块（思考/工具）。
-    pub has_unmodelled_blocks: bool,
+    /// 该条的**工具块行数**（每个工具块恰好 1 行：`  │ tool <name> ✓`，超宽时被裁剪不折行）。
+    pub tool_rows: u16,
+    /// 该条是否含**参照物未建模**的块（目前只有思考块：折叠 1 行 / 展开成窗口，行数依赖轮次与折叠档）。
+    pub has_unmodelled_reasoning: bool,
 }
 
 /// 装配侧每条消息的可用宽度（**与 `input_box` 的 `text_w` 同构**）。
@@ -73,11 +75,12 @@ pub fn message_geometry(msgs: &[MsgSpan<'_>], width: u16) -> (Vec<(usize, u16, u
     let mut skipped = Vec::new();
     let mut row = 0u16;
     for m in msgs {
-        if m.has_unmodelled_blocks {
+        if m.has_unmodelled_reasoning {
             skipped.push(m.idx);
             continue;
         }
-        let rows = rows_of(m.text, avail_width(width, m.prefix_width));
+        let rows = rows_of(m.text, avail_width(width, m.prefix_width))
+            .saturating_add(m.tool_rows);
         out.push((m.idx, row, rows));
         row = row.saturating_add(rows);
     }
@@ -142,7 +145,7 @@ mod tests {
     use super::*;
 
     fn span(idx: usize, text: &str, prefix_width: u16) -> MsgSpan<'_> {
-        MsgSpan { idx, text, prefix_width, has_unmodelled_blocks: false }
+        MsgSpan { idx, text, prefix_width, tool_rows: 0, has_unmodelled_reasoning: false }
     }
 
     /// **判据一：分界**——每条的 `start_row` 必须等于前一条 `start_row + rows`（逐项一致）。
@@ -223,11 +226,21 @@ mod tests {
         }
     }
 
+    /// **工具块进模型**：每个工具块 1 行，与正文行数相加（不建模它 ⇒ 真链上几乎每条都被跳过）。
+    #[test]
+    fn tool_blocks_are_one_row_each() {
+        let mut with_tools = span(0, "答", 13);
+        with_tools.tool_rows = 2;
+        let (g, skipped) = message_geometry(&[with_tools], 100);
+        assert!(skipped.is_empty(), "工具块必须被建模，不该被跳过");
+        assert_eq!(g[0].2, 3, "正文 1 行 + 两个工具块 2 行 = 3 行");
+    }
+
     /// **跳过要具名**：有条目含未建模块 ⇒ 不得报 AGREE（"没测到"≠"绿"）。
     #[test]
     fn an_unmodelled_block_is_a_named_skip_not_an_agree() {
         let mut s = span(0, "abc", 13);
-        s.has_unmodelled_blocks = true;
+        s.has_unmodelled_reasoning = true;
         let geom = message_geometry(&[s], 100);
         assert_eq!(geom.1, vec![0], "含未建模块的条目必须被具名列出");
         let v = reconcile(&[(0, 0, 1)], &geom);
