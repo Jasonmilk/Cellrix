@@ -986,6 +986,7 @@ fn adapt_manifest(
                         thinking_expanded: self.think_expanded,
                         thinking_scroll: self.think_scroll,
                         thinking_max_rows: crate::presentation::LayoutLimits::default().process_max_rows,
+                        input_only: false,
                         history: &self.state.chat_history(),
                         buffer: &self.state.input_buffer(),
                         last_response: self.state.last_response(),

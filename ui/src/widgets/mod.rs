@@ -156,6 +156,8 @@ pub struct ChatUiState<'a> {
     pub thinking_scroll: u16,
     /// 展开态最大行数（可配，留冗余）。
     pub thinking_max_rows: u16,
+    /// **只画输入行**（`chat` 槽）：历史已移到 `conversation` 槽（2026-12-10 · 对齐 DSH）。
+    pub input_only: bool,
 }
 
 #[allow(dead_code)]

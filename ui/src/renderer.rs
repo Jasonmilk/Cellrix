@@ -215,6 +215,15 @@ impl Renderer {
                     repainted += 1;
                     self.last_node_hash.insert(active_node_id.clone(), hash);
                     self.last_rect.insert(active_node_id.clone(), rect_now);
+                    /* **历史面板**必须在此处拦下（2026-12-10）：它的 node_type 是 TextPanel，
+                     * 放进下面的 match 会被 TextPanel 分支吃掉 ⇒ 只显示标题、不显示对话。 */
+                    if active_node_id == "history" {
+                        if let Some(chat) = ctx.chat {
+                            let widget = InputBoxWidget::new(node, &ctx, chat);
+                            Widget::render(widget, area, buffer);
+                        }
+                        continue;
+                    }
                     match node.node_type() {
                         NodeType::StateTree => {
                             let widget = StateTreeWidget::new(node, &ctx);
@@ -325,6 +334,8 @@ impl Renderer {
                                 .unwrap_or(false);
                             if needs_input {
                                 if let Some(chat) = ctx.chat {
+                                    /* `chat` 槽**只画输入行**（历史在 `conversation` 槽）。 */
+                                    let chat = &ChatUiState { input_only: true, ..*chat };
                                     let widget = InputBoxWidget::new(node, &ctx, chat);
                                     Widget::render(widget, area, buffer);
                                 } else {
@@ -753,6 +764,7 @@ mod tests {
         }];
         let chat_state = ChatUiState {
                 thinking: "", thinking_expanded: false, thinking_scroll: 0, thinking_max_rows: 6,
+                input_only: false,
                 history: &history, buffer: "", last_response: None, input_active: false, scroll: 0 };
         let backend = TestBackend::new(80, 20);
         let mut terminal = Terminal::new(backend).unwrap();
@@ -785,6 +797,7 @@ mod tests {
             thinking_expanded: false,
             thinking_scroll: 0,
             thinking_max_rows: 6,
+                input_only: false,
             history: &[ChatEntry {
                 who: ChatWho::Driver,
                 ts: "20:00".into(),
@@ -840,6 +853,7 @@ mod tests {
             thinking_expanded: false,
             thinking_scroll: 0,
             thinking_max_rows: 6,
+                input_only: false,
             history: &[],
             buffer: "",
             last_response: Some("pong"),

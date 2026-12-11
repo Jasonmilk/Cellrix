@@ -75,7 +75,8 @@ impl<'a> Widget for InputBoxWidget<'a> {
         if matches!(self.chat.history.last().map(|e| e.who), Some(crate::app::state::ChatWho::Driver)) {
             scroll = 0;
         }
-        let end = self.chat.history.len().saturating_sub(scroll);
+        /* `input_only`：本槽只负责输入行；历史由 `conversation` 槽的专用渲染负责。 */
+        let end = if self.chat.input_only { 0 } else { self.chat.history.len().saturating_sub(scroll) };
         let older = end.saturating_sub(record_rows);
         let mut second = record_rows;
         if older > 0 {
