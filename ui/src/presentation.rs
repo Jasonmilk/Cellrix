@@ -256,6 +256,24 @@ pub fn bump_scroll(current: u16, delta: i32, total: u16, height: u16) -> u16 {
 mod window_tests {
     use super::*;
 
+    /// **判据 N.2-A 的结构性守卫**：策略表**不得**出现"按档位增删语义区"的字段。
+    ///
+    /// 现在它成立**不是因为写得对**，是因为**根本没有这个字段**——
+    /// 所以这里守的是"将来也不许悄悄加"：一旦有人在策略里加了 `hide_zones` 之类，测试红，
+    /// 逼一次显式评审（`zone` 集合不变是 VISION §二 的约束，不是样式偏好）。
+    #[test]
+    fn the_policy_table_cannot_add_or_remove_zones() {
+        let src = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/presentation.rs"),
+        )
+        .expect("读 presentation.rs");
+        let head: String = src.lines().take(120).collect::<Vec<_>>().join("\n");
+        assert!(
+            !head.contains("hide_zone") && !head.contains("zones:"),
+            "策略表出现了'按档位增删 zone'的字段：这违反 N.2-A（语义区集合不因档位改变）"
+        );
+    }
+
     /// 判据：放得下 ⇒ 第二行为空；放不下 ⇒ **内容不丢**（两行之和 == 总段数）。
     #[test]
     fn overflow_goes_to_a_second_line_instead_of_being_cut() {
