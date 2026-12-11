@@ -347,6 +347,7 @@ async fn answer(
     message: &str,
     turn: u64,
     job: Option<&str>,
+    real_chain: bool,
 ) -> Result<String> {
     let resp = reqwest::Client::new()
         .post(format!("{endpoint}/v1/chat"))
@@ -526,7 +527,14 @@ async fn answer(
             }
         }
         None => {
-            write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full, &who, &mem, &tools_raw.unwrap_or_else(|| "[]".to_string())))).await?;
+            /* **真链模式下不得回落夹具**（2026-12-11 实测）：上游偶发不可达时，
+             * 旧代码改发夹具快照 ⇒ 屏上出现 `工具`/`过程` 两个夹具面板，而对话还是真链的
+             * ⇒ 同屏两种来源。真链走通之后，宁可不发快照（保持上一帧），也不换源。 */
+            if real_chain {
+                eprintln!("[live-agent] 上游暂不可达：保持上一帧（不回落夹具）");
+            } else {
+                write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full, &who, &mem, &tools_raw.unwrap_or_else(|| "[]".to_string())))).await?;
+            }
         }
     }
     Ok(answer)
@@ -738,7 +746,7 @@ async fn main() -> Result<()> {
         turn += 1;
         let prev_job = job_slot.lock().await.clone();
         let answer = answer(
-            &writer, &plan, &model_slot, &job_slot, &mem_slot, &think_slot, &tools_slot, &endpoint, &message, turn, prev_job.as_deref(),
+            &writer, &plan, &model_slot, &job_slot, &mem_slot, &think_slot, &tools_slot, &endpoint, &message, turn, prev_job.as_deref(), real_chain,
         )
         .await;
         /* **本轮流式到此为止**（2026-12-11）：发一个 End 给视图，
