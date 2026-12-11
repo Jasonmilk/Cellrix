@@ -399,7 +399,7 @@ async fn answer(
                     let _ = write_msg(
                         w,
                         &AgentEvent::TextMessageContent {
-                            message_id: "stream".into(),
+                            message_id: cellrix_protocol::stream_ids::MSG_STREAM.into(),
                             delta: delta.clone(),
                         },
                     )
@@ -442,7 +442,7 @@ async fn answer(
                 }
                 let _ = write_msg(
                     w,
-                    &AgentEvent::TextMessageContent { message_id: "thinking".into(), delta: t },
+                    &AgentEvent::TextMessageContent { message_id: cellrix_protocol::stream_ids::MSG_THINKING.into(), delta: t },
                 )
                 .await;
             }
@@ -539,14 +539,14 @@ async fn answer(
                 /* **分级提示**（2026-12-11）：第 1 次就说话（低干扰），第 3 次升级为错误色
                  * （`✗` 前缀由视图判定为错误行）。前两次完全静默 = "卡了三轮才报错"。 */
                 let notice = if unreachable_streak >= 3 {
-                    Some(format!("✗ 上游暂不可达（已重试 {unreachable_streak} 次）"))
+                    Some(format!("✗ 上游暂不可达（连续 {unreachable_streak} 轮）"))
                 } else {
-                    Some(format!("上游重试中 {unreachable_streak}/2"))
+                    Some(format!("上游重试中（连续 {unreachable_streak} 轮不可达）"))
                 };
                 if let Some(msg) = notice {
                     let _ = write_msg(
                         w,
-                        &AgentEvent::TextMessageContent { message_id: "system".into(), delta: msg },
+                        &AgentEvent::TextMessageContent { message_id: cellrix_protocol::stream_ids::MSG_SYSTEM.into(), delta: msg },
                     )
                     .await;
                 }
@@ -772,7 +772,7 @@ async fn main() -> Result<()> {
          * 它据此丢弃"晚到的块"——否则那些块会追加到已定稿的回复后面，同一段话出现两遍。 */
         let _ = write_msg(
             &writer,
-            &AgentEvent::TextMessageEnd { message_id: "stream".into() },
+            &AgentEvent::TextMessageEnd { message_id: cellrix_protocol::stream_ids::MSG_STREAM.into() },
         )
         .await;
         /* **请求/回复配对日志**（2026-12-11 实测：有时看到"回答上一个问题"）：

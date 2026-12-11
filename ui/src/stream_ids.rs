@@ -5,12 +5,7 @@
 //! 不是模型输出；将来应迁移为**独立的系统事件类型**，届时这些常量一起退役。
 
 /// 推理流（模型的思考过程）。
-pub const MSG_THINKING: &str = "thinking";
-/// 答案流（模型正文）。
-pub const MSG_STREAM: &str = "stream";
-/// 系统提示（本进程要说的话，**不是**模型输出）。
-pub const MSG_SYSTEM: &str = "system";
-
+pub use cellrix_protocol::stream_ids::{MSG_SYSTEM, MSG_STREAM, MSG_THINKING};
 #[cfg(test)]
 mod tests {
     use super::*;

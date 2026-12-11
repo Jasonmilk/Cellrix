@@ -38,6 +38,7 @@ pub mod helix_mind;
 pub mod anaphase;
 pub mod tentacle;
 
+pub mod stream_ids;
 pub use manifest::*;
 pub use snapshot::*;
 pub use action::*;
