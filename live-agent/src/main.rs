@@ -234,6 +234,46 @@ fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> ce
     .unwrap_or(snap)
 }
 
+/// **计划/答案分流闸**（2026-12-11 · P3 的硬判据：计划 JSON **不得进正文**）。
+///
+/// 旧做法是**事后**判：等流结束，看 `full.trim().starts_with('{')` 才知道刚才是计划还是答案。
+/// 但每一块 delta 在到达时**已经转发**给视图了 ⇒ 计划文本先出现在对话记录里，
+/// 靠收尾的权威回复**覆盖**才看不出来。覆盖是"最后谁说了算"，不是"从没出现过"。
+///
+/// 现在**首块即定**：
+/// - 首块（去空白后）以 `{` 开头 ⇒ 判为**计划** ⇒ 本轮**一块都不转发**；答案取自收尾帧 `reply`；
+/// - 其余 ⇒ 判为**答案** ⇒ 逐块照转发（打字机效果不变）。
+///
+/// **具名代价**：如果用户要的就是一段 JSON 答案（首字符 `{` 但不是计划），
+/// 它会失去逐块上屏，改为收尾时一次性出现。名字写在这里，不藏在代码里。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StreamGate {
+    Undecided,
+    Plan,
+    Answer,
+}
+
+impl StreamGate {
+    fn new() -> Self {
+        StreamGate::Undecided
+    }
+
+    /// 收一块 delta ⇒ **是否把它转发给视图**（空块永不转发、也不参与判定）。
+    fn accepts(&mut self, delta: &str) -> bool {
+        if delta.trim().is_empty() {
+            return false;
+        }
+        if *self == StreamGate::Undecided {
+            *self = if delta.trim_start().starts_with('{') {
+                StreamGate::Plan
+            } else {
+                StreamGate::Answer
+            };
+        }
+        *self == StreamGate::Answer
+    }
+}
+
 /// 按**字符**切块（不按字节：中文会被切碎）。
 /// 取文本尾部 n 个**字符**（不按字节切，中文安全）。
 fn tail_chars(s: &str, n: usize) -> String {
@@ -373,6 +413,7 @@ async fn answer(
     let _ = format!("t{turn}");
     let mut rest = String::new();
     let mut full = String::new();
+    let mut gate = StreamGate::new();
     let mut reply: Option<String> = None;
     let mut unreachable_streak: u32 = 0;
     let mut model: Option<String> = None;
@@ -397,7 +438,8 @@ async fn answer(
                 if std::env::var("CELLRIX_FWD_TRACE").is_ok() {
                     eprintln!("[fwd] text:{}", delta.chars().take(20).collect::<String>());
                 }
-                if !delta.is_empty() {
+                /* **计划流一块都不进正文**（2026-12-11 · P3）：闸首块即定，见 `StreamGate`。 */
+                if gate.accepts(&delta) {
                     let _ = write_msg(
                         w,
                         &AgentEvent::TextMessageContent {
@@ -796,7 +838,48 @@ async fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{memory_of, tools_line, tools_of};
+    use super::{memory_of, tools_line, tools_of, StreamGate};
+
+    /// **计划流一块都不进正文**（P3 硬判据）。两向：
+    /// 正向 = 首块 `{` ⇒ 全轮 0 块转发；反向 = 普通答案 ⇒ 每一块都转发（不许攒到收尾）。
+    #[test]
+    fn a_plan_stream_is_never_forwarded_as_body_text() {
+        // 正向：上游把计划当 delta 流出来（形如 `{"calls":[...]}`，分三块）
+        let mut g = StreamGate::new();
+        let forwarded: Vec<&str> = ["{\"calls\":[", "{\"tool\":\"calc\"},", "]}"]
+            .into_iter()
+            .filter(|d| g.accepts(d))
+            .collect();
+        assert!(forwarded.is_empty(), "计划流不得有一块进正文：{forwarded:?}");
+
+        // 反向：普通答案逐块转发（3 块进、空块不进）
+        let mut a = StreamGate::new();
+        let sent: Vec<&str> = ["答案", "", "  ", "第二块", "第三块"]
+            .into_iter()
+            .filter(|d| a.accepts(d))
+            .collect();
+        assert_eq!(sent, vec!["答案", "第二块", "第三块"], "答案必须逐块转发（攒到收尾就没有打字感）");
+    }
+
+    /// **首块的空/空白不参与判定**：先来一个空块，不得把后面的答案判成计划。
+    #[test]
+    fn a_blank_first_chunk_does_not_decide_the_kind() {
+        let mut g = StreamGate::new();
+        assert!(!g.accepts(""), "空块不转发");
+        assert!(!g.accepts("   "), "空白块不转发");
+        assert!(g.accepts("7 的 9 次方是 40353607"), "空白块之后的答案必须仍被转发");
+    }
+
+    /// 判定的**唯一依据是首块的第一个非空白字符**（不猜、不看后续块）。
+    #[test]
+    fn the_decision_cannot_flip_mid_stream() {
+        let mut a = StreamGate::new();
+        assert!(a.accepts("答案是："), "首块不是左花括号 ⇒ 答案");
+        assert!(a.accepts("{\"calls\":[]}"), "已定答案后，后块即使像计划也照旧转发（不中途翻脸）");
+        let mut p = StreamGate::new();
+        assert!(!p.accepts("{\"calls\":[]"), "首块是左花括号 ⇒ 计划");
+        assert!(!p.accepts("接着的正文"), "已定计划后，后块也不得转发");
+    }
 
     /// 工具行：成功/失败/耗时都要出现；**没有调用就不加这一行**（不写"工具: "空标签）。
     #[test]
