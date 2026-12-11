@@ -646,6 +646,14 @@ fn adapt_manifest(
                             );
                         }
                         Some(AgentEvent::TextMessageContent { message_id, delta })
+                            if message_id == "system" =>
+                        {
+                            /* **系统提示进状态行**（2026-12-11）：桥连续不可达时上报；
+                             * 不进对话正文（不是模型说的话）。 */
+                            reliability_dirty = true;
+                            crate::app::writers::set_last_response(&mut self.state, Some(delta));
+                        }
+                        Some(AgentEvent::TextMessageContent { message_id, delta })
                             if message_id == "thinking" =>
                         {
                             if !self.lifecycles.accepts(crate::lifecycle::StreamKind::Thinking) {

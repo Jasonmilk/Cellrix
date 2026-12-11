@@ -372,6 +372,7 @@ async fn answer(
     let mut rest = String::new();
     let mut full = String::new();
     let mut reply: Option<String> = None;
+    let mut unreachable_streak: u32 = 0;
     let mut model: Option<String> = None;
     let mut job: Option<String> = None;
     let mut memory: Option<String> = None;
@@ -531,7 +532,20 @@ async fn answer(
              * 旧代码改发夹具快照 ⇒ 屏上出现 `工具`/`过程` 两个夹具面板，而对话还是真链的
              * ⇒ 同屏两种来源。真链走通之后，宁可不发快照（保持上一帧），也不换源。 */
             if real_chain {
-                eprintln!("[live-agent] 上游暂不可达：保持上一帧（不回落夹具）");
+                /* **保持上一帧不能静默**（2026-12-11 · DS 边界）：连续 3 次不可达就把这件事
+                 * 送到状态行；否则用户看到的是"停滞但看起来正常"，比报错更危险。 */
+                unreachable_streak += 1;
+                if unreachable_streak >= 3 {
+                    let _ = write_msg(
+                        w,
+                        &AgentEvent::TextMessageContent {
+                            message_id: "system".into(),
+                            delta: format!("上游暂不可达（已重试 {unreachable_streak} 次）"),
+                        },
+                    )
+                    .await;
+                }
+                eprintln!("[live-agent] 上游暂不可达（连续 {unreachable_streak} 次）：保持上一帧");
             } else {
                 write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full, &who, &mem, &tools_raw.unwrap_or_else(|| "[]".to_string())))).await?;
             }
