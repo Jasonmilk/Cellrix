@@ -71,6 +71,8 @@ pub struct App {
     /// 本轮的流式是否已终结（收到权威回复后置真）：**晚到的 delta 必须丢弃**，
     /// 否则会追加到已定稿的那条后面 ⇒ 同一段话出现两遍（2026-12-11 实测）。
     pub stream_closed: bool,
+    /// 是否有动作请求正在等待（阻塞式 await）：为真时**不判心跳超时**。
+    pub request_in_flight: bool,
     /// 上一帧的差分读数（出现/消失），状态栏用。
     pub frame_diff: (usize, usize),
     /// **agent 声明的 manifest**（2026-12-06）：布局引擎要靠它拿到 `layout_hints.grid`。
@@ -357,6 +359,7 @@ fn adapt_manifest(
             think_expanded: false,
             think_scroll: 0,
             stream_closed: false,
+            request_in_flight: false,
             frame_diff: (0, 0),
             event_rx,
             key_rx,
@@ -488,7 +491,13 @@ fn adapt_manifest(
          * 混成一个数就会把「没变化被丢弃」读成「没取数」。 */
         let mut drain_count: u64 = 0;
         loop {
-            if self.state.last_heartbeat().elapsed() > self.heartbeat_timeout {
+            /* **等待回答期间不判心跳**（2026-12-11 实测）：动作请求是**阻塞式 await**，
+             * 期间事件循环不转 ⇒ 心跳事件排队、`last_heartbeat` 不刷新 ⇒ 40 秒后误报
+             * "Connection lost"，而答案随后就到了（用户实测："提示连不上，但没多久答案出来了"）。
+             * 这是**量具误判**，不是连接断了。 */
+            if !self.request_in_flight
+                && self.state.last_heartbeat().elapsed() > self.heartbeat_timeout
+            {
                 eprintln!(
                     "[cellrix] 心跳超时：{:?} 内没有收到 agent 的心跳（对端可能已死或阻塞）",
                     self.heartbeat_timeout
@@ -841,14 +850,21 @@ fn adapt_manifest(
                                  * 件丁 17cfda0 的 Enter 真链路不受本次改动影响。
                                  * 现在不再 `continue`：只跳过"兜底处理"，落到本轮的画与判据。 */
                                 if !handled {
-                                    if let Some(err) = InputHandler::handle_key(
+                                    /* 可能阻塞（等回答）：期间不判心跳；返回后**刷新心跳时刻**，
+                                     * 因为"刚收到响应"本身就是对端活着的证据。 */
+                                    self.request_in_flight = true;
+                                    let result = InputHandler::handle_key(
                                         &mut self.state,
                                         &mut self.transport,
                                         &self.req_map,
                                         &self.key_map,
                                         key.code,
                                         key.modifiers
-                                    ).await? {
+                                    )
+                                    .await;
+                                    self.request_in_flight = false;
+                                    self.state.set_last_heartbeat_now();
+                                    if let Some(err) = result? {
                                         return Err(err);
                                     }
                                 }

@@ -267,6 +267,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         think_expanded: false,
         think_scroll: 0,
         stream_closed: false,
+        request_in_flight: false,
         frame_diff: (0, 0),
         transport: Box::new(NullTransport),
         renderer: crate::Renderer::new(),

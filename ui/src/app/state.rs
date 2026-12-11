@@ -88,6 +88,9 @@ impl AppState {
     pub fn error(&self) -> Option<&str> { self.error.as_deref() }
     pub fn current_agent(&self) -> Option<&str> { self.current_agent.as_deref() }
     pub fn last_heartbeat(&self) -> Instant { self.last_heartbeat }
+
+    /// 刷新心跳时刻（收到响应即证明对端活着）。
+    pub fn set_last_heartbeat_now(&mut self) { self.last_heartbeat = Instant::now(); }
     pub fn last_response(&self) -> Option<&str> { self.last_response.as_deref() }
     pub fn input_action(&self) -> Option<&str> { self.input_action.as_deref() }
     pub fn input_buffer(&self) -> &str { &self.input_buffer }
