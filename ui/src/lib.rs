@@ -18,6 +18,7 @@ mod grid;
 pub mod keymap;
 pub mod blocks;
 pub mod lifecycle;
+pub mod stream_ids;
 pub mod presentation;
 mod renderer;
 pub mod widgets;

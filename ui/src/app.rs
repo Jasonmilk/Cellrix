@@ -646,7 +646,7 @@ fn adapt_manifest(
                             );
                         }
                         Some(AgentEvent::TextMessageContent { message_id, delta })
-                            if message_id == "system" =>
+                            if message_id == crate::stream_ids::MSG_SYSTEM =>
                         {
                             /* **系统提示进状态行**（2026-12-11）：桥连续不可达时上报；
                              * 不进对话正文（不是模型说的话）。 */
@@ -654,7 +654,7 @@ fn adapt_manifest(
                             crate::app::writers::set_last_response(&mut self.state, Some(delta));
                         }
                         Some(AgentEvent::TextMessageContent { message_id, delta })
-                            if message_id == "thinking" =>
+                            if message_id == crate::stream_ids::MSG_THINKING =>
                         {
                             if !self.lifecycles.accepts(crate::lifecycle::StreamKind::Thinking) {
                                 continue;
@@ -723,7 +723,7 @@ fn adapt_manifest(
                             crate::app::writers::append_stream_delta(&mut self.state, &delta);
                         }
                         Some(AgentEvent::TextMessageEnd { message_id })
-                            if message_id == "thinking" =>
+                            if message_id == crate::stream_ids::MSG_THINKING =>
                         {
                             /* **只有思考流由 End 关闭**（2026-12-11 实测修正）：
                              * 桥在"算出答案"后立刻发 `End("stream")`，而权威响应可能**更晚**到；
@@ -733,7 +733,7 @@ fn adapt_manifest(
                             reliability_dirty = true;
                         }
                         Some(AgentEvent::TextMessageEnd { message_id })
-                            if message_id == "stream" =>
+                            if message_id == crate::stream_ids::MSG_STREAM =>
                         {
                             /* 记一笔即可：**不关正文流**，等定稿。 */
                             reliability_dirty = true;

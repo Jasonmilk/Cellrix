@@ -502,6 +502,7 @@ async fn answer(
      * 身份不对、thinking 不显示"。所以每次对话成功后都**重取一次真投影**，能取到就切回真链。 */
     match upstream_bundle(&endpoint).await {
         Some((tree, metrics, m)) => {
+            unreachable_streak = 0;   // **成功一次即归零**（否则恢复后再断会立刻报警）
             if let Some(m) = m {
                 write_msg(w, &AgentEvent::Manifest(m)).await?;
             }
@@ -535,13 +536,17 @@ async fn answer(
                 /* **保持上一帧不能静默**（2026-12-11 · DS 边界）：连续 3 次不可达就把这件事
                  * 送到状态行；否则用户看到的是"停滞但看起来正常"，比报错更危险。 */
                 unreachable_streak += 1;
-                if unreachable_streak >= 3 {
+                /* **分级提示**（2026-12-11）：第 1 次就说话（低干扰），第 3 次升级为错误色
+                 * （`✗` 前缀由视图判定为错误行）。前两次完全静默 = "卡了三轮才报错"。 */
+                let notice = if unreachable_streak >= 3 {
+                    Some(format!("✗ 上游暂不可达（已重试 {unreachable_streak} 次）"))
+                } else {
+                    Some(format!("上游重试中 {unreachable_streak}/2"))
+                };
+                if let Some(msg) = notice {
                     let _ = write_msg(
                         w,
-                        &AgentEvent::TextMessageContent {
-                            message_id: "system".into(),
-                            delta: format!("上游暂不可达（已重试 {unreachable_streak} 次）"),
-                        },
+                        &AgentEvent::TextMessageContent { message_id: "system".into(), delta: msg },
                     )
                     .await;
                 }
