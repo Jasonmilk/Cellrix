@@ -220,7 +220,9 @@ impl<'a> Widget for InputBoxWidget<'a> {
         let input_text = if active {
             format!("> {}{}", self.chat.buffer, "▌")
         } else {
-            format!("> {}（按 Enter 输入）", self.placeholder())
+            /* **输入框内提示**（2026-12-11 · 前端修正 F1/C）：空时给一行用法，
+             * 有内容时自然消失——不再需要独立的 `[Send message]` 按钮占一行。 */
+            format!("> 输入消息…（{}）Enter 发送 · Shift+Enter 换行", self.placeholder())
         };
         lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
             input_text,
