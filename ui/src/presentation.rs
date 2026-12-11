@@ -182,6 +182,35 @@ pub fn layout_limits_from_env() -> (LayoutLimits, Vec<String>) {
     (limits, notes)
 }
 
+/// **断点**（附录 Q）：按可用宽度分档，不按设备名。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Breakpoint { Wide, Medium, Narrow, Tiny }
+
+/// 高度不足时进一步收紧（隐藏过程带）。
+pub const MIN_HEIGHT_FOR_PROCESS: u16 = 15;
+
+pub fn breakpoint(width: u16, height: u16) -> Breakpoint {
+    if height < MIN_HEIGHT_FOR_PROCESS {
+        return Breakpoint::Tiny;
+    }
+    match width {
+        w if w >= 100 => Breakpoint::Wide,
+        60..=99 => Breakpoint::Medium,
+        40..=59 => Breakpoint::Narrow,
+        _ => Breakpoint::Tiny,
+    }
+}
+
+/// 该断点下**哪些 zone 不出现**（空 = 全出现）。返回的 id 必须被**计数**，不得静默消失。
+pub fn hidden_zones(bp: Breakpoint) -> &'static [&'static str] {
+    match bp {
+        Breakpoint::Wide => &[],
+        Breakpoint::Medium => &[],
+        Breakpoint::Narrow => &["sidebar"],
+        Breakpoint::Tiny => &["sidebar", "trajectory"],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,6 +328,19 @@ pub fn bump_scroll(current: u16, delta: i32, total: u16, height: u16) -> u16 {
 #[cfg(test)]
 mod window_tests {
     use super::*;
+
+    /// 判据：断点与隐藏集合成对出现；**任何断点下对话与输入都不得被隐藏**。
+    #[test]
+    fn the_breakpoints_never_hide_the_reading_or_the_input() {
+        for (w, h) in [(200u16, 50u16), (80, 24), (50, 20), (30, 8)] {
+            let bp = breakpoint(w, h);
+            let hidden = hidden_zones(bp);
+            assert!(!hidden.contains(&"conversation"), "{w}x{h} 隐藏了阅读区");
+            assert!(!hidden.contains(&"chat"), "{w}x{h} 隐藏了输入区");
+        }
+        assert_eq!(hidden_zones(Breakpoint::Wide).len(), 0, "宽屏不隐藏任何区");
+        assert!(hidden_zones(Breakpoint::Narrow).contains(&"sidebar"));
+    }
 
     /// 判据：**硬约束不可被配置突破**（`status_rows=0` 不得让读数消失）。
     #[test]
