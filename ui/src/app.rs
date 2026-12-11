@@ -877,7 +877,10 @@ impl App {
                     .direction(ratatui::layout::Direction::Vertical)
                     .constraints([
                         ratatui::layout::Constraint::Min(0),
-                        ratatui::layout::Constraint::Length(1),
+                        /* 状态栏行数**可配**（默认 2）：第 2 行专门用于"放不下的读数"（降级而非截断）。 */
+                        ratatui::layout::Constraint::Length(
+                            crate::presentation::LayoutLimits::default().status_rows,
+                        ),
                     ].as_ref())
                     .split(size);
 
@@ -1103,7 +1106,21 @@ impl App {
                     let has = line.contains(&format!("[think:{}]", self.thinking_chunks));
                     eprintln!("[status] think={} has_marker={} len={} tail_chars={}", self.thinking_chunks, has, line.chars().count(), self.thinking_tail.chars().count());
                 }
-                let status_para = ratatui::widgets::Paragraph::new(ratatui::text::Line::from(status_spans));
+                /* **降级而不是截断**（2026-12-10）：放不下的读数移到第二行。
+                 * 宽度按**显示宽度**算（等宽前缀 + CJK 都占）——用 char 数会低估。 */
+                let widths: Vec<u16> = status_spans
+                    .iter()
+                    .map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref()) as u16)
+                    .collect();
+                let (cut, _rest) =
+                    crate::presentation::split_spans_at_width(&widths, status_area.width);
+                let mut status_lines = vec![ratatui::text::Line::from(
+                    status_spans[..cut].to_vec(),
+                )];
+                if cut < status_spans.len() && status_area.height > 1 {
+                    status_lines.push(ratatui::text::Line::from(status_spans[cut..].to_vec()));
+                }
+                let status_para = ratatui::widgets::Paragraph::new(status_lines);
                 f.render_widget(status_para, status_area);
                 if std::env::var("CELLRIX_STATUS_TRACE").is_ok() {
                     /* **缓冲区末尾读数**（2026-12-10）：组装文本里有 `[think:N]`，屏上没有。

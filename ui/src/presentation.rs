@@ -229,6 +229,21 @@ pub fn process_window(total: u16, offset: u16, height: u16) -> (u16, u16) {
     (end - h, end)
 }
 
+/// **状态栏降级**（2026-12-10 · 附录 O）：放不下就**移到第二行**，不静默截断。
+/// 返回 `(第一行 span 数, 第二行 span 数)`：按**显示宽度**切，不切开任何一段。
+pub fn split_spans_at_width(widths: &[u16], limit: u16) -> (usize, usize) {
+    let mut acc = 0u16;
+    let mut cut = widths.len();
+    for (i, w) in widths.iter().enumerate() {
+        if acc.saturating_add(*w) > limit {
+            cut = i;
+            break;
+        }
+        acc += *w;
+    }
+    (cut, widths.len() - cut)
+}
+
 /// **滚动步进**（纯函数）：向上/向下各一行，**夹在 0..=max_offset**。
 /// 键位层只知道"用户想往上/下"，夹紧由这里统一——否则每个调用点都要写一遍 clamp。
 pub fn bump_scroll(current: u16, delta: i32, total: u16, height: u16) -> u16 {
@@ -240,6 +255,16 @@ pub fn bump_scroll(current: u16, delta: i32, total: u16, height: u16) -> u16 {
 #[cfg(test)]
 mod window_tests {
     use super::*;
+
+    /// 判据：放得下 ⇒ 第二行为空；放不下 ⇒ **内容不丢**（两行之和 == 总段数）。
+    #[test]
+    fn overflow_goes_to_a_second_line_instead_of_being_cut() {
+        let w = [10u16, 10, 10, 10];
+        assert_eq!(split_spans_at_width(&w, 100), (4, 0), "放得下 ⇒ 全在第一行");
+        assert_eq!(split_spans_at_width(&w, 25), (2, 2), "放不下 ⇒ 余下移到第二行");
+        let (a, b) = split_spans_at_width(&w, 25);
+        assert_eq!(a + b, w.len(), "内容不丢（不静默截断）");
+    }
 
     /// 判据：向上+1、向下-1，且**两端夹紧**（不会越界、不会下溢）。
     #[test]
