@@ -1281,7 +1281,10 @@ fn adapt_manifest(
                              * 本帧画完后按会话节点矩形导出每行背景与 `▶` 状态。 */
                             if std::env::var("CELLRIX_DUMP_STYLES").is_ok() {
                                 match self.renderer.sessions_rect() {
-                                    None => eprintln!("[styles] 无会话节点矩形"),
+                                    None => eprintln!(
+                                        "[styles] 无会话节点矩形 sel={:?}",
+                                        self.session_sel
+                                    ),
                                     Some(r) => {
                                         let buf = f.buffer_mut();
                                         let bw = buf.area.width as usize;
@@ -1291,7 +1294,17 @@ fn adapt_manifest(
                                                 .collect();
                                             let uniq: std::collections::BTreeSet<&String> = cells.iter().collect();
                                             let arrow = (r.x..r.x + r.width).any(|x| buf.content()[(y as usize) * bw + x as usize].symbol() == "▶");
-                                            eprintln!("[styles] y={y} distinct_bg={} arrow={arrow}", uniq.len());
+                                            let text: String = (r.x..r.x + r.width)
+                                                .map(|x| buf.content()[(y as usize) * bw + x as usize].symbol().to_string())
+                                                .collect();
+                                            eprintln!(
+                                                /* **口径**：`distinct_bg=1` 表示**整行同色**（=已填充）；
+                                                 * `>1` 表示该行有边框/正文两种背景（=未填充）。 */
+                                                "[styles] sel={:?} rect=({},{},{},{}) y={y} bg_kinds={} uniform={} arrow={arrow} text={:?}",
+                                                self.session_sel, r.x, r.y, r.width, r.height, uniq.len(),
+                                                uniq.len() == 1,
+                                                text.trim()
+                                            );
                                         }
                                     }
                                 }
