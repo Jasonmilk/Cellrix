@@ -336,12 +336,97 @@ pub fn split_spans_at_width(widths: &[u16], limit: u16) -> (usize, usize) {
     (cut, widths.len() - cut)
 }
 
+/// **把一串读数装进 `rows` 行**（2026-12-11）：**只放整条**，放不下的**具名丢弃**。
+///
+/// 为什么需要：`split_spans_at_width` 只处理"第 1 行放不下 ⇒ 移到第 2 行"，
+/// 但当**第 2 行也放不下**时，最后由 `Paragraph` 硬裁 —— 终端上是**半个 token**
+/// （实测 30 列：`[nodes:+2 -0] [zones:sidebar,t`）。半截标记比不显示更坏：
+/// 它读起来像**另一个**区名。
+///
+/// 返回 `(每行截止下标, 丢弃条数)`；若丢弃 > 0，调用方在末行补一条 `[+N]`，
+/// 并把该行**再让出**标记所需的宽度（本函数会为此回收整条）。
+pub fn pack_rows(widths: &[u16], limit: u16, rows: usize) -> (Vec<usize>, usize) {
+    let rows = rows.max(1);
+    /* 先无保留地装一遍：不丢 ⇒ 直接返回（正常情况一个字都不动）。 */
+    let (mut ends, mut dropped) = pack_with_last_reserve(widths, limit, rows, 0);
+    if dropped == 0 {
+        return (ends, dropped);
+    }
+    /* 要给 `[+N] ` 让位：**只在最后一行**预留，然后重装。丢弃数会变大 ⇒ 标记变宽 ⇒ 再重装，
+     * 单调收敛（最多几轮；标记本身只有几个字符）。 */
+    for _ in 0..8 {
+        let need = format!("[+{dropped}] ").chars().count() as u16;
+        let (e, d) = pack_with_last_reserve(widths, limit, rows, need);
+        if d == dropped {
+            return (e, d);
+        }
+        ends = e;
+        dropped = d;
+    }
+    (ends, dropped)
+}
+
+/// 贪心装行；**最后一行**的可写宽度减去 `reserve`（给 `[+N] ` 让位）。返回 (每行截止下标, 丢弃数)。
+fn pack_with_last_reserve(
+    widths: &[u16],
+    limit: u16,
+    rows: usize,
+    reserve: u16,
+) -> (Vec<usize>, usize) {
+    let mut ends = Vec::with_capacity(rows);
+    let mut i = 0usize;
+    for r in 0..rows {
+        let cap = if r + 1 == rows { limit.saturating_sub(reserve) } else { limit };
+        let mut acc = 0u16;
+        while i < widths.len() && acc.saturating_add(widths[i]) <= cap {
+            acc += widths[i];
+            i += 1;
+        }
+        ends.push(i);
+    }
+    (ends, widths.len().saturating_sub(i))
+}
+
 /// **滚动步进**（纯函数）：向上/向下各一行，**夹在 0..=max_offset**。
 /// 键位层只知道"用户想往上/下"，夹紧由这里统一——否则每个调用点都要写一遍 clamp。
 pub fn bump_scroll(current: u16, delta: i32, total: u16, height: u16) -> u16 {
     let max_off = total.saturating_sub(height.max(1));
     let next = current as i32 + delta;
     next.clamp(0, max_off as i32) as u16
+}
+
+#[cfg(test)]
+mod pack_tests {
+    use super::pack_rows;
+
+    /// **只放整条**：宽 10、三条各 6 宽、两行 ⇒ 第 1 行放 1 条；第 2 行要让出 `[+2] `（5 宽），
+    /// 放不下第 2 条 ⇒ **丢弃 2 条并具名**。关键：没有一行被切成半条。
+    #[test]
+    fn rows_hold_whole_items_and_name_what_was_dropped() {
+        let (ends, dropped) = pack_rows(&[6, 6, 6], 10, 2);
+        assert_eq!(ends, vec![1, 1], "第 1 行 1 条；第 2 行让位给标记，不再放正文条目");
+        assert_eq!(dropped, 2, "放不下的必须被数出来（不静默、也不切半条）");
+        assert!(format!("[+{dropped}] ").chars().count() as u16 <= 10, "标记本身必须放得下");
+    }
+
+    /// **为丢弃标记让位**：末行腾不出 `[+N] ` 的宽度 ⇒ 再回收一条（并**如实**加进丢弃数）。
+    #[test]
+    fn the_last_row_makes_room_for_the_dropped_marker() {
+        /* 一行、宽 10、两条 6 宽：装得下 1 条，丢 1 条；`[+1] ` 要 5 宽，6+5>10
+         * ⇒ 把那一条也回收 ⇒ 丢 2，标记 `[+2] ` 单独占这一行。 */
+        let (ends, dropped) = pack_rows(&[6, 6], 10, 1);
+        assert_eq!(dropped, 2, "末行腾不出标记宽度 ⇒ 该行整条回收，丢弃数如实加一");
+        assert_eq!(ends[0], 0, "这一行不再放正文条目");
+        assert!(format!("[+{dropped}] ").chars().count() as u16 <= 10, "回收后标记必须放得下");
+    }
+
+    /// **反样本：全放得下时一条都不丢**（否则这个打包器会把正常情况也裁掉）。
+    #[test]
+    fn nothing_is_dropped_when_everything_fits() {
+        let (ends, dropped) = pack_rows(&[4, 4, 4], 40, 2);
+        assert_eq!(dropped, 0);
+        assert_eq!(ends, vec![3, 3], "一行就装完，第二行为空（截止下标停在末尾）");
+    }
 }
 
 #[cfg(test)]

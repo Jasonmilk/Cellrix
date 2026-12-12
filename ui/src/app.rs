@@ -1648,13 +1648,25 @@ fn adapt_manifest(
                     .iter()
                     .map(|s| unicode_width::UnicodeWidthStr::width(s.content.as_ref()) as u16)
                     .collect();
-                let (cut, _rest) =
-                    crate::presentation::split_spans_at_width(&widths, status_area.width);
-                let mut status_lines = vec![ratatui::text::Line::from(
-                    status_spans[..cut].to_vec(),
-                )];
-                if cut < status_spans.len() && status_area.height > 1 {
-                    status_lines.push(ratatui::text::Line::from(status_spans[cut..].to_vec()));
+                /* **只放整条，放不下的具名丢弃**（2026-12-11）：
+                 * 旧做法只处理"第 1 行放不下 ⇒ 挪到第 2 行"，第 2 行再放不下就由 `Paragraph` 硬裁
+                 * ⇒ 终端上是半个 token（实测 30 列：`[nodes:+2 -0] [zones:sidebar,t`）。 */
+                let rows = status_area.height.max(1) as usize;
+                let (ends, dropped) =
+                    crate::presentation::pack_rows(&widths, status_area.width, rows);
+                let mut status_lines: Vec<ratatui::text::Line> = Vec::new();
+                let mut from = 0usize;
+                for (r, &end) in ends.iter().enumerate() {
+                    let mut spans = status_spans[from..end].to_vec();
+                    if dropped > 0 && r + 1 == ends.len() {
+                        spans.push(ratatui::text::Span::styled(
+                            format!("[+{dropped}] "),
+                            ratatui::style::Style::default()
+                                .fg(ratatui::style::Color::Rgb(224, 108, 117)),
+                        ));
+                    }
+                    status_lines.push(ratatui::text::Line::from(spans));
+                    from = end;
                 }
                 let status_para = ratatui::widgets::Paragraph::new(status_lines);
                 f.render_widget(status_para, status_area);

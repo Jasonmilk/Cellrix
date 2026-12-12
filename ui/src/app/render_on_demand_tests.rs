@@ -1633,3 +1633,77 @@ async fn a_breakpoint_hidden_zone_is_not_a_fault() {
         "断点隐藏的区不得被算成故障；屏上为：{bar}"
     );
 }
+
+/* ── 状态栏**不许出现半截标记**（2026-12-11） ──
+ *
+ * 实测（30 列、Tiny 档）：旧做法把 `[nodes:+2 -0] [zones:sidebar,t` 硬裁在行尾——
+ * 半截 token 比不显示更坏（读起来像另一个区名）。现在：整条才画，放不下就**具名丢弃** `[+N]`。
+ *
+ * 判据两向：
+ * ① 窄屏：每一行里 `[` 与 `]` **必须配平**（不存在半截标记），且必须出现 `[+N` 丢弃标记；
+ * ② 宽屏：不出现 `[+`，且全部标记齐全（打包器不得在正常情况裁东西）。
+ */
+#[tokio::test]
+async fn the_status_bar_never_shows_half_a_marker() {
+    /* ① 窄屏（30 列 ⇒ Tiny）：每行 `[`/`]` 必须配平；必须有丢弃标记。 */
+    let rows = bars_and_layout(30, 12).await;
+    for (i, row) in rows.iter().enumerate() {
+        let line: String = row.join("");
+        let open = line.matches('[').count();
+        let close = line.matches(']').count();
+        assert_eq!(open, close, "第 {i} 行出现半截标记（[ {open} 个 / ] {close} 个）：{line}");
+    }
+    let joined: String = rows.iter().map(|r| r.join("")).collect::<Vec<_>>().join("\n");
+    assert!(
+        joined.contains("[+"),
+        "放不下的标记必须具名丢弃（`[+N]`），不许静默消失：\n{joined}"
+    );
+
+    /* ② 宽屏（120 列）：不丢、不裁。 */
+    let rows_w = bars_and_layout(120, 30).await;
+    let joined_w: String = rows_w.iter().map(|r| r.join("")).collect::<Vec<_>>().join("\n");
+    assert!(!joined_w.contains("[+"), "宽屏不该有任何丢弃标记：\n{joined_w}");
+    for want in ["[src:live]", "[layout:1 unbound]", "[confirm:accept]"] {
+        assert!(joined_w.contains(want), "宽屏下读数必须齐全（缺 {want}）：\n{joined_w}");
+    }
+}
+
+/// 某一尺寸下最后一帧的**按单元格切行**结果（宽字符占两格 ⇒ 不能按 char 数切）。
+async fn bars_and_layout(width: u16, height: u16) -> Vec<Vec<String>> {
+    let (mut app, etx, _ktx) = test_app();
+    app.manifest.layout_hints = Some(cellrix_protocol::LayoutHints {
+        preferred_panels: Vec::new(),
+        grid: Some(cellrix_protocol::GridDefinition {
+            rows: vec![
+                cellrix_protocol::GridSlot {
+                    id: "middle".into(),
+                    constraint: cellrix_protocol::SlotConstraint::Percentage(100.0),
+                    columns: vec![
+                        cellrix_protocol::GridSlot { id: "sidebar".into(), constraint: cellrix_protocol::SlotConstraint::Percentage(26.0), columns: Vec::new() },
+                        cellrix_protocol::GridSlot { id: "chat".into(), constraint: cellrix_protocol::SlotConstraint::Percentage(74.0), columns: Vec::new() },
+                    ],
+                },
+                cellrix_protocol::GridSlot { id: "trajectory".into(), constraint: cellrix_protocol::SlotConstraint::FixedLines(4), columns: Vec::new() },
+            ],
+        }),
+    });
+    app.state.set_last_response_inner(Some("[confirm:accept] p1#0".to_string()));
+    let injector = tokio::spawn(async move {
+        let mut s = IntentApplier::snapshot("ready");
+        let mut n = IntentApplier::node("bad", NodeType::TextPanel, "B", serde_json::json!({ "text": "b" }));
+        IntentApplier::set_slot_binding(&mut n, Some("no_such_slot".into()));
+        IntentApplier::push_node(&mut s, n);
+        etx.send(AgentEvent::Snapshot(s)).await.unwrap();
+        settle().await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let backend = RecordingBackend::new(width, height, shared_counter());
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+    let cells = terminal.backend().snapshots.last().cloned().unwrap_or_default();
+    cells
+        .chunks(width as usize)
+        .map(|r| r.iter().map(|c| c.symbol().to_string()).collect())
+        .collect()
+}
