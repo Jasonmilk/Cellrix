@@ -520,6 +520,63 @@ mod priority_tests {
 }
 
 #[cfg(test)]
+mod must_keep_tests {
+    use super::is_must_keep;
+
+    /// **必活类清单本身要被钉住**（2026-12-11）：三族 + `[cfg:` 现在只写在注释里，
+    /// 顺手删一族不会有任何东西红。这里两向：
+    /// ① 声明的族**逐个**必须判为必活；② **近似但不等**的前缀必须判为可丢（族名是精确前缀，不是模糊匹配）。
+    #[test]
+    fn the_declared_families_are_the_ones_that_survive() {
+        for fam in ["[src:", "[layout:", "[when:", "[confirm:", "[frame:", "[cfg:"] {
+            let sample = format!("{fam}x] ");
+            assert!(is_must_keep(&sample), "{fam} 必须属必活类");
+        }
+        for near in [
+            "[sr:", "[sou:", "[layou:", "[whe:", "[confir:", "[fram:", "[cf:", "[cfgx:",
+            "[nodes:", "[zones:", "[sidebar:", "[think:", "[session:", " SENSORS:", "",
+            /* **含"某族前缀"但不是以它开头** ⇒ 仍算可丢（族名是**前缀**，不是"出现在任意位置"）。 */
+            "[x [src:]", "[x [cfg:]",
+        ] {
+            assert!(!is_must_keep(near), "{near:?} 不该算必活（族名前缀必须精确）");
+        }
+    }
+
+    /// **结构判据**：`is_must_keep` 里的前缀字面量集合必须与本文档清单逐项相等。
+    /// 多一族/少一族 ⇒ 红（否则"名单在注释里"，改了没人发现）。按**行**取窗，不对文本做字节切片。
+    #[test]
+    fn the_family_list_cannot_change_without_this_case_changing() {
+        let src = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/presentation.rs"),
+        )
+        .expect("读 presentation.rs");
+        let lines: Vec<&str> = src.lines().collect();
+        let start = lines
+            .iter()
+            .position(|l| l.contains("pub fn is_must_keep"))
+            .expect("is_must_keep 必须在");
+        let block: String = lines.iter().skip(start).take(12).cloned().collect::<Vec<_>>().join("\n");
+        let mut found: Vec<String> = Vec::new();
+        for token in block.split('"') {
+            let t = token.trim();
+            if t.starts_with('[') && t.ends_with(':') {
+                found.push(t.to_string());
+            }
+        }
+        found.sort();
+        let mut want = vec![
+            "[src:", "[layout:", "[when:", "[confirm:", "[frame:", "[cfg:",
+        ];
+        want.sort();
+        assert_eq!(
+            found, want,
+            "`is_must_keep` 的前缀集合变了——要么是故意扩/缩（那就同步改本用例与 I.22/I.26 的文档），\
+             要么是手滑"
+        );
+    }
+}
+
+#[cfg(test)]
 mod window_tests {
     use super::*;
 
