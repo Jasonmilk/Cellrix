@@ -25,12 +25,15 @@ use std::sync::Arc;
 use cellrix_protocol::{ActionRequest, AgentEvent, ActionResponse};
 use cellrix_transport::{CapTransport, StdioTransport};
 
-/// 假上游：按调用次数决定 `/v1/agent/snapshot` 的成败。
-fn spawn_fake_anaphase() -> (String, Arc<AtomicUsize>) {
+/// 一个**极简 HTTP 假上游**：一个连接一次请求，交给 `handler` 决定状态码与回包。
+///
+/// 为什么不引框架：这条判据要的是"链路真的按脚本走"，不是"HTTP 实现有多全"；
+/// 只用标准库 ⇒ CI 里零外部依赖、端口由内核分配（`127.0.0.1:0`）。
+fn serve(
+    handler: Arc<dyn Fn(&str, &str) -> (&'static str, &'static str, String) + Send + Sync>,
+) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");
-    let snapshots = Arc::new(AtomicUsize::new(0));
-    let counter = Arc::clone(&snapshots);
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut s) = stream else { continue };
@@ -39,7 +42,6 @@ fn spawn_fake_anaphase() -> (String, Arc<AtomicUsize>) {
             if reader.read_line(&mut request_line).is_err() {
                 continue;
             }
-            /* 读完头部（不看 body：本假上游不关心请求体） */
             let mut content_length = 0usize;
             loop {
                 let mut line = String::new();
@@ -50,42 +52,51 @@ fn spawn_fake_anaphase() -> (String, Arc<AtomicUsize>) {
                     content_length = v.trim().parse().unwrap_or(0);
                 }
             }
+            let mut body = vec![0u8; content_length];
             if content_length > 0 {
-                let mut body = vec![0u8; content_length];
                 let _ = reader.read_exact(&mut body);
             }
+            let body = String::from_utf8_lossy(&body).to_string();
             let path = request_line.split_whitespace().nth(1).unwrap_or("/").to_string();
-            let (status, ctype, body) = match path.as_str() {
-                "/v1/agent/snapshot" => {
-                    let n = counter.fetch_add(1, Ordering::SeqCst) + 1;
-                    /* 1 ⇒ 启动（real_chain 成立）· 2,3,4 ⇒ 连续失败三轮 · 5 ⇒ 恢复 · 其余 ⇒ 再断 */
-                    if n == 1 || n == 5 {
-                        (
-                            "200 OK",
-                            "application/json",
-                            r#"{"projection":{"semantic_tree":[],"metrics":{"degraded":0}}}"#.to_string(),
-                        )
-                    } else {
-                        ("500 Internal Server Error", "text/plain", "boom".to_string())
-                    }
-                }
-                "/v1/sessions" => ("200 OK", "application/json", r#"{"periods":[]}"#.to_string()),
-                "/v1/chat" => (
-                    "200 OK",
-                    "text/event-stream",
-                    "data: {\"delta\":\"ok\"}\n\ndata: {\"reply\":\"hi\"}\n\n".to_string(),
-                ),
-                _ => ("404 Not Found", "text/plain", "no".to_string()),
-            };
+            let (status, ctype, payload) = handler(&path, &body);
             let resp = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
+                "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                payload.len()
             );
             let _ = s.write_all(resp.as_bytes());
             let _ = s.flush();
         }
     });
-    (format!("http://{addr}"), snapshots)
+    format!("http://{addr}")
+}
+
+/// 按调用次数决定 `/v1/agent/snapshot` 的成败（抖动脚本）。
+fn spawn_fake_anaphase() -> (String, Arc<AtomicUsize>) {
+    let snapshots = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&snapshots);
+    let url = serve(Arc::new(move |path: &str, _body: &str| match path {
+        "/v1/agent/snapshot" => {
+            let n = counter.fetch_add(1, Ordering::SeqCst) + 1;
+            /* 1 ⇒ 启动（real_chain 成立）· 2,3,4 ⇒ 连续失败三轮 · 5 ⇒ 恢复 · 其余 ⇒ 再断 */
+            if n == 1 || n == 5 {
+                (
+                    "200 OK",
+                    "application/json",
+                    r#"{"projection":{"semantic_tree":[],"metrics":{"degraded":0}}}"#.to_string(),
+                )
+            } else {
+                ("500 Internal Server Error", "text/plain", "boom".to_string())
+            }
+        }
+        "/v1/sessions" => ("200 OK", "application/json", r#"{"periods":[]}"#.to_string()),
+        "/v1/chat" => (
+            "200 OK",
+            "text/event-stream",
+            "data: {\"delta\":\"ok\"}\n\ndata: {\"reply\":\"hi\"}\n\n".to_string(),
+        ),
+        _ => ("404 Not Found", "text/plain", "no".to_string()),
+    }));
+    (url, snapshots)
 }
 
 /// 把 1.5s 内到达的 `message_id == "system"` 文本**收集并追加**（上游不可达提示走这条流）。
@@ -116,11 +127,10 @@ async fn drain_system_notices(
 #[tokio::test]
 async fn the_streak_accumulates_across_turns_and_resets_after_recovery() {
     let (endpoint, snapshots_calls) = spawn_fake_anaphase();
-    std::env::set_var("ANAPHASE_ENDPOINT", &endpoint);
-    std::env::set_var("CELLRIX_ACTION_TIMEOUT_MS", "5000");
-
+    /* **地址当位置参数传**（2026-12-11 实测的隔离坑）：用 `std::env::set_var` 会让同一进程里
+     * 并行跑的两个用例互相改地址 ⇒ 两个都红。`live-agent` 本来就认 argv 里的 `http…`。 */
     let bin = env!("CARGO_BIN_EXE_live-agent");
-    let mut t = StdioTransport::new(bin, &["--mode".into(), "stdio".into()])
+    let mut t = StdioTransport::new(bin, &["--mode".into(), "stdio".into(), endpoint.clone()])
         .await
         .expect("spawn live-agent");
     let (_manifest, mut events) = t.connect().await.expect("connect");
@@ -163,4 +173,120 @@ async fn the_streak_accumulates_across_turns_and_resets_after_recovery() {
         n4.contains("连续 1 轮") && !n4.contains('✗'),
         "第 5 轮：中途恢复过一次 ⇒ 必须**归零重计**（「成功一次归零」的判据；不归零这里会是 4）：{n4}"
     );
+}
+
+/* ── **计划流一块都不进正文**（2026-12-11 · 事件流级） ──
+ *
+ * I.11 修的是"上游把计划当 delta 流出来时，桥不要把它当正文转发"。当时只有 `StreamGate` 的单元判据
+ * （状态机对不对），**接线**没有端到端证据。这里用假上游把两种流都喂一遍：
+ *   · 提示里含 `PLAN` ⇒ 上游把计划 JSON 分三块当 `delta` 吐出，收尾帧给 `reply`
+ *   · 其余 ⇒ 普通答案分两块吐
+ * 判据（读事件流，不是终端字节流）：
+ *   ① 计划流：正文（`message_id == "stream"`）**一块都没有**；且计划 JSON 不出现在任何正文块里；
+ *   ② 普通答案：**逐块**转发（≥2 块，且内容拼起来等于原文）；
+ *   ③ 反样本：把闸关掉（变异）⇒ ① 会红——这一条在变异里验过。
+ */
+#[tokio::test]
+async fn a_plan_stream_never_reaches_the_body_end_to_end() {
+    let url = serve(Arc::new(|path: &str, body: &str| match path {
+        "/v1/agent/snapshot" => (
+            "200 OK",
+            "application/json",
+            r#"{"projection":{"semantic_tree":[],"metrics":{"degraded":0}}}"#.to_string(),
+        ),
+        "/v1/sessions" => ("200 OK", "application/json", r#"{"periods":[]}"#.to_string()),
+        "/v1/chat" if body.contains("PLAN") => (
+            "200 OK",
+            "text/event-stream",
+            /* 计划 JSON 分三块（第一块以 `{` 开头 ⇒ 闸判为计划） */
+            concat!(
+                "data: {\"delta\":\"{\\\"calls\\\":[\"}\n\n",
+                "data: {\"delta\":\"{\\\"tool\\\":\\\"calc\\\"}\"}\n\n",
+                "data: {\"delta\":\"]}\"}\n\n",
+                "data: {\"reply\":\"算好了 7^9\"}\n\n"
+            )
+            .to_string(),
+        ),
+        "/v1/chat" => (
+            "200 OK",
+            "text/event-stream",
+            concat!(
+                "data: {\"delta\":\"第一块\"}\n\n",
+                "data: {\"delta\":\"第二块\"}\n\n",
+                "data: {\"reply\":\"第一块第二块\"}\n\n"
+            )
+            .to_string(),
+        ),
+        _ => ("404 Not Found", "text/plain", "no".to_string()),
+    }));
+    let bin = env!("CARGO_BIN_EXE_live-agent");
+    let mut t = StdioTransport::new(bin, &["--mode".into(), "stdio".into(), url.clone()])
+        .await
+        .expect("spawn live-agent");
+    let (_m, mut events) = t.connect().await.expect("connect");
+
+    /* ① 计划流：正文块必须为空 */
+    let reply = t
+        .send_action(ActionRequest {
+            action_id: "send_message".into(),
+            parameters: serde_json::json!({ "message": "PLAN 算一下" }),
+            view_hash: None,
+        })
+        .await
+        .expect("response");
+    let mut plan_body = Vec::new();
+    drain_stream_deltas(&mut events, &mut plan_body, std::time::Duration::from_millis(1200)).await;
+    eprintln!("  计划流 ⇒ 正文块 {plan_body:?} · 回复 {reply:?}");
+    assert!(
+        plan_body.is_empty(),
+        "计划流的任何一块都不得进正文：{plan_body:?}"
+    );
+    assert!(
+        matches!(&reply, ActionResponse::Success { message } if message.contains("7^9")),
+        "答案必须来自收尾帧 reply：{reply:?}"
+    );
+
+    /* ② 普通答案：逐块转发 */
+    let reply2 = t
+        .send_action(ActionRequest {
+            action_id: "send_message".into(),
+            parameters: serde_json::json!({ "message": "普通一句" }),
+            view_hash: None,
+        })
+        .await
+        .expect("response");
+    let mut answer_body = Vec::new();
+    drain_stream_deltas(&mut events, &mut answer_body, std::time::Duration::from_millis(1200)).await;
+    eprintln!("  答案流 ⇒ 正文块 {answer_body:?} · 回复 {reply2:?}");
+    assert!(
+        answer_body.len() >= 2,
+        "普通答案必须逐块转发（攒到收尾就没有打字感）：{answer_body:?}"
+    );
+    assert_eq!(
+        answer_body.concat(),
+        "第一块第二块",
+        "逐块转发的内容必须拼回原文：{answer_body:?}"
+    );
+}
+
+/// 把窗口内到达的 `message_id == "stream"` 正文块**追加**到 `into`。
+async fn drain_stream_deltas(
+    events: &mut (impl futures_util::Stream<Item = Result<AgentEvent, cellrix_transport::TransportError>> + Unpin),
+    into: &mut Vec<String>,
+    window: std::time::Duration,
+) {
+    let deadline = tokio::time::Instant::now() + window;
+    while tokio::time::Instant::now() < deadline {
+        match tokio::time::timeout(std::time::Duration::from_millis(200), events.next()).await {
+            Ok(Some(Ok(AgentEvent::TextMessageContent { message_id, delta })))
+                if message_id == cellrix_protocol::stream_ids::MSG_STREAM =>
+            {
+                into.push(delta);
+            }
+            Ok(Some(Err(e))) => panic!("事件流报错：{e}"),
+            Ok(Some(Ok(_))) => continue,
+            Ok(None) => return,
+            Err(_) => continue,
+        }
+    }
 }
