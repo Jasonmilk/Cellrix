@@ -14,9 +14,13 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 /// 起一个面并把**真实端口**读回来（用 `:0` 让内核分配 ⇒ 并行跑/残留监听都不会抢端口）。
+mod common;
+
 fn spawn_serve(bind: &str) -> (Child, u16, String) {
     let bin = env!("CARGO_BIN_EXE_cellrix-cli");
-    let agent = std::path::Path::new(bin).with_file_name("mock-agent");
+    /* **必须用 `fresh_binary`**（2026-12-12 第四次踩）：`cargo test -p cellrix-cli` 不重建 `mock-agent`，
+     * 于是改完夹具跑测试用的还是旧二进制 —— 我的"夹具不自报身份"变异因此报绿。 */
+    let agent = common::fresh_binary("mock-agent");
     let mut child = Command::new(bin)
         .args([
             "serve",
@@ -104,6 +108,11 @@ fn the_state_route_serves_the_same_rows_as_the_grid_and_nothing_else() {
 
     let state = get(port, "/state");
     assert!(state.contains("status=ready"), "要带一行机器可读头：{state}");
+    /* 读数原语与 TUI **同一批函数**：`mock-agent` 必须自报夹具身份（否则 `[src:…]` 会说 live）。 */
+    assert!(
+        state.contains("meta: fixture=true"),
+        "夹具必须自报身份（这一格是状态栏必活类，读错=只能靠推断）：{state}"
+    );
     assert!(
         state.contains("System State"),
         "投影行必须在（与 TUI 同一份 rows）：{state}"

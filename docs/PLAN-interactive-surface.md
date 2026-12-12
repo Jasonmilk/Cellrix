@@ -2255,3 +2255,30 @@ cellrix-cli serve --mode stdio --exec <agent> [--bind 127.0.0.1:0] [--refresh-ms
    判据匹配到注释自身。（本会话第三次"判据匹配到自己"。）
 2. **拒绝用例写成阻塞式 `.output()`**：变异去掉回环检查后服务一直跑，`.output()` 永久等 ⇒ 变异挂死 25 分钟。
    改成"等 5 秒没退出就判红并 kill"；端口也从写死改成 `:0` + 从就绪行解析（残留监听不再干扰）。
+
+### 4.11.11 只读面补一行**读数原语**；顺带抓到"夹具不自报身份"（2026-12-12）
+
+**① `/state` 多一行 `meta:`**（与 TUI 状态栏**同一批判定函数**，只是排版成文本）：
+
+```
+status=ready epoch=0 nodes=5 rows=6
+meta: fixture=true hidden=1 dead=0 unbound=0 (w=100 h=30)
+```
+
+- `fixture` ← `metrics.fixture`；`hidden` ← `condition_partition`（已扣掉死条件）；`dead` ← `dead_conditions`；
+  `unbound` ← 布局输出的 `unbound_nodes`；布局算不出 ⇒ `layout=UNMEASURABLE`（**不报 0**）。
+- **不在这里重排** `[src:…]` 那些标记：标记排版属视图，这个面是另一个视图；两边共享的是**判定**。
+
+**② 因此抓到一个真缺口**：`mock-agent` 从不设 `metrics.fixture` ⇒ 状态栏 `[src:…]` 会把**夹具**报成 **live**。
+那一格是**必活类**，"读错 = 在跑哪条链只能靠推断"（本季两次假绿的来源）。已让 `mock-agent` 自报身份，
+并加判据：`/state` 必须含 `meta: fixture=true`；变异（不自报）⇒ 红。
+
+**③ 第四次踩同一条绳**：该判据的第一版对变异**报绿**——`cargo test -p cellrix-cli` **不重建 `mock-agent`**，
+跑的是旧二进制。改用 `common::fresh_binary("mock-agent")` 后变异立刻红。
+（同一个坑本会话已四次，工具在 `cli/tests/common/mod.rs`；**新写的 pty/子进程用例一律走它**。）
+
+**④ 采纳 YB 的三条**（本轮一并执行）
+- **写操作不做**：有写入口就必须先有鉴权口径（②），现在只绑回环、无鉴权 ⇒ 加写操作等于同时动两格。**不做**。
+- **④ 退出条件不填数**：「未填（无推导来源）」本身就是**有效登记**，不是漏洞；将来给一条可跑的探针命令再填。
+- **不拿本机回环地址当读数背书**：读数以 `cli/tests/serve_is_loopback_read_only.rs` 为准；
+  `curl http://127.0.0.1:<port>/state` 只是那一刻的本机证据，地址不是仓内容。

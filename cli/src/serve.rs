@@ -27,18 +27,59 @@ async fn snapshot_once(
     mode: &TransportMode,
     exec: Option<String>,
     socket: Option<std::path::PathBuf>,
-) -> anyhow::Result<SemanticSnapshot> {
+) -> anyhow::Result<(SemanticSnapshot, cellrix_protocol::CapabilityManifest)> {
     let mut transport = crate::create_transport(mode.clone(), exec, socket, UdsRole::Client).await?;
-    let (_manifest, mut stream) = transport.connect().await?;
+    let (manifest, mut stream) = transport.connect().await?;
     use tokio_stream::StreamExt;
     loop {
         match stream.next().await {
-            Some(Ok(AgentEvent::Snapshot(s))) => return Ok(s),
+            Some(Ok(AgentEvent::Snapshot(s))) => return Ok((s, manifest)),
             Some(Ok(_)) => continue,
             Some(Err(e)) => anyhow::bail!("事件流错误：{e}"),
             None => anyhow::bail!("agent 在给出快照前就结束了"),
         }
     }
+}
+
+/// **读数原语**（与 TUI 状态栏**同一批函数**，只是在这里排版成一行文本）：
+/// `fixture` / `hidden`（正常隐藏，已扣掉死条件）/ `dead` / `unbound`。
+///
+/// 为什么不在这里重排 TUI 的那些标记（`[src:…]` 等）：**标记的排版属视图**，
+/// 而这个面是另一个视图；两边必须共享的是**判定**（`condition_partition` / `dead_conditions` /
+/// 布局输出的 `hidden_nodes`/`unbound_nodes`），不是同一串字符。
+fn readings_line(
+    snap: &SemanticSnapshot,
+    manifest: &cellrix_protocol::CapabilityManifest,
+) -> String {
+    let fixture = snap
+        .metrics()
+        .get("fixture")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let width = 100u16;
+    let height = 30u16;
+    let mut engine = cellrix_layout::LayoutEngine::new();
+    let req = cellrix_layout::LayoutRequest {
+        snapshot: snap.clone(),
+        manifest: Some(manifest.clone()),
+        terminal_width: width,
+        terminal_height: height,
+        zen_focus_node_id: None,
+        active_overrides: Default::default(),
+        config: cellrix_layout::LayoutConfig::default(),
+    };
+    let (hidden_alive, dead_n, unbound) = match engine.compute(&req) {
+        Ok(out) => {
+            let dead = cellrix_ui::app::dead_conditions(snap);
+            let (alive, _d) = cellrix_ui::app::condition_partition(&out.hidden_nodes, &dead);
+            (alive, dead.len(), out.unbound_nodes.len())
+        }
+        /* 布局算不出来 ⇒ **具名**，不报 0（0 与"算不出"同形是本卷的老毛病）。 */
+        Err(_) => return "meta: layout=UNMEASURABLE\n".to_string(),
+    };
+    format!(
+        "meta: fixture={fixture} hidden={hidden_alive} dead={dead_n} unbound={unbound} (w={width} h={height})\n"
+    )
 }
 
 fn esc(t: &str) -> String {
@@ -83,7 +124,7 @@ async fn handle(
     let (status, ctype, body) = match path.split('?').next().unwrap_or("/") {
         "/" => ("200 OK", "text/html; charset=utf-8", page(ctx.refresh_ms)),
         "/state" => match snapshot_once(&ctx.mode, ctx.exec.clone(), ctx.socket.clone()).await {
-            Ok(snap) => {
+            Ok((snap, manifest)) => {
                 let rows = cellrix_ui::rows(&snap);
                 let head = format!(
                     "status={} epoch={} nodes={} rows={}\n",
@@ -92,7 +133,12 @@ async fn handle(
                     snap.semantic_tree().len(),
                     rows.len()
                 );
-                ("200 OK", "text/plain; charset=utf-8", format!("{head}{}", rows.join("\n")))
+                let meta = readings_line(&snap, &manifest);
+                (
+                    "200 OK",
+                    "text/plain; charset=utf-8",
+                    format!("{head}{meta}{}", rows.join("\n")),
+                )
             }
             /* **缺数据要具名**（同族纪律：不可达不得显示成正常）。 */
             Err(e) => (
