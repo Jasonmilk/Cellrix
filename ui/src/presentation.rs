@@ -362,6 +362,24 @@ pub fn pack_rows(widths: &[u16], limit: u16, rows: usize) -> (Vec<usize>, usize)
 ///
 /// 其余（`[nodes:±]` 差分、`[zones:]` 断点、`[sidebar:hidden]`、`[nodes:hidden]`、`[think:]`、
 /// `[session:]`、SENSORS）可丢——它们都能从别处重取，或被丢弃计数覆盖。
+/// 必活类的**短标签**（`[cfg:1 bad] ` ⇒ `cfg`）：用于"哪一类没能活下来"的具名。
+pub fn must_keep_family(text: &str) -> Option<&'static str> {
+    let t = text.trim_start();
+    for (prefix, label) in [
+        ("[src:", "src"),
+        ("[layout:", "layout"),
+        ("[when:", "when"),
+        ("[confirm:", "confirm"),
+        ("[frame:", "frame"),
+        ("[cfg:", "cfg"),
+    ] {
+        if t.starts_with(prefix) {
+            return Some(label);
+        }
+    }
+    None
+}
+
 pub fn is_must_keep(text: &str) -> bool {
     let t = text.trim_start();
     ["[src:", "[layout:", "[when:", "[confirm:", "[frame:", "[cfg:"]
@@ -378,7 +396,7 @@ pub fn pack_status(
     texts: &[&str],
     limit: u16,
     rows: usize,
-) -> (Vec<Vec<usize>>, usize) {
+) -> (Vec<Vec<usize>>, usize, Vec<&'static str>) {
     let rows = rows.max(1);
     let expand = |ends: Vec<usize>| -> Vec<Vec<usize>> {
         let mut out = Vec::new();
@@ -392,7 +410,7 @@ pub fn pack_status(
     /* ① 全都装得下 ⇒ 一条不动（正常路径）。 */
     let (ends, dropped) = pack_with_last_reserve(widths, limit, rows, 0);
     if dropped == 0 {
-        return (expand(ends), 0);
+        return (expand(ends), 0, Vec::new());
     }
     /* ② 装不下 ⇒ 只保必须活的；丢弃数 = 总数 − 真正留下的条数（含标记本身占的位）。 */
     let keep: Vec<usize> = (0..texts.len()).filter(|&i| is_must_keep(texts[i])).collect();
@@ -406,8 +424,18 @@ pub fn pack_status(
     let kept_in_rows: usize = out.iter().map(|r| r.len()).sum();
     let _ = keept_dropped;
     let dropped_total = texts.len() - kept_in_rows;
+    /* **哪一类必活没能活下来**（2026-12-11 真终端读数带出来的）：必活类之间也会互相挤，
+     * 那时只报 `[+N]` 等于把"有故障没显示"藏进了一个数字里。这里把丢失的类标签带出去。 */
+    let kept_set: std::collections::HashSet<usize> = out.iter().flatten().copied().collect();
+    let mut lost: Vec<&'static str> = keep
+        .iter()
+        .filter(|i| !kept_set.contains(i))
+        .filter_map(|&i| must_keep_family(texts[i]))
+        .collect();
+    lost.sort_unstable();
+    lost.dedup();
     out.truncate(rows);
-    (out, dropped_total)
+    (out, dropped_total, lost)
 }
 
 /// 贪心装行；**最后一行**的可写宽度减去 `reserve`（给 `[+N] ` 让位）。返回 (每行截止下标, 丢弃数)。
@@ -499,7 +527,7 @@ mod priority_tests {
         ];
         let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
         let widths: Vec<u16> = texts.iter().map(|s| s.chars().count() as u16).collect();
-        let (rows, dropped) = pack_status(&widths, &refs, 30, 2);
+        let (rows, dropped, _lost) = pack_status(&widths, &refs, 30, 2);
         let kept: Vec<&str> = rows.iter().flatten().map(|&i| refs[i]).collect();
         assert!(kept.contains(&"[src:live] "), "链身份必须活：{kept:?}");
         assert!(kept.contains(&"[layout:1 unbound] "), "故障必须活：{kept:?}");
@@ -513,7 +541,7 @@ mod priority_tests {
         let texts: Vec<&str> = vec!["[src:live] ", "[nodes:+2 -0] ", "[layout:1 unbound] "];
         let refs: Vec<&str> = texts.clone();
         let widths = vec![11u16, 14, 20];
-        let (rows, dropped) = pack_status(&widths, &refs, 120, 2);
+        let (rows, dropped, _lost) = pack_status(&widths, &refs, 120, 2);
         assert_eq!(dropped, 0);
         assert_eq!(rows.iter().flatten().count(), 3);
     }
@@ -662,5 +690,60 @@ mod window_tests {
         assert_eq!(process_window(3, 5, 4), (0, 3), "总行数不足 ⇒ 全显（不越界）");
         // 反样本：若忘了夹紧，offset 越界会把 end 减成负数（u16 下溢 ⇒ panic 或错值）
         assert_eq!(process_window(10, 6, 4), (0, 4), "正好翻到顶");
+    }
+}
+
+#[cfg(test)]
+mod lost_must_tests {
+    use super::{must_keep_family, pack_status};
+
+    /// **必活类之间也会互相挤**（2026-12-11 真终端读数：30 列 + 一个真故障 ⇒ 故障类被挤掉，
+    /// 屏上只有一个 `[+N]`）。判据：丢失的**类**必须被具名报出。
+    #[test]
+    fn a_must_keep_that_gets_squeezed_out_is_named() {
+        /* 三条必活（11 + 19 + 25 = 55）加上 reserve 刚好塞满 2×30 ⇒ 得再来一条才会挤。
+         * 这正是真终端那次的情形：必须活**互相**竞争时才会丢，丢的是哪一类必须具名。 */
+        let texts: Vec<&str> = vec![
+            "anaphase ○ tuck ○ mind ○ ",
+            "[src:live] ",
+            "[layout:2 unbound] ",
+            "[cfg:1 bad(STATUS_ROWS)] ",
+            "[confirm:accept] ",
+        ];
+        let widths: Vec<u16> = texts.iter().map(|t| t.chars().count() as u16).collect();
+        let (_rows, dropped, lost) = pack_status(&widths, &texts, 30, 2);
+        assert!(dropped >= 1, "30 列放不下全部 ⇒ 必有丢弃");
+        assert!(!lost.is_empty(), "被挤掉的必活类必须被具名：{lost:?}");
+        /* **顺序即优先级**：后登记的必活类先被丢（本夹具里 `confirm` 在最后）。
+         * 断言**具体是哪一族**——只断言"属于必活集合"的话，把标签写死成 `src` 的变异会漏过
+         *（2026-12-11 实测：那条变异第一版确实报绿）。 */
+        assert_eq!(lost, vec!["confirm"], "必须报出被挤掉的**那一族**，不是随便一个合法标签");
+    }
+
+    /// 反向：全都放得下 ⇒ 没有"丢失的必活类"（不许常驻这个信号）。
+    #[test]
+    fn nothing_is_reported_lost_when_everything_fits() {
+        let texts: Vec<&str> = vec!["[src:live] ", "[cfg:1 bad(STATUS_ROWS)] "];
+        let widths: Vec<u16> = texts.iter().map(|t| t.chars().count() as u16).collect();
+        let (_rows, dropped, lost) = pack_status(&widths, &texts, 120, 2);
+        assert_eq!(dropped, 0);
+        assert!(lost.is_empty(), "没丢东西时不得报 lost：{lost:?}");
+    }
+
+    /// 短标签本身：每个必活族都能取到标签，非必活取不到。
+    #[test]
+    fn every_family_has_a_short_label() {
+        for (sample, want) in [
+            ("[src:live] ", Some("src")),
+            ("[layout:1 unbound] ", Some("layout")),
+            ("[when:1 dead(x)] ", Some("when")),
+            ("[confirm:accept] ", Some("confirm")),
+            ("[frame:x] ", Some("frame")),
+            ("[cfg:1 bad] ", Some("cfg")),
+            ("[nodes:+1 -0] ", None),
+            (" SENSORS: ", None),
+        ] {
+            assert_eq!(must_keep_family(sample), want, "{sample}");
+        }
     }
 }

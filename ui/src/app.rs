@@ -1713,15 +1713,21 @@ fn adapt_manifest(
                 let texts: Vec<String> =
                     status_spans.iter().map(|s| s.content.to_string()).collect();
                 let text_refs: Vec<&str> = texts.iter().map(|t| t.as_str()).collect();
-                let (kept_rows, dropped) =
+                let (kept_rows, dropped, lost_must) =
                     crate::presentation::pack_status(&widths, &text_refs, status_area.width, rows);
                 let mut status_lines: Vec<ratatui::text::Line> = Vec::new();
                 for (r, idxs) in kept_rows.iter().enumerate() {
                     let mut spans: Vec<ratatui::text::Span> =
                         idxs.iter().map(|&i| status_spans[i].clone()).collect();
                     if dropped > 0 && r + 1 == kept_rows.len() {
+                        /* **丢的是哪一类必活**也要说出来（否则"有故障没显示"藏进一个数字）。 */
+                        let label = if lost_must.is_empty() {
+                            format!("[+{dropped}] ")
+                        } else {
+                            format!("[+{dropped} lost:{}] ", lost_must.join(","))
+                        };
                         spans.push(ratatui::text::Span::styled(
-                            format!("[+{dropped}] "),
+                            label,
                             ratatui::style::Style::default()
                                 .fg(ratatui::style::Color::Rgb(224, 108, 117)),
                         ));
