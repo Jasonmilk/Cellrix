@@ -92,6 +92,59 @@ fn per_frame_cost_at_several_history_sizes() {
                 })
                 .unwrap();
         }
-        eprintln!("BENCH msgs={n_msgs:2} 一帧 ≈ {:?}", t.elapsed() / n);
+        eprintln!("BENCH msgs={n_msgs:2} 一帧 ≈ {:?}（纯正文）", t.elapsed() / n);
+    }
+
+    /* **真链形态**（2026-12-12 补）：每条消息都带 Reasoning + 两个 Tool 块，正文 ≈120 字。
+     * 这正是 P1-b「只重画最后一条」要面对的真实负载——纯正文那组是无过程块的下界。 */
+    for n_msgs in [4usize, 8, 16, 24] {
+        let history: Vec<ChatEntry> = (0..n_msgs)
+            .map(|i| {
+                let who = if i % 2 == 0 { ChatWho::Driver } else { ChatWho::Helix };
+                let mut e = ChatEntry::new(who, "12:00", "");
+                e.blocks = {
+                    let mut b = cellrix_ui::blocks::Blocks::default();
+                    b.push_reasoning(&"想了一下这件事的来龙去脉，先看约束再看取舍。".repeat(3));
+                    b.push_text(&body);
+                    b.push_tool("calc", true, 12);
+                    b.push_tool("weather", false, 40);
+                    b
+                };
+                e
+            })
+            .collect();
+        let chat = ChatUiState {
+            history: &history,
+            buffer: "",
+            last_response: None,
+            input_active: true,
+            scroll: 0,
+            thinking: "",
+            thinking_expanded: false,
+            thinking_scroll: 0,
+            thinking_max_rows: 6,
+            think_summary_chars: 96,
+            input_only: false,
+            fold_completed_turns: true,
+        };
+        let ctx = WidgetContext {
+            theme: &theme,
+            snapshot: &snap,
+            layout: &layout,
+            is_zen: false,
+            focus_manager: &focus,
+            chat: Some(&chat),
+        };
+        let n = 500;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            terminal
+                .draw(|f| {
+                    let w = InputBoxWidget::new(&node, &ctx, &chat);
+                    f.render_widget(w, ratatui::layout::Rect::new(0, 0, 120, 34));
+                })
+                .unwrap();
+        }
+        eprintln!("BENCH msgs={n_msgs:2} 一帧 ≈ {:?}（过程块 + 工具块）", t.elapsed() / n);
     }
 }
