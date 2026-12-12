@@ -531,17 +531,43 @@ async fn answer(
             }
         }
     }
-    /* **工具轨迹以事件发出**（2026-12-11）：视图把它们记进消息的 Tool 块。 */
+    /* **工具轨迹以事件发出**（2026-12-11）：视图把它们记进消息的 Tool 块。
+     *
+     * **解析失败不许静默**（2026-12-11 同族补齐）：过去 `Ok(list)` 但**不是数组**、
+     * 或干脆解析不动，都只是"不发工具事件" ⇒ 屏上等于"这次没有调用工具"，
+     * 与"调用过但结果读不出来"完全同形。现在两种失败都往状态行发一句**具名**读数。 */
     if let Some(raw) = tools_raw.as_deref() {
-        if let Ok(list) = serde_json::from_str::<serde_json::Value>(raw) {
-            if let Some(arr) = list.as_array() {
-                for (i, t) in arr.iter().enumerate() {
-                    let name = t.get("tool").and_then(|v| v.as_str()).unwrap_or("tool").to_string();
-                    let ok = t.get("ok").and_then(|v| v.as_bool()).unwrap_or(true);
-                    let id = format!("t{i}");
-                    let _ = write_msg(w, &AgentEvent::ToolCallStart { call_id: id.clone(), tool: name }).await;
-                    let _ = write_msg(w, &AgentEvent::ToolCallEnd { call_id: id, ok }).await;
+        match serde_json::from_str::<serde_json::Value>(raw) {
+            Ok(v) => match v.as_array() {
+                Some(arr) => {
+                    for (i, t) in arr.iter().enumerate() {
+                        let name = t.get("tool").and_then(|v| v.as_str()).unwrap_or("tool").to_string();
+                        let ok = t.get("ok").and_then(|v| v.as_bool()).unwrap_or(true);
+                        let id = format!("t{i}");
+                        let _ = write_msg(w, &AgentEvent::ToolCallStart { call_id: id.clone(), tool: name }).await;
+                        let _ = write_msg(w, &AgentEvent::ToolCallEnd { call_id: id, ok }).await;
+                    }
                 }
+                None => {
+                    let _ = write_msg(
+                        w,
+                        &AgentEvent::TextMessageContent {
+                            message_id: cellrix_protocol::stream_ids::MSG_SYSTEM.into(),
+                            delta: format!("[tools:unparsable] 工具结果不是数组（{} 字节）", raw.len()),
+                        },
+                    )
+                    .await;
+                }
+            },
+            Err(e) => {
+                let _ = write_msg(
+                    w,
+                    &AgentEvent::TextMessageContent {
+                        message_id: cellrix_protocol::stream_ids::MSG_SYSTEM.into(),
+                        delta: format!("[tools:unparsable] 工具结果解析失败：{}", e.to_string().chars().take(40).collect::<String>()),
+                    },
+                )
+                .await;
             }
         }
     }
