@@ -1801,3 +1801,32 @@ stderr 那一行**只出现一次**、随即被第一帧盖掉——这正是"�
 
 变异真跑：永不报丢失 ⇒ 红；**标签写死成 `src`** ⇒ 红——这条第一版**报绿**，因为我当时只断言
 "属于必活集合"，而 `src` 也在集合里。改成断言**具体那一族**后才红。
+
+### I.30 删掉两个**从未被编译**的文件（`ui/src/tui/`，2026-12-11）
+
+做"读数有没有人消费"的普查时顺手扫到：`ui/src/` 下有 **17 个顶层项**，`lib.rs` 只声明了其中 14 个
+——`ui/src/tui/` 整个目录**没有任何 `mod tui;`**，两个文件（38 行）**从来没进过编译**：
+编译器看不见它们，测试碰不到它们，但它们长得像活的代码。
+
+| 文件 | 内容 | 现役对应物 |
+|---|---|---|
+| `tui/mouse.rs` | `copy_selected_node_content`（arboard 复制 node 的 `content.text`） | `app/handler.rs:553` 的复制路径（带列计数回执、有判据） |
+| `tui/widgets/action_button.rs` | `render_action_button`，**硬编码旧色板** `0x5B5FC7 / 0x71717A / 0xE4E4E7` | `widgets/action_button`-族走 `theme` 令牌（ADR-0015） |
+
+第二行是关键：那三个十六进制值正是腐烂登记 **5.6「旧色板第二真源」** 的成员。
+一份**没编译、没人能调、但能被下一个人复制走**的旧色板，比"已腐但仍被引用"更危险——
+它不会在任何门里红，因为门扫的是编译进去的代码。
+
+**判据（可复现，不需要新工具）**
+
+```
+grep -rn "mod tui" ui/src | wc -l      # 0 ⇒ 目录没有被声明
+grep -rn '#\[path' ui/src             # 只有两个测试模块，不含 tui/
+```
+
+⇒ 处置：**删除**（`git rm -r ui/src/tui`）。行为零变化（本来就没编译），`cargo test --all-features` 前后同为 80 个目标全绿。
+要找回：按提交信息 `ui/src/tui: never compiled, superseded, and carrying the retired palette` 取回。
+
+**没做的事（具名）**：`ui` crate 顶层仍是 `#![allow(dead_code)]`（"保留库"是**已声明的政策**，本季不撤）。
+但"**没编译的死文件**"与"**编译进来的保留 API**"不是一回事：前者连 lint 都到不了，
+所以本轮只清前者；后者要不要收，属 ②。
