@@ -1884,7 +1884,14 @@ I.31 把编译器当量具之后，顺手把 `--all-features` 下的**8 条 warn
 ```
 cargo build --workspace --all-features 2>&1 | grep -c '^warning:'   # 必须为 0
 ```
-变异真跑：往 `ui/src/energy.rs` 塞一个未用变量 ⇒ 警告 2 行 ⇒ **判定红**；撤掉 ⇒ 0 行 ⇒ 绿。
+变异真跑：往 `ui/src/energy.rs` 塞一个未用变量 ⇒ **判定红**（`ui/src/energy.rs:34 unused variable`）；撤掉 ⇒ 绿。
+
+**接线第一天就被 CI 打回，且打回得对**：第一版用 `grep '^warning:'`，本机绿、CI 红。
+原因是 `cargo build` 的 stderr 混着**依赖与 build script** 的警告——macOS 上一条都没有，
+Linux CI 上却是另一组依赖被编译 ⇒ 同一个 grep 两边结论不同，**把环境差异读成代码退化**。
+⇒ 改成 `tools/warnings_gate.py`：按 `--message-format=json` 逐条过滤，只判**本工作区**的
+`compiler-message`；依赖警告只报数（并打印 `rustc --version`，让 CI 日志自己说明环境）。
+本地 1.98.1 与 1.99.0 **都是 0 条**（两个工具链都实测过）。
 
 **具名局限（不许当成"死代码也被守住了"）**：`ui` crate 仍是 `#![allow(dead_code)]` + `#![allow(unused_imports)]`
 ⇒ 这两类**不在本门覆盖面内**（我的第一次变异正是"加一个死函数"，结果 0 warning —— 变异没生效，不是判据没用）。
