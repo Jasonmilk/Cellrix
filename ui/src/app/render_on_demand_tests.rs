@@ -1880,21 +1880,36 @@ async fn a_broken_config_is_reported_on_screen() {
     }
 
     let bad = screen_with(vec!["CELLRIX_STATUS_ROWS=abc 非法 ⇒ 用默认 2".to_string()], 100).await;
-    assert!(bad.contains("[cfg:1 bad]"), "非法配置必须上屏：\n{bad}");
+    assert!(bad.contains("[cfg:1 bad(STATUS_ROWS)]"), "非法配置必须上屏，**并说清是哪一项**：\n{bad}");
 
     let ok = screen_with(Vec::new(), 100).await;
     assert!(!ok.contains("[cfg:"), "没有问题时不得常驻标记：\n{ok}");
 
     /* **窄屏**：`[cfg:` 属必活类 ⇒ 即使要丢弃别的，它也必须在。 */
     let narrow = screen_with(vec!["A=1 非法".to_string()], 30).await;
-    assert!(narrow.contains("[cfg:1 bad]"), "窄屏下也要保住它（必活类）：\n{narrow}");
+    assert!(narrow.contains("[cfg:1 bad(A)]"), "窄屏下也要保住它（必活类）：\n{narrow}");
 }
 
 /// 纯函数两向 + 它是必活类（否则窄屏会被 `[+N]` 吞掉）。
 #[test]
 fn the_config_marker_is_two_way_and_must_survive() {
-    assert_eq!(super::cfg_note_marker(0), None, "没有问题就不画");
-    assert_eq!(super::cfg_note_marker(2).as_deref(), Some("[cfg:2 bad] "));
+    assert_eq!(super::cfg_note_marker(&[]), None, "没有问题就不画");
+    assert_eq!(
+        super::cfg_note_marker(&[
+            "CELLRIX_STATUS_ROWS=abc 非法 ⇒ 用默认 2".to_string(),
+            "CELLRIX_THINK_KEEP_CHARS=0 低于硬下限".to_string(),
+        ])
+        .as_deref(),
+        Some("[cfg:2 bad(STATUS_ROWS)] "),
+        "计数 2、名字取第一项（去掉 CELLRIX_ 前缀）"
+    );
+    /* **取不到名字 ⇒ 只报条数**（不编造）。 */
+    assert_eq!(
+        super::cfg_note_marker(&["某个没有等号的说明".to_string()]).as_deref(),
+        Some("[cfg:1 bad] ")
+    );
+    assert_eq!(super::cfg_note_key("CELLRIX_STATUS_ROWS=abc 非法"), Some("STATUS_ROWS".to_string()));
+    assert_eq!(super::cfg_note_key("没有等号"), None, "认不出键名时不得编造");
     assert!(
         crate::presentation::is_must_keep("[cfg:1 bad] "),
         "`[cfg:` 必须属必活类（配置写坏了不能因为窄屏就看不见）"

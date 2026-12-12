@@ -266,8 +266,28 @@ pub fn input_event_needs_draw(ev: &crossterm::event::Event) -> bool {
 ///
 /// 为什么必须上屏：非法配置过去只有一行 `eprintln!`，全屏 TUI 下第一帧就把它盖掉
 /// ⇒ 用户改了 `CELLRIX_*` 却"什么都没变"，与"代码不认这个变量"在屏上完全一样。
-pub fn cfg_note_marker(n: usize) -> Option<String> {
-    (n > 0).then(|| format!("[cfg:{n} bad] "))
+pub fn cfg_note_marker(notes: &[String]) -> Option<String> {
+    let n = notes.len();
+    if n == 0 {
+        return None;
+    }
+    /* **带出第一项的名字**（2026-12-11）：只报条数的话，用户还得去翻 stderr（而它在全屏 TUI 下
+     * 早被第一帧盖掉了）。名字取 `KEY=value …` 里 `=` 之前的部分，并去掉 `CELLRIX_` 前缀省宽度。
+     * 取不到名字（格式不认识）⇒ 退回只报条数，**不编造**。 */
+    match notes.first().and_then(|note| cfg_note_key(note)) {
+        Some(key) => Some(format!("[cfg:{n} bad({key})] ")),
+        None => Some(format!("[cfg:{n} bad] ")),
+    }
+}
+
+/// 从一条配置 notice 里取出**键名**（`CELLRIX_STATUS_ROWS=abc 非法 …` ⇒ `STATUS_ROWS`）。
+pub fn cfg_note_key(note: &str) -> Option<String> {
+    let head = note.split_whitespace().next()?;
+    let key = head.split('=').next()?;
+    if key.is_empty() || key == head && !head.contains('=') {
+        return None;
+    }
+    Some(key.trim_start_matches("CELLRIX_").to_string())
 }
 
 /// **侧栏被 Ctrl+B 收起时的状态标记**（2026-12-11）：`[sidebar:hidden ^B]`。
@@ -1628,7 +1648,7 @@ fn adapt_manifest(
                     ));
                 }
                 /* **配置写坏了**：必须上屏，否则"改了没变"与"没这个开关"同形。 */
-                if let Some(m) = cfg_note_marker(self.cfg_notes.len()) {
+                if let Some(m) = cfg_note_marker(&self.cfg_notes) {
                     status_spans.push(ratatui::text::Span::styled(
                         m,
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(224, 108, 117)),
