@@ -1565,3 +1565,71 @@ fn the_sidebar_marker_carries_the_key_to_bring_it_back() {
     assert_eq!(super::sidebar_hidden_marker(false).as_deref(), Some("[sidebar:hidden ^B] "));
     assert_eq!(super::sidebar_hidden_marker(true), None, "显示时不得常驻标记");
 }
+
+/* ── **断点隐藏的区**同样不算故障（2026-12-11） ──
+ *
+ * 上一条修的是"人按掉的侧栏"。断点隐藏走同一条通路（`adapt_manifest` 把该区从 grid 去掉），
+ * 而"落空归因"当时只认硬编码的 `sidebar` ⇒ **Tiny 档还会隐藏 `trajectory`**，
+ * 绑到它的节点会被报成 `[layout:N unbound]`（配置错误）——同一条缺陷的另一半。
+ * 现在归因用的是本帧全量隐藏表（断点 + Ctrl+B），与 `adapt_manifest` 同源。
+ *
+ * 判据两向（Tiny 档 30×12）：
+ * ① 绑到**断点隐藏区**（trajectory）的落空不计；真故障（槽位不存在）仍计；
+ * ② `[zones:…]` 仍只报**断点**隐藏的区（不许把 Ctrl+B 混进去，也不许不报）。
+ */
+#[tokio::test]
+async fn a_breakpoint_hidden_zone_is_not_a_fault() {
+    let (mut app, etx, _ktx) = test_app();
+    app.manifest.layout_hints = Some(cellrix_protocol::LayoutHints {
+        preferred_panels: Vec::new(),
+        grid: Some(cellrix_protocol::GridDefinition {
+            rows: vec![
+                cellrix_protocol::GridSlot {
+                    id: "middle".into(),
+                    constraint: cellrix_protocol::SlotConstraint::Percentage(100.0),
+                    columns: vec![
+                        cellrix_protocol::GridSlot { id: "sidebar".into(), constraint: cellrix_protocol::SlotConstraint::Percentage(26.0), columns: Vec::new() },
+                        cellrix_protocol::GridSlot { id: "chat".into(), constraint: cellrix_protocol::SlotConstraint::Percentage(74.0), columns: Vec::new() },
+                    ],
+                },
+                cellrix_protocol::GridSlot { id: "trajectory".into(), constraint: cellrix_protocol::SlotConstraint::FixedLines(4), columns: Vec::new() },
+            ],
+        }),
+    });
+    let injector = tokio::spawn(async move {
+        let mut s = IntentApplier::snapshot("ready");
+        for (id, slot) in [("in_trajectory", "trajectory"), ("bad_binding", "no_such_slot")] {
+            let mut n = IntentApplier::node(id, NodeType::TextPanel, id, serde_json::json!({ "text": "x" }));
+            IntentApplier::set_slot_binding(&mut n, Some(slot.into()));
+            IntentApplier::push_node(&mut s, n);
+        }
+        etx.send(AgentEvent::Snapshot(s)).await.unwrap();
+        settle().await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    /* **100×12**：高度 < 15 ⇒ 断点 Tiny（隐藏 sidebar + trajectory），而宽度够宽
+     * 才不会把状态栏标记截断（30 列实测会把 `[zones:…]` 切成半截 —— 见附录 I.21 的读数）。 */
+    let backend = RecordingBackend::new(100, 12, shared_counter());
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+    let bar: String = terminal
+        .backend()
+        .snapshots
+        .last()
+        .map(|cells| cells.iter().map(|c| c.symbol()).collect())
+        .unwrap_or_default();
+
+    assert!(
+        bar.contains("[zones:sidebar,trajectory]"),
+        "断点隐藏必须报出来（Tiny ⇒ sidebar+trajectory）；屏上为：{bar}"
+    );
+    assert!(
+        bar.contains("[layout:1 unbound]"),
+        "只有真故障那条算落空（断点隐藏的那条不算）；屏上为：{bar}"
+    );
+    assert!(
+        !bar.contains("[layout:2 unbound]"),
+        "断点隐藏的区不得被算成故障；屏上为：{bar}"
+    );
+}

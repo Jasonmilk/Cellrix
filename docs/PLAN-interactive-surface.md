@@ -1583,3 +1583,26 @@ grid 之后才红。⇒ 第四次同类：**夹具不经过那条路径时，判
 **还有一次自己的设备陈旧**：我先 `cargo build -p cellrix-ui` 再跑 `target/debug/cellrix-cli`——
 CLI 二进制里嵌的是旧 UI ⇒ 真终端读数一度显示"标记没出现"。`fresh_binary` 只覆盖兄弟包，
 **CLI 自己也要重建**（这是驱动者的纪律，不是判据能兜的）。
+
+### I.20 断点隐藏的区也不该算故障；"故意隐藏"收成每帧一次（2026-12-11）
+
+I.19 修的是"人按掉的侧栏"，但同一缺陷在**断点**路径上有残留：`adapt_manifest` 用的隐藏表是
+「断点隐藏 + Ctrl+B」，而"落空归因"只认硬编码的 `["sidebar"]` ⇒ **Tiny 档还会隐藏 `trajectory`**，
+绑到它的节点被报成 `[layout:N unbound]`（红色 = 配置错误）。
+
+**修法（事实单源）**：每帧在视图分支之前算一次
+`frame_hidden = effective_hidden(bp, force_all) + sidebar(若 Ctrl+B)`，然后
+- `adapt_manifest` 用它（布局真的去掉这些区）；
+- 「落空归因」也用它（同源判断"这个落空是不是我们自己造成的"）；
+- `[zones:…]` 只报**断点**那一份（`bp_hidden`），人按掉的由 `[sidebar:hidden ^B]` 说——不重复登记。
+
+**判据** `a_breakpoint_hidden_zone_is_not_a_fault`（100×12 ⇒ 断点 Tiny）
+- `[zones:sidebar,trajectory]` 必须在（断点隐藏要报）；
+- `[layout:1 unbound]`（只有真故障那条）必须在；`[layout:2 unbound]` 必须不在。
+
+变异真跑：归因退回只认 `sidebar` ⇒ 红（屏上原文：`[zones:sidebar,trajectory] … [layout:2 unbound]`）；
+`zones_note` 不报 ⇒ 红。
+
+**顺带测到、本轮不修（入队）**：30 列时状态栏会把标记**截到字中间**——`[zones:sidebar,t`。
+半截 token 比不显示更坏（它读起来像另一个区）。⇒ 下一格：状态栏的**宽度预算与标记优先级**
+（整条标记才画、放不下就具名丢弃，而不是切开）。这条与既有注释里"`[think:41 块]` 被挤出可见区"同一族。

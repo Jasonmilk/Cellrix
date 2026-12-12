@@ -406,20 +406,12 @@ impl App {
         self.state.set_intent_sink(v);
     }
 
-/// **本帧"故意隐藏"的区**（断点隐藏 + 人按 Ctrl+B 收起的 sidebar）。
+/// 状态栏的**断点**报数（纯函数）：该断点下被隐藏的 zone 名，空 ⇒ 不显示。
 ///
-/// 为什么要有函数：`adapt_manifest` 用它决定从 grid 里去掉哪些区，状态栏用它判断
-/// "落空是预期的还是故障"。**两处必须同源**——否则一个区被去掉了，另一处还在按"没去掉"解释。
-fn intentional_hidden_zones() -> &'static [&'static str] {
-    /* 这里只有 `sidebar`（Ctrl+B）。断点隐藏的区取决于尺寸，走 `breakpoint_note_for` 那条路，
-     * 它在 `effective_hidden` 里已经按**同一张表**算过；本函数只补"人按的"这一项。 */
-    &["sidebar"]
-}
-
-/// 状态栏的断点报数（纯函数）：该尺寸下被隐藏的 zone 名，空 ⇒ 不显示。
-fn breakpoint_note_for(w: u16, h: u16, force_all: bool) -> Option<String> {
-    let hidden = crate::presentation::effective_hidden(crate::presentation::breakpoint(w, h), force_all);
-    (!hidden.is_empty()).then(|| format!("[zones:{}] ", hidden.join(",")))
+/// 只报**断点**隐藏（尺寸造成的），不报人按掉的 sidebar（那由 `[sidebar:hidden ^B]` 说）——
+/// 同一件事不许两处登记。输入是本帧算好的列表，**不在这里重算断点**（否则又成了第二个源）。
+fn zones_note(bp_hidden: &[&str]) -> Option<String> {
+    (!bp_hidden.is_empty()).then(|| format!("[zones:{}] ", bp_hidden.join(",")))
 }
 
 /// **按断点裁剪 manifest 的 grid**（附录 Q）：只去掉"该档不出现"的行，其它原样。
@@ -1304,6 +1296,19 @@ fn adapt_manifest(
                 // ProveTrack view: the audit imprint panel owns the whole main
                 // area (its own grid by proportion); the snapshot-driven
                 // renderer is bypassed entirely.
+                /* **本帧"故意隐藏的区"只在这里算一次**（2026-12-11）：
+                 * ① `frame_hidden` = 断点隐藏 + 人按 Ctrl+B 收起的 sidebar ⇒ 交给 `adapt_manifest`
+                 *    **和**「落空归因」共用（两处各算一份，就会出现"布局去掉了、读数还在按没去掉解释"）；
+                 * ② `bp_hidden` = 只为**断点**隐藏的区 ⇒ 状态栏 `[zones:…]` 只报这一类
+                 *    （人按掉的由 `[sidebar:hidden ^B]` 说，不重复登记）。 */
+                let bp = crate::presentation::breakpoint(main_area.width, main_area.height);
+                let bp_hidden: Vec<&str> =
+                    crate::presentation::effective_hidden(bp, self.force_all_zones).to_vec();
+                let mut frame_hidden: Vec<&str> = bp_hidden.clone();
+                if !self.sidebar_visible && !frame_hidden.contains(&"sidebar") {
+                    frame_hidden.push("sidebar");
+                }
+
                 if self.state.active_view() == ActiveView::ProveTrack {
                     #[cfg(test)]
                     {
@@ -1343,14 +1348,7 @@ fn adapt_manifest(
                     /* **断点适配**（2026-12-10 · 附录 Q）：同一份 grid，按当前宽高**去掉该档不出现的行**。
                      * 不写第二套布局；被去掉的 zone 由状态栏报数（隐藏可数）。 */
                     self.renderer.session_sel = self.session_sel;
-                    let bp = crate::presentation::breakpoint(main_area.width, main_area.height);
-                    let mut hidden =
-                        crate::presentation::effective_hidden(bp, self.force_all_zones).to_vec();
-                    /* **Ctrl+B 隐藏侧栏**（2026-12-11）：直接不声明该区 —— 与断点隐藏同一条通路。 */
-                    if !self.sidebar_visible && !hidden.contains(&"sidebar") {
-                        hidden.push("sidebar");
-                    }
-                    let hidden: &[&str] = &hidden;
+                    let hidden: &[&str] = &frame_hidden;
                     let manifest = Self::adapt_manifest(&self.manifest, hidden);
                     self.current_width = main_area.width;
                     self.current_height = main_area.height;
@@ -1443,7 +1441,7 @@ fn adapt_manifest(
                  * anaphase：有投影=绿；配了但还没数据=黄；出错=红。
                  * tuck：有审计条目=蓝（签名/凭据链在位）；配了没数据=黄；错误=红。
                  * mind：本轮记忆摘要含 nodes ⇒ 绿；明确 unreachable ⇒ 红；否则灰（没配）。 */
-                let status_bp_note = Self::breakpoint_note_for(self.current_width, self.current_height, self.force_all_zones);
+                let status_bp_note = Self::zones_note(&bp_hidden);
                 let sidebar_note = sidebar_hidden_marker(self.sidebar_visible);
                 let mut status_spans = vec![ratatui::text::Span::raw(" ")];
                 {
@@ -1580,9 +1578,10 @@ fn adapt_manifest(
                     .state
                     .snapshot()
                     .map(|snap| {
+                        /* 归因用**本帧全量隐藏**（断点 + Ctrl+B）：与 `adapt_manifest` 同源。 */
                         unbound_caused_by_hidden_zones(
                             snap,
-                            Self::intentional_hidden_zones(),
+                            &frame_hidden,
                             self.renderer.unbound_nodes(),
                         )
                     })
