@@ -1374,3 +1374,90 @@ async fn a_condition_on_a_missing_metric_shows_in_the_status_bar() {
      * 分区之后 `[nodes:hidden N]` 不得出现（它没有"正常隐藏"的节点）。 */
     assert!(!bar.contains("[nodes:hidden"), "死条件不得再被算进「正常隐藏」；屏上为：{bar}");
 }
+
+/* ── **声明**的变化与**落位**的状态不许混读（2026-12-11） ──
+ *
+ * 状态栏有三类"没画出来"的读数：`[nodes:+a -b]`（**声明**差分）、`[nodes:hidden N]`（条件不成立）、
+ * `[when:N dead(f)]`（条件判的字段不存在）。条件翻转不是声明变化：节点还在树里，只是本帧不画。
+ * 若差分拿"画出来的节点"当输入，一次"重新被挡下"会被读成 `[nodes:+0 -1]`（"节点消失了"），
+ * 与"被条件挡下"同形——同一件事两处登记。
+ *
+ * **量具说明（诚实）**：本想用进程级帧差直接证，但该 harness 会把连续快照**并帧**
+ * （实测：4 个快照只画出 2 帧）⇒ 帧级断言抓不到中间那一帧。所以分两步钉：
+ * ① 纯函数层：条件翻转**不改变声明集合**；② 结构层：差分输入必须是声明树，不得被 `holds` 过滤。
+ */
+#[test]
+fn a_condition_flip_does_not_change_the_declared_set() {
+    use cellrix_protocol::{IntentApplier, NodeType};
+    let mut base = IntentApplier::snapshot("ready");
+    IntentApplier::push_node(
+        &mut base,
+        IntentApplier::node(
+            "guarded",
+            NodeType::TextPanel,
+            "Guarded",
+            serde_json::json!({ "text": "x", "when": { "field": "degraded", "op": ">", "value": 0 } }),
+        ),
+    );
+    let ids = |s: &cellrix_protocol::SemanticSnapshot| -> Vec<String> {
+        s.semantic_tree().iter().map(|n| n.id().to_string()).collect()
+    };
+    let mut a = serde_json::to_value(&base).unwrap();
+    a["metrics"] = serde_json::json!({ "degraded": 0 });
+    let mut b = serde_json::to_value(&base).unwrap();
+    b["metrics"] = serde_json::json!({ "degraded": 1 });
+    let a: cellrix_protocol::SemanticSnapshot = serde_json::from_value(a).unwrap();
+    let b: cellrix_protocol::SemanticSnapshot = serde_json::from_value(b).unwrap();
+
+    assert_eq!(ids(&a), ids(&b), "条件翻转不得改变声明集合（否则它就该算声明变化）");
+    let guarded_a = a.semantic_tree().iter().find(|n| n.id() == "guarded").expect("guarded");
+    let guarded_b = b.semantic_tree().iter().find(|n| n.id() == "guarded").expect("guarded");
+    assert_ne!(
+        cellrix_layout::holds(guarded_a, a.metrics()),
+        cellrix_layout::holds(guarded_b, b.metrics()),
+        "夹具必须真的让条件翻过来（否则本条在测一个不变的东西）"
+    );
+    assert_eq!(
+        super::node_diff(&ids(&a), &ids(&b)),
+        (0, 0),
+        "声明集合不变 ⇒ 差分必须是 (0,0)，`-b` 只属于真的删/加节点"
+    );
+
+    /* **反向**：差分不是死的——真加/真删必须被数出来（否则上一句 (0,0) 可能是恒 0）。 */
+    let mut with_extra = ids(&a);
+    with_extra.push("extra".to_string());
+    assert_eq!(super::node_diff(&ids(&a), &with_extra), (1, 0), "真加一个节点 ⇒ +1");
+    assert_eq!(super::node_diff(&with_extra, &ids(&a)), (0, 1), "真删一个节点 ⇒ -1");
+}
+
+/// 结构层：差分输入必须来自**声明树**（`semantic_tree`），不得先按条件过滤。
+#[test]
+fn the_diff_input_is_the_declared_tree_not_the_drawn_one() {
+    let app_src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/app.rs"))
+        .expect("read app.rs");
+    /* **按行取窗**，不对文本做任何字节偏移切片。
+     * `no_byte_slices_on_text` 当场在这儿抓过两次（先按字节加偏移、再切片后接 `chars()`），
+     * 那两条判据是对的：对文本按字节切会在中文上 panic。取窗口同理 —— 按行取，边界天然合法。
+     * 注：判据是**文本模式**匹配，分不清「对 str 切片」与「对 Vec<&str> 取区间」，
+     * 所以这里索性用迭代器取窗，不留可被误读的形状（不改判据、只改写法）。 */
+    let lines: Vec<&str> = app_src.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| l.contains("每帧一次差分"))
+        .expect("差分代码块必须在（否则本判据空转）");
+    let block: String = lines
+        .iter()
+        .skip(start)
+        .take(25)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        block.contains("snap.semantic_tree().iter().map(|n| n.id().to_string())"),
+        "差分必须直接取声明树全部 id"
+    );
+    assert!(
+        !block.contains("holds("),
+        "差分输入不得按条件过滤——那会把「被挡下」读成「节点消失」"
+    );
+}
