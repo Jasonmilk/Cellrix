@@ -445,7 +445,7 @@ impl Renderer {
         let desc_style = Style::default().fg(Color::Rgb(113, 113, 122)); // Slate Gray (#71717A)
         let separator_style = Style::default().fg(Color::Rgb(63, 63, 70)); // Dark Gray Boundary
 
-        let mut legend_spans = vec![
+        let legend_spans = vec![
             Span::styled(" ^C ", key_style),
             Span::styled("Exit  ", desc_style),
             Span::styled("│", separator_style),

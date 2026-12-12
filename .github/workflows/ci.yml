@@ -60,6 +60,23 @@ jobs:
         run: |
           cargo test -p cellrix-ui --lib keymap
           cargo test -p cellrix-protocol --lib interaction_mode
+      - name: 编译警告必须为零（判红：`cargo build` 出现任一 warning）
+        # ★ 2026-12-11：清零时 **8 条**真警告，其中一条是**真 bug**——
+        #   `unreachable_streak` 每轮归零 ⇒ "连续 3 次不可达"那条升级提示**永远触发不了**。
+        #   编译器早就在喊（`value assigned is never read`），而它被淹在噪音里。
+        #   零状态：现在 0 条；新增任一 warning 即红（不许靠"反正只是警告"过关）。
+        run: |
+          set +e
+          cargo build --workspace --all-features 2>&1 | tee /tmp/warn.log
+          rc=${PIPESTATUS[0]}
+          [ "$rc" -ne 0 ] && exit "$rc"
+          n=$(grep -c '^warning:' /tmp/warn.log)
+          if [ "$n" -ne 0 ]; then
+            grep '^warning:' /tmp/warn.log | head -20
+            echo "::error::编译警告 $n 条 —— 先清零，否则真警告会淹在噪音里"
+            exit 1
+          fi
+          echo "编译警告 0 条"
       - name: P0.5 · 双 renderer 一 core 一 hash（判红：grid diff 非空 / 注入时钟抓不到）
         run: cargo test -p cellrix-ui --lib grid -- --nocapture
       - name: P0.5 · &mut self 驻留（判红：同一 renderer 两次渲染网格不同）

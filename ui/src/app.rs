@@ -1740,8 +1740,6 @@ fn adapt_manifest(
                     /* **缓冲区末尾读数**（2026-12-10）：组装文本里有 `[think:N]`，屏上没有。
                      * 这里在渲染后**直接读回 buffer**，区分"被覆盖"与"帧没发出去"。 */
                     let mut got = String::new();
-                    let idx0 = |x: u16, y: u16| (y as usize) * (status_area.width as usize) + 0; // 仅占位，见下
-                    let _ = idx0;
                     let content = f.buffer_mut().content().to_vec();
                     let w = f.size().width as usize;
                     for x in status_area.x..(status_area.x + status_area.width) {

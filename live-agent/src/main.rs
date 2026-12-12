@@ -159,7 +159,7 @@ async fn fetch_session_jobs(endpoint: &str, n: usize) -> Vec<(String, String)> {
     }).unwrap_or_default()
 }
 
-fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> cellrix_protocol::SemanticSnapshot {
+fn snapshot(turn: u64, _plan: &str, model: &str, memory: &str, _tools: &str) -> cellrix_protocol::SemanticSnapshot {
     let mut snap = IntentApplier::snapshot("ready");
     let mut tree = IntentApplier::node(
         "tree_1",
@@ -291,21 +291,6 @@ fn tail_chars(s: &str, n: usize) -> String {
     v[v.len().saturating_sub(n)..].iter().collect()
 }
 
-fn chunk_chars(text: &str, size: usize) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    for ch in text.chars() {
-        cur.push(ch);
-        if cur.chars().count() >= size {
-            out.push(std::mem::take(&mut cur));
-        }
-    }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-    out
-}
-
 /// 一条 `data: {...}` 行里的 delta（SSE 两种载荷都认：`delta` 与 `think`）。
 /// 思考片段（`think`）：**只进轨迹带**（"正在想什么"），不进对话记录、不进 plan。
 fn think_of(line: &str) -> Option<String> {
@@ -348,22 +333,6 @@ fn tools_line(m: &serde_json::Value) -> Option<String> {
     Some(parts.join(" · "))
 }
 
-/// `done.memory.tools` → 标签数组（**结构化**；TUI 画标签，WebUI 将来画 chips，同一份数据）。
-fn tool_tags(tools_json: &str) -> Vec<serde_json::Value> {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(tools_json) else { return Vec::new() };
-    v.as_array().map(|arr| arr.iter().filter_map(|t| {
-        let tool = t.get("tool")?.as_str()?;
-        let ok = t.get("ok")?.as_bool()?;
-        let ms = t.get("ms").and_then(|m| m.as_u64()).unwrap_or(0);
-        Some(serde_json::json!({
-            "label": format!("tool:{tool}"),
-            "state": if ok { "ok" } else { "fail" },
-            "meta": format!("{ms}ms"),
-            "source": t.get("source").and_then(|s| s.as_str()).unwrap_or("tentacle"),
-        }))
-    }).collect()).unwrap_or_default()
-}
-
 /// 收尾帧里的工具行（`calc ✓ 12ms · …`）——**归"过程"带**，不进侧栏。
 fn tools_of(line: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
@@ -395,6 +364,10 @@ async fn answer(
     mem_slot: &std::sync::Arc<Mutex<String>>,
     think_slot: &std::sync::Arc<Mutex<String>>,
     tools_slot: &std::sync::Arc<Mutex<String>>,
+    /* **连续不可达次数**（2026-12-11 由编译器的 `value assigned is never read` 抓出）：
+     * 它过去是本函数里的**局部量**，每轮进来都归零 ⇒ `>= 3` 那条升级提示**永远不可能触发**，
+     * 而"第 3 次升级为错误色"是写死在代码里的设计。现在它跨轮存在这个槽里。 */
+    streak_slot: &std::sync::Arc<Mutex<u32>>,
     endpoint: &str,
     message: &str,
     turn: u64,
@@ -425,7 +398,6 @@ async fn answer(
     let mut full = String::new();
     let mut gate = StreamGate::new();
     let mut reply: Option<String> = None;
-    let mut unreachable_streak: u32 = 0;
     let mut model: Option<String> = None;
     let mut job: Option<String> = None;
     let mut memory: Option<String> = None;
@@ -502,7 +474,7 @@ async fn answer(
             }
             if let Some(d) = delta_of(line.trim_end()) {
                 /* **实时进度**：模型还在吐字时，轨迹带要"看起来在动"（vendor 的 spinner 同义）。 */
-                let mut acc = think_slot.lock().await;
+                let acc = think_slot.lock().await;
                 if acc.is_empty() {
                     *plan_slot.lock().await = format!("生成中… 已收 {} 字", full.chars().count() + d.chars().count());
                 }
@@ -556,7 +528,7 @@ async fn answer(
      * 身份不对、thinking 不显示"。所以每次对话成功后都**重取一次真投影**，能取到就切回真链。 */
     match upstream_bundle(&endpoint).await {
         Some((tree, metrics, m)) => {
-            unreachable_streak = 0;   // **成功一次即归零**（否则恢复后再断会立刻报警）
+            *streak_slot.lock().await = 0;   // **成功一次即归零**（否则恢复后再断会立刻报警）
             if let Some(m) = m {
                 write_msg(w, &AgentEvent::Manifest(m)).await?;
             }
@@ -589,7 +561,10 @@ async fn answer(
             if real_chain {
                 /* **保持上一帧不能静默**（2026-12-11 · DS 边界）：连续 3 次不可达就把这件事
                  * 送到状态行；否则用户看到的是"停滞但看起来正常"，比报错更危险。 */
-                unreachable_streak += 1;
+                let mut streak = streak_slot.lock().await;
+                *streak += 1;
+                let unreachable_streak = *streak;
+                drop(streak);
                 /* **分级提示**（2026-12-11）：第 1 次就说话（低干扰），第 3 次升级为错误色
                  * （`✗` 前缀由视图判定为错误行）。前两次完全静默 = "卡了三轮才报错"。 */
                 let notice = if unreachable_streak >= 3 {
@@ -656,6 +631,8 @@ async fn main() -> Result<()> {
     let mem_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
     let think_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
     let tools_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new("[]".to_string()));
+    /* **跨轮**的连续不可达计数（见 `answer()` 的 `streak_slot` 注释）。 */
+    let streak_slot: std::sync::Arc<Mutex<u32>> = std::sync::Arc::new(Mutex::new(0));
     let ticker_tools = std::sync::Arc::clone(&tools_slot);
     let ticker_mem = std::sync::Arc::clone(&mem_slot);
     /* **一次取，三样都用**（2026-12-10）：原先是"manifest 取一次、快照再取一次"，
@@ -819,7 +796,7 @@ async fn main() -> Result<()> {
         turn += 1;
         let prev_job = job_slot.lock().await.clone();
         let answer = answer(
-            &writer, &plan, &model_slot, &job_slot, &mem_slot, &think_slot, &tools_slot, &endpoint, &message, turn, prev_job.as_deref(), real_chain,
+            &writer, &plan, &model_slot, &job_slot, &mem_slot, &think_slot, &tools_slot, &streak_slot, &endpoint, &message, turn, prev_job.as_deref(), real_chain,
         )
         .await;
         /* **本轮流式到此为止**（2026-12-11）：发一个 End 给视图，
@@ -843,7 +820,6 @@ async fn main() -> Result<()> {
         };
         write_msg(&writer, &resp).await?;
     }
-    Ok(())
 }
 
 #[cfg(test)]
