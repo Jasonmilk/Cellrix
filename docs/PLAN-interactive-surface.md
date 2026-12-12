@@ -1550,3 +1550,36 @@ I.15 的标记只给**条数**，而修复动作需要那个名字——否则�
 **同时记一条判据的边界（未改）**：该门的匹配是**文本模式**，分不清"对 `str` 切片"与"对 `Vec<&str>` 取区间"，
 所以 `lines[start..]` 这种合法取窗也会被它报红。本轮按"改写法、不改判据"处理；若以后频繁误伤，
 再议是否给它加"仅 `str` 变量"的类型线索（属 ② 口径）。
+
+### I.19 Ctrl+B 收起侧栏：**没有痕迹**，而且它的 4 个节点被报成"落空"（2026-12-11 · 已修 + 判据）
+
+真终端读数（120×34，`live-agent`，按 `\x02`）带出两件事：
+
+```
+按 Ctrl+B 后：屏上 'Cognitive' 0 次（侧栏确实收起了）
+状态栏：      [src:live] [nodes:hidden 2] **[layout:4 unbound]**     ← 没有一句话说"侧栏是你按掉的"
+```
+
+1. **状态不可见**：`Ctrl+B` 走"直接不声明该区"（与断点隐藏同一条通路），而状态栏只报**断点**隐藏的 zone
+   （`[zones:…]`）⇒ 用户看到侧栏不见，既不知道是自己按的，也不知道怎么恢复（图例里也没有 `^B`）。
+   → 新增 `[sidebar:hidden ^B]`：**状态 + 恢复键**在同一处。
+2. **把"你按了一下"读成"有声明写错了"**：区被去掉后，绑到它的节点自然"绑定落空"，
+   而 `[layout:N unbound]`（红色）的含义正是"有绑定指不到地方 = 配置错误"。
+   → 新增 `unbound_caused_by_hidden_zones(snap, hidden_zones, unbound)`：**故意隐藏的区**下辖的落空不计；
+   真故障（槽位从来没声明过）照旧计。
+
+**修后同一按键的真终端读数**：`[sidebar:hidden ^B]` 出现 · `[layout:` **不再出现** · 侧栏确实收起。
+
+**判据**（3 条，另 1 条既有用例扩了两向）
+- `the_sidebar_marker_carries_the_key_to_bring_it_back`（标记必须带 `^B`）
+- `a_manually_hidden_sidebar_is_reported_in_the_status_bar`（收起 ⇒ 出现、显示 ⇒ 不出现；**且两种状态下 `[layout:` 都不得出现**）
+- `unbound_caused_by_an_intentional_hide_is_not_a_fault`（预期落空不计、真故障仍计、没隐藏区时不算预期）
+- 变异：不扣预期 ⇒ 端到端红（屏上原文：`[sidebar:hidden ^B] … [layout:1 unbound]` 同时出现）；全算预期 ⇒ 纯函数红；标记不带键位 ⇒ 红。
+
+**又一次"夹具没走到那条路"**：这条端到端用例第一版用的是 harness 默认 manifest（**没有 grid**，隐式 main/bottom），
+于是绑到 `sidebar` 的节点**无论收不收起都算落空**，用例因此对"不扣预期"的变异报绿。给测试装上含 `sidebar` 区的
+grid 之后才红。⇒ 第四次同类：**夹具不经过那条路径时，判据红不了**。
+
+**还有一次自己的设备陈旧**：我先 `cargo build -p cellrix-ui` 再跑 `target/debug/cellrix-cli`——
+CLI 二进制里嵌的是旧 UI ⇒ 真终端读数一度显示"标记没出现"。`fresh_binary` 只覆盖兄弟包，
+**CLI 自己也要重建**（这是驱动者的纪律，不是判据能兜的）。

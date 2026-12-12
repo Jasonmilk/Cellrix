@@ -249,6 +249,40 @@ pub fn input_event_needs_draw(ev: &crossterm::event::Event) -> bool {
     )
 }
 
+/// **侧栏被 Ctrl+B 收起时的状态标记**（2026-12-11）：`[sidebar:hidden ^B]`。
+///
+/// 为什么需要：Ctrl+B 收起侧栏是**直接不声明该区**（与断点隐藏同一条通路），但状态栏只报
+/// **断点**隐藏的 zone（`[zones:…]`），于是"我自己按掉的侧栏"在屏上没有任何痕迹——
+/// 用户看到"侧栏不见了"，既不知道是自己按的，也不知道怎么恢复（图例里也没有 `^B`）。
+/// 标记带键位，是为了让这一行同时回答"为什么不见"和"怎么弄回来"。
+pub fn sidebar_hidden_marker(visible: bool) -> Option<String> {
+    (!visible).then(|| "[sidebar:hidden ^B] ".to_string())
+}
+
+/// **"落空"里有多少是我们自己按掉的**（2026-12-11 真终端读数带出来的）。
+///
+/// `Ctrl+B` 收起侧栏、或断点把某个区整个去掉之后，**绑到那个区的节点**会变成"绑定落空"
+/// （槽位不在 grid 里了）——可那是**预期**的：区是我们故意拿掉的。把它报成 `[layout:N unbound]`
+/// 等于把"你按了一下"读成"有声明写错了"，而红色标记的含义正是后者。
+///
+/// 口径：**故意隐藏的区**下辖的落空不计；其它落空（区从来没声明过）照旧计。
+pub fn unbound_caused_by_hidden_zones(
+    snap: &cellrix_protocol::SemanticSnapshot,
+    hidden_zones: &[&str],
+    unbound: &[String],
+) -> Vec<String> {
+    snap.semantic_tree()
+        .iter()
+        .filter(|n| {
+            n.slot_binding()
+                .map(|b| hidden_zones.iter().any(|z| z == &b))
+                .unwrap_or(false)
+        })
+        .filter(|n| unbound.iter().any(|u| u == n.id()))
+        .map(|n| n.id().to_string())
+        .collect()
+}
+
 /// 状态栏里的"声明落空"标记（纯函数，便于判据）：0 条 ⇒ 不出现（不画空标记）。
 pub fn unbound_marker(n: usize) -> Option<String> {
     (n > 0).then(|| format!("[layout:{n} unbound] "))
@@ -371,6 +405,16 @@ impl App {
     ) {
         self.state.set_intent_sink(v);
     }
+
+/// **本帧"故意隐藏"的区**（断点隐藏 + 人按 Ctrl+B 收起的 sidebar）。
+///
+/// 为什么要有函数：`adapt_manifest` 用它决定从 grid 里去掉哪些区，状态栏用它判断
+/// "落空是预期的还是故障"。**两处必须同源**——否则一个区被去掉了，另一处还在按"没去掉"解释。
+fn intentional_hidden_zones() -> &'static [&'static str] {
+    /* 这里只有 `sidebar`（Ctrl+B）。断点隐藏的区取决于尺寸，走 `breakpoint_note_for` 那条路，
+     * 它在 `effective_hidden` 里已经按**同一张表**算过；本函数只补"人按的"这一项。 */
+    &["sidebar"]
+}
 
 /// 状态栏的断点报数（纯函数）：该尺寸下被隐藏的 zone 名，空 ⇒ 不显示。
 fn breakpoint_note_for(w: u16, h: u16, force_all: bool) -> Option<String> {
@@ -1400,6 +1444,7 @@ fn adapt_manifest(
                  * tuck：有审计条目=蓝（签名/凭据链在位）；配了没数据=黄；错误=红。
                  * mind：本轮记忆摘要含 nodes ⇒ 绿；明确 unreachable ⇒ 红；否则灰（没配）。 */
                 let status_bp_note = Self::breakpoint_note_for(self.current_width, self.current_height, self.force_all_zones);
+                let sidebar_note = sidebar_hidden_marker(self.sidebar_visible);
                 let mut status_spans = vec![ratatui::text::Span::raw(" ")];
                 {
                     use crate::widgets::lights::Lamp;
@@ -1491,6 +1536,13 @@ fn adapt_manifest(
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(229, 192, 123)),
                     ));
                 }
+                /* **人按掉的侧栏**也要说，且带键位（否则"不见了"与"怎么弄回来"都得靠记忆）。 */
+                if let Some(n) = &sidebar_note {
+                    status_spans.push(ratatui::text::Span::styled(
+                        n.clone(),
+                        ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(229, 192, 123)),
+                    ));
+                }
                 if self.thinking_chunks > 0 {
                     status_spans.push(ratatui::text::Span::styled(
                         /* **状态栏只放短标记**（2026-12-10 实测）：把思考正文并进来后，
@@ -1523,7 +1575,25 @@ fn adapt_manifest(
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(229, 192, 123)),
                     ));
                 }
-                if let Some(m) = unbound_marker(self.renderer.unbound_nodes().len()) {
+                /* **故意隐藏的区**下辖的"落空"不算故障（Ctrl+B / 断点都会造成这种落空）。 */
+                let intentional = self
+                    .state
+                    .snapshot()
+                    .map(|snap| {
+                        unbound_caused_by_hidden_zones(
+                            snap,
+                            Self::intentional_hidden_zones(),
+                            self.renderer.unbound_nodes(),
+                        )
+                    })
+                    .unwrap_or_default();
+                let real_unbound = self
+                    .renderer
+                    .unbound_nodes()
+                    .iter()
+                    .filter(|id| !intentional.iter().any(|i| i == *id))
+                    .count();
+                if let Some(m) = unbound_marker(real_unbound) {
                     status_spans.push(ratatui::text::Span::styled(
                         m,
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(224, 108, 117)),

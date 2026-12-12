@@ -1461,3 +1461,107 @@ fn the_diff_input_is_the_declared_tree_not_the_drawn_one() {
         "差分输入不得按条件过滤——那会把「被挡下」读成「节点消失」"
     );
 }
+
+/* ── **人按掉的侧栏**必须在状态栏留痕（2026-12-11） ──
+ *
+ * Ctrl+B 收起侧栏走的是"直接不声明该区"（与断点隐藏同一条通路），但状态栏只报**断点**隐藏的
+ * zone（`[zones:…]`）⇒ 用户看到侧栏不见了，既不知道是自己按的，也不知道怎么恢复（图例里没有 `^B`）。
+ * 标记 `[sidebar:hidden ^B]` 同时回答"为什么不见"和"怎么弄回来"。两向：
+ * ① 收起 ⇒ 必须出现；② 显示 ⇒ 不得出现（不许常驻一个假状态）。
+ */
+#[tokio::test]
+async fn a_manually_hidden_sidebar_is_reported_in_the_status_bar() {
+    for (visible, want) in [(false, true), (true, false)] {
+        let (mut app, etx, _ktx) = test_app();
+        app.sidebar_visible = visible;
+        /* **必须给一个含 `sidebar` 区的 grid**（2026-12-11 实测）：harness 默认 manifest 没有 grid
+         * （隐式 main/bottom）⇒ 绑到 sidebar 的节点**无论显示与否**都算落空，那样这条用例就撒了谎。
+         * 有了 grid，按掉侧栏才会真的把那个区从布局里去掉。 */
+        app.manifest.layout_hints = Some(cellrix_protocol::LayoutHints {
+            preferred_panels: Vec::new(),
+            grid: Some(cellrix_protocol::GridDefinition {
+                rows: vec![
+                    cellrix_protocol::GridSlot {
+                        id: "middle".into(),
+                        constraint: cellrix_protocol::SlotConstraint::Percentage(100.0),
+                        columns: vec![
+                            cellrix_protocol::GridSlot { id: "sidebar".into(), constraint: cellrix_protocol::SlotConstraint::Percentage(26.0), columns: Vec::new() },
+                            cellrix_protocol::GridSlot { id: "chat".into(), constraint: cellrix_protocol::SlotConstraint::Percentage(74.0), columns: Vec::new() },
+                        ],
+                    },
+                ],
+            }),
+        });
+        let injector = tokio::spawn(async move {
+            let mut s = IntentApplier::snapshot("ready");
+            let mut in_sidebar = IntentApplier::node(
+                "in_sidebar",
+                NodeType::TextPanel,
+                "S",
+                serde_json::json!({ "text": "s" }),
+            );
+            IntentApplier::set_slot_binding(&mut in_sidebar, Some("sidebar".into()));
+            IntentApplier::push_node(&mut s, in_sidebar);
+            etx.send(AgentEvent::Snapshot(s)).await.unwrap();
+            settle().await;
+            etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+        });
+        let backend = RecordingBackend::new(90, 24, shared_counter());
+        let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+        app.run_loop(&mut terminal).await.expect("run_loop");
+        injector.await.unwrap();
+        let bar: String = terminal
+            .backend()
+            .snapshots
+            .last()
+            .map(|cells| cells.iter().map(|c| c.symbol()).collect())
+            .unwrap_or_default();
+        assert_eq!(
+            bar.contains("[sidebar:hidden ^B]"),
+            want,
+            "sidebar_visible={visible} ⇒ 标记应{}；屏上为：{bar}",
+            if want { "出现" } else { "不出现" }
+        );
+        assert!(
+            !bar.contains("[layout:"),
+            "按掉侧栏不得被读成「绑定落空」（这一帧没有任何真故障）；屏上为：{bar}"
+        );
+    }
+}
+
+/* ── **按掉的区不算故障**（2026-12-11 真终端读数） ──
+ *
+ * 真终端：按 Ctrl+B 后状态栏同时出现 `[sidebar:hidden ^B]` 与 `[layout:4 unbound]`——
+ * 后者把"你按了一下"读成"有声明写错了"。判据两向：
+ * ① 绑到**故意隐藏的区**的落空 ⇒ 不计数；
+ * ② 绑到**不存在的槽**的落空（真故障）⇒ 照旧计数。
+ */
+#[test]
+fn unbound_caused_by_an_intentional_hide_is_not_a_fault() {
+    use super::{unbound_caused_by_hidden_zones, unbound_marker};
+    let mut snap = IntentApplier::snapshot("ready");
+    let mut in_sidebar = IntentApplier::node("in_sidebar", NodeType::TextPanel, "S", serde_json::json!({ "text": "s" }));
+    IntentApplier::set_slot_binding(&mut in_sidebar, Some("sidebar".into()));
+    let mut bad = IntentApplier::node("bad", NodeType::TextPanel, "B", serde_json::json!({ "text": "b" }));
+    IntentApplier::set_slot_binding(&mut bad, Some("no_such_slot".into()));
+    IntentApplier::push_node(&mut snap, in_sidebar);
+    IntentApplier::push_node(&mut snap, bad);
+
+    let unbound = vec!["in_sidebar".to_string(), "bad".to_string()];
+    let intentional = unbound_caused_by_hidden_zones(&snap, &["sidebar"], &unbound);
+    assert_eq!(intentional, vec!["in_sidebar".to_string()], "只有绑到被隐藏区的那个算预期");
+    let real = unbound.iter().filter(|u| !intentional.contains(u)).count();
+    assert_eq!(real, 1, "真故障（槽位不存在）仍要计数");
+    assert_eq!(unbound_marker(real).as_deref(), Some("[layout:1 unbound] "));
+
+    /* 反向：区**没被隐藏**时，同一个节点不算预期（它是坏绑定）。 */
+    let none = unbound_caused_by_hidden_zones(&snap, &[], &unbound);
+    assert!(none.is_empty(), "没隐藏任何区 ⇒ 不该有「预期落空」");
+}
+
+/// 键位必须在标记里（只报"隐藏"而不给恢复路径 ⇒ 用户还得猜）。
+#[test]
+fn the_sidebar_marker_carries_the_key_to_bring_it_back() {
+    assert_eq!(super::sidebar_hidden_marker(false).as_deref(), Some("[sidebar:hidden ^B] "));
+    assert_eq!(super::sidebar_hidden_marker(true), None, "显示时不得常驻标记");
+}
