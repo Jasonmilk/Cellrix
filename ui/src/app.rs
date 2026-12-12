@@ -262,6 +262,28 @@ pub fn input_event_needs_draw(ev: &crossterm::event::Event) -> bool {
     )
 }
 
+/// **人看得见、但 agent 按不下去的按钮**（2026-12-12）。
+///
+/// owner 的口径：碳硅同构 = **两侧对同一份事实直接下动作**，agent 不需要 OCR、不需要点鼠标，
+/// 也能"按下 enter"。⇒ 破口就长这样：屏上有个 `ActionButton`，而它的 `action_id` 是空的——
+/// 人看见它在，Enter 派发却无所指，**这条路对 agent 是不存在的**。
+///
+/// 返回这些节点的 id（空 ⇒ 没有破口）。纯函数：判据两向都能测，也不依赖任何外部材料。
+pub fn buttons_without_action(snap: &cellrix_protocol::SemanticSnapshot) -> Vec<String> {
+    snap.semantic_tree()
+        .iter()
+        .filter(|n| *n.node_type() == NodeType::ActionButton)
+        .filter(|n| {
+            n.content()
+                .get("action_id")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().is_empty())
+                .unwrap_or(true)
+        })
+        .map(|n| n.id().to_string())
+        .collect()
+}
+
 /// **配置写坏了**的状态栏标记（2026-12-11）：`[cfg:N bad]`。属**必活**类（`is_must_keep`）。
 ///
 /// 为什么必须上屏：非法配置过去只有一行 `eprintln!`，全屏 TUI 下第一帧就把它盖掉

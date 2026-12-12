@@ -77,8 +77,10 @@ fn readings_line(
         /* 布局算不出来 ⇒ **具名**，不报 0（0 与"算不出"同形是本卷的老毛病）。 */
         Err(_) => return "meta: layout=UNMEASURABLE\n".to_string(),
     };
+    /* **同构破口**（owner 口径：人看得见 ⇒ agent 必须能按下）：空 `action_id` 的按钮数。 */
+    let no_action = cellrix_ui::app::buttons_without_action(snap).len();
     format!(
-        "meta: fixture={fixture} hidden={hidden_alive} dead={dead_n} unbound={unbound} (w={width} h={height})\n"
+        "meta: fixture={fixture} hidden={hidden_alive} dead={dead_n} unbound={unbound} no_action={no_action} (w={width} h={height})\n"
     )
 }
 
