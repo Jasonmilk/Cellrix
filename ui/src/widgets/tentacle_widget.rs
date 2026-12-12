@@ -50,17 +50,6 @@ fn execution_status_color(status: &ToolExecutionStatus) -> Color {
     }
 }
 
-/// 插件状态颜色
-fn plugin_status_color(status: &PluginStatus) -> Color {
-    match status {
-        PluginStatus::Registered => crate::widgets::hex_to_color("#9E9E9E"),
-        PluginStatus::Enabled => crate::widgets::hex_to_color("#4CAF50"),
-        PluginStatus::Disabled => crate::widgets::hex_to_color("#FF9800"),
-        PluginStatus::Error => crate::widgets::hex_to_color("#F44336"),
-        PluginStatus::Uninstalled => crate::widgets::hex_to_color("#607D8B"),
-    }
-}
-
 /// 审计动作颜色
 fn audit_action_color(action: &PluginAuditAction) -> Color {
     match action {
