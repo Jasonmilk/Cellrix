@@ -382,7 +382,7 @@ pub fn must_keep_family(text: &str) -> Option<&'static str> {
 
 pub fn is_must_keep(text: &str) -> bool {
     let t = text.trim_start();
-    ["[src:", "[layout:", "[when:", "[confirm:", "[frame:", "[cfg:"]
+    ["[src:", "[layout:", "[when:", "[confirm:", "[frame:", "[cfg:", "[action:"]
         .iter()
         .any(|p| t.starts_with(p))
 }
@@ -556,7 +556,7 @@ mod must_keep_tests {
     /// ① 声明的族**逐个**必须判为必活；② **近似但不等**的前缀必须判为可丢（族名是精确前缀，不是模糊匹配）。
     #[test]
     fn the_declared_families_are_the_ones_that_survive() {
-        for fam in ["[src:", "[layout:", "[when:", "[confirm:", "[frame:", "[cfg:"] {
+        for fam in ["[src:", "[layout:", "[when:", "[confirm:", "[frame:", "[cfg:", "[action:"] {
             let sample = format!("{fam}x] ");
             assert!(is_must_keep(&sample), "{fam} 必须属必活类");
         }
@@ -593,7 +593,8 @@ mod must_keep_tests {
         }
         found.sort();
         let mut want = vec![
-            "[src:", "[layout:", "[when:", "[confirm:", "[frame:", "[cfg:",
+            /* 2026-12-12：新增 `[action:`（同构破口：能按但没 id / 没被声明）——属故障类，必须活。 */
+            "[src:", "[layout:", "[when:", "[confirm:", "[frame:", "[cfg:", "[action:",
         ];
         want.sort();
         assert_eq!(

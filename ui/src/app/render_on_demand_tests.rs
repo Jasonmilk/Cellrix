@@ -1915,3 +1915,72 @@ fn the_config_marker_is_two_way_and_must_survive() {
         "`[cfg:` 必须属必活类（配置写坏了不能因为窄屏就看不见）"
     );
 }
+
+/* ── **同构破口要上屏**（2026-12-12） ──
+ *
+ * 两类破口的表现都是"按了没反应"，而**没反应与没这个按钮**在屏上同形。判据两向：
+ *   ① 有破口 ⇒ `[action:N no-id]` / `[action:N undeclared]` 出现；
+ *   ② 健康 ⇒ 两条都不许出现（不许常驻噪音）。
+ */
+async fn screen_for(snap: cellrix_protocol::SemanticSnapshot, actions: Vec<&'static str>) -> String {
+    let (mut app, etx, _ktx) = test_app();
+    {
+        use cellrix_protocol::{Action, SecurityClass};
+        app.manifest.actions = actions
+            .iter()
+            .map(|id| Action {
+                id: (*id).to_string(),
+                label: (*id).to_string(),
+                security_class: SecurityClass::Normal,
+                lease_ms: None,
+                parameters: serde_json::json!({}),
+            })
+            .collect();
+    }
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(snap)).await.unwrap();
+        settle().await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let backend = RecordingBackend::new(120, 24, shared_counter());
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+    terminal
+        .backend()
+        .snapshots
+        .last()
+        .map(|cells| cells.iter().map(|c| c.symbol()).collect())
+        .unwrap_or_default()
+}
+
+fn button_snap(id: &str, action: Option<&str>) -> cellrix_protocol::SemanticSnapshot {
+    let mut s = IntentApplier::snapshot("ready");
+    let content = match action {
+        Some(a) => serde_json::json!({ "text": "x", "action_id": a }),
+        None => serde_json::json!({ "text": "x" }),
+    };
+    IntentApplier::push_node(&mut s, IntentApplier::node(id, NodeType::ActionButton, "B", content));
+    s
+}
+
+#[tokio::test]
+async fn a_button_without_an_action_is_reported_in_the_status_bar() {
+    let bar = screen_for(button_snap("dead", None), vec!["send_message"]).await;
+    assert!(bar.contains("[action:1 no-id]"), "没有 id 的按钮必须在状态栏点名：{bar}");
+}
+
+#[tokio::test]
+async fn an_undeclared_action_is_reported_in_the_status_bar() {
+    let bar = screen_for(button_snap("btn", Some("ghost_action")), vec!["send_message"]).await;
+    assert!(
+        bar.contains("[action:1 undeclared]"),
+        "派发到未被声明的动作必须在状态栏点名：{bar}"
+    );
+}
+
+#[tokio::test]
+async fn healthy_buttons_show_no_action_marker() {
+    let bar = screen_for(button_snap("btn", Some("send_message")), vec!["send_message"]).await;
+    assert!(!bar.contains("[action:"), "健康时不得常驻破口标记：{bar}");
+}

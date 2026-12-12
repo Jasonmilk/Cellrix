@@ -284,6 +284,22 @@ pub fn buttons_without_action(snap: &cellrix_protocol::SemanticSnapshot) -> Vec<
         .collect()
 }
 
+/// 状态栏里**同构破口**的两条标记（2026-12-12）：`[action:N no-id]` / `[action:N undeclared]`。
+///
+/// 为什么上屏：这两类破口的表现是"按了没反应"，而**没反应与没这个按钮**在屏上同形
+/// （本卷反复的那族）。它们由 `buttons_without_action` / `undeclared_actions` 两个**同一批函数**算出来，
+/// TUI 与只读面的 `meta:` 行共用同一份判定。
+pub fn action_hole_markers(no_id: usize, undeclared: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    if no_id > 0 {
+        out.push(format!("[action:{no_id} no-id] "));
+    }
+    if undeclared > 0 {
+        out.push(format!("[action:{undeclared} undeclared] "));
+    }
+    out
+}
+
 /// **屏上能按、但 agent 没声明过的动作**（2026-12-12）。
 ///
 /// 与 `buttons_without_action` 是同一件事的另一半：那个查"按钮根本没有 id"，这个查
@@ -1694,6 +1710,19 @@ fn adapt_manifest(
                         m,
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(224, 108, 117)),
                     ));
+                }
+                /* **同构破口**：屏上能按、但没 id 或 agent 没声明过 ⇒ 按了没反应，必须说出来。 */
+                if let Some(snap) = self.state.snapshot() {
+                    let holes = action_hole_markers(
+                        buttons_without_action(snap).len(),
+                        undeclared_actions(snap, &self.manifest).len(),
+                    );
+                    for m in holes {
+                        status_spans.push(ratatui::text::Span::styled(
+                            m,
+                            ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(224, 108, 117)),
+                        ));
+                    }
                 }
                 /* **配置写坏了**：必须上屏，否则"改了没变"与"没这个开关"同形。 */
                 if let Some(m) = cfg_note_marker(&self.cfg_notes) {

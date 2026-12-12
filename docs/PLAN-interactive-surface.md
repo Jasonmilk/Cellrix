@@ -2416,3 +2416,24 @@ CI 459 在 `① Rust 侧（硬门）` 红，注解只有两行可用信息：
 
 ⇒ 两条都是"**本机绿、CI 红**"，与 I.32 那次（依赖警告按平台不同）同一族：
 **跨平台的差异要么被排除在判据之外，要么在代码里写对**，不能靠"我这儿跑过"。
+
+### 4.11.16 同构破口**上屏**：`[action:N no-id]` / `[action:N undeclared]`（2026-12-12）
+
+4.11.14/15 的两条判据只在 `/state` 的 `meta:` 与单测里。但 TUI 才是主面：**破口的表现是"按了没反应"，
+而"没反应"与"没这个按钮"在屏上同形**（本卷反复那一族）。⇒ 两类破口进状态栏，且列进**必活类**。
+
+```
+[action:1 no-id]        屏上有 ActionButton，但没有 action_id（Enter 无所指）
+[action:1 undeclared]   有 action_id，但 manifest.actions[] 里没有这条（派发到没声明的路）
+```
+
+**判据**
+- 纯函数两向（`action_hole_markers`）：0/0 ⇒ 空；各自 >0 ⇒ 各出一条；
+- 端到端三条：没 id ⇒ `[action:1 no-id]`；未声明 ⇒ `[action:1 undeclared]`；**健康 ⇒ 两条都不许出现**；
+- 必活类结构判据：`[action:` 进 `is_must_keep` ⇒ 名单快照必须同步（它**当场红了**，正是该红）。
+
+变异真跑：状态栏不画 ⇒ 端到端红；把 `[action:` 从必活类拿掉 ⇒ 结构判据红。
+
+**读数的分工（同源不重排）**：TUI 画两条标记；`/state` 的 `meta:` 画同一份判定的**计数**
+（`no_action=` / `undeclared=`）。两处都调 `buttons_without_action` / `undeclared_actions`，
+**没有第二份判定**。
