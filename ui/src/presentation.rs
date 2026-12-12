@@ -364,7 +364,7 @@ pub fn pack_rows(widths: &[u16], limit: u16, rows: usize) -> (Vec<usize>, usize)
 /// `[session:]`、SENSORS）可丢——它们都能从别处重取，或被丢弃计数覆盖。
 pub fn is_must_keep(text: &str) -> bool {
     let t = text.trim_start();
-    ["[src:", "[layout:", "[when:", "[confirm:", "[frame:"]
+    ["[src:", "[layout:", "[when:", "[confirm:", "[frame:", "[cfg:"]
         .iter()
         .any(|p| t.starts_with(p))
 }

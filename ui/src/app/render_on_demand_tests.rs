@@ -296,6 +296,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         health_rx: { let (_tx, rx) = tokio::sync::mpsc::channel(1); rx },
         tuck_configured: false,
         limits: crate::presentation::LayoutLimits::default(),
+        cfg_notes: Vec::new(),
         manifest: cellrix_protocol::CapabilityManifest {
             agent_name: "test".into(),
             version: "0".into(),
@@ -1848,4 +1849,54 @@ async fn the_process_max_rows_setting_reaches_the_expanded_thinking_block() {
 
     let (six, _) = rows_shown(6).await;
     assert!(six > 2, "默认上限下应显示更多行（否则本判据没测到差别）：{six}");
+}
+
+/* ── **配置写坏了必须上屏**（2026-12-11） ──
+ *
+ * 非法配置（如 `CELLRIX_STATUS_ROWS=abc`）过去只 `eprintln!` 一行，全屏 TUI 下第一帧就盖掉
+ * ⇒ "改了没变" 与 "没这个开关" 在屏上完全一样。现在状态栏有 `[cfg:N bad]`，且属**必活**类。
+ * 两向：有条目 ⇒ 出现；无条目 ⇒ 不出现。窄屏下也必须活（不许被 `[+N]` 吞掉）。
+ */
+#[tokio::test]
+async fn a_broken_config_is_reported_on_screen() {
+    async fn screen_with(notes: Vec<String>, width: u16) -> String {
+        let (mut app, etx, _ktx) = test_app();
+        app.cfg_notes = notes;
+        let injector = tokio::spawn(async move {
+            etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+            settle().await;
+            etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+        });
+        let backend = RecordingBackend::new(width, 24, shared_counter());
+        let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+        app.run_loop(&mut terminal).await.expect("run_loop");
+        injector.await.unwrap();
+        terminal
+            .backend()
+            .snapshots
+            .last()
+            .map(|cells| cells.iter().map(|c| c.symbol()).collect())
+            .unwrap_or_default()
+    }
+
+    let bad = screen_with(vec!["CELLRIX_STATUS_ROWS=abc 非法 ⇒ 用默认 2".to_string()], 100).await;
+    assert!(bad.contains("[cfg:1 bad]"), "非法配置必须上屏：\n{bad}");
+
+    let ok = screen_with(Vec::new(), 100).await;
+    assert!(!ok.contains("[cfg:"), "没有问题时不得常驻标记：\n{ok}");
+
+    /* **窄屏**：`[cfg:` 属必活类 ⇒ 即使要丢弃别的，它也必须在。 */
+    let narrow = screen_with(vec!["A=1 非法".to_string()], 30).await;
+    assert!(narrow.contains("[cfg:1 bad]"), "窄屏下也要保住它（必活类）：\n{narrow}");
+}
+
+/// 纯函数两向 + 它是必活类（否则窄屏会被 `[+N]` 吞掉）。
+#[test]
+fn the_config_marker_is_two_way_and_must_survive() {
+    assert_eq!(super::cfg_note_marker(0), None, "没有问题就不画");
+    assert_eq!(super::cfg_note_marker(2).as_deref(), Some("[cfg:2 bad] "));
+    assert!(
+        crate::presentation::is_must_keep("[cfg:1 bad] "),
+        "`[cfg:` 必须属必活类（配置写坏了不能因为窄屏就看不见）"
+    );
 }

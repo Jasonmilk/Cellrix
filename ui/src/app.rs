@@ -116,6 +116,12 @@ pub struct App {
     /// ⇒ `CELLRIX_STATUS_ROWS` / `CELLRIX_PROCESS_MAX_ROWS` / `CELLRIX_THINK_KEEP_CHARS`
     /// 这些环境变量**读得到、改了没效果**。现在启动时解析一次、存这里，三处都读它。
     pub limits: crate::presentation::LayoutLimits,
+    /// **配置解析出的问题**（2026-12-11）：`layout_limits_from_env()` 的 notes —— 非法/越界的值。
+    ///
+    /// 过去这些只 `eprintln!` 一行：全屏 TUI 下立刻被第一帧覆盖 ⇒ **等于没有**。
+    /// 现在既打印也**上屏**（状态栏 `[cfg:N bad]`，属必活类），因为"配置写错了"与"配置没写"在屏上
+    /// 必须分得开——否则用户改了环境变量却看到"什么都没变"，只会以为代码不认。
+    pub cfg_notes: Vec<String>,
     /// `call_id -> tool` 的**可丢弃派生视图**（2026-12-06）：`ToolCallEnd` 事件不携带工具名，
     /// 于是状态栏收尾只写得出 `[tool:c1] ended` —— 读了却不知道是哪个工具结束。
     /// 它不属事实面（事实在事件流里），丢了最多少一个名字 ⇒ 放 App，不进 `AppState`。
@@ -254,6 +260,14 @@ pub fn input_event_needs_draw(ev: &crossterm::event::Event) -> bool {
             | crossterm::event::Event::Mouse(_)
             | crossterm::event::Event::Resize(_, _)
     )
+}
+
+/// **配置写坏了**的状态栏标记（2026-12-11）：`[cfg:N bad]`。属**必活**类（`is_must_keep`）。
+///
+/// 为什么必须上屏：非法配置过去只有一行 `eprintln!`，全屏 TUI 下第一帧就把它盖掉
+/// ⇒ 用户改了 `CELLRIX_*` 却"什么都没变"，与"代码不认这个变量"在屏上完全一样。
+pub fn cfg_note_marker(n: usize) -> Option<String> {
+    (n > 0).then(|| format!("[cfg:{n} bad] "))
 }
 
 /// **侧栏被 Ctrl+B 收起时的状态标记**（2026-12-11）：`[sidebar:hidden ^B]`。
@@ -517,6 +531,7 @@ fn adapt_manifest(
             interaction_mode: cellrix_protocol::InteractionMode::Normal,
             mode_sink: None, // 由 `set_mode_sink` 显式注入；**默认不写**
             limits,
+            cfg_notes: limit_notes,
             manifest: manifest.clone(),
             tool_names: std::collections::HashMap::new(),
             chat_scroll: 0,
@@ -1607,6 +1622,13 @@ fn adapt_manifest(
                     .filter(|id| !intentional.iter().any(|i| i == *id))
                     .count();
                 if let Some(m) = unbound_marker(real_unbound) {
+                    status_spans.push(ratatui::text::Span::styled(
+                        m,
+                        ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(224, 108, 117)),
+                    ));
+                }
+                /* **配置写坏了**：必须上屏，否则"改了没变"与"没这个开关"同形。 */
+                if let Some(m) = cfg_note_marker(self.cfg_notes.len()) {
                     status_spans.push(ratatui::text::Span::styled(
                         m,
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(224, 108, 117)),
