@@ -285,6 +285,23 @@ impl StreamGate {
 }
 
 /// 按**字符**切块（不按字节：中文会被切碎）。
+/// **连续不可达的分级提示**（2026-12-11）：第 1 次就说话（低干扰），第 3 次升级为错误色
+/// （`✗` 前缀由视图判定为错误行）。前两次完全静默 = "卡了三轮才报错"。
+///
+/// 抽成纯函数是因为它原来是内联的 if-else，而**跨轮计数**当时是个每轮归零的局部量
+/// ⇒ `>= 3` 永远不可达（编译器 `value assigned is never read` 抓出来的）。
+/// 现在：计数跨轮存在槽里，**判据（第几次说什么）在这里**，两向可测。
+fn unreachable_notice(streak: u32) -> Option<String> {
+    if streak == 0 {
+        return None;
+    }
+    Some(if streak >= 3 {
+        format!("✗ 上游暂不可达（连续 {streak} 轮）")
+    } else {
+        format!("上游重试中（连续 {streak} 轮不可达）")
+    })
+}
+
 /// 取文本尾部 n 个**字符**（不按字节切，中文安全）。
 fn tail_chars(s: &str, n: usize) -> String {
     let v: Vec<char> = s.chars().collect();
@@ -565,13 +582,7 @@ async fn answer(
                 *streak += 1;
                 let unreachable_streak = *streak;
                 drop(streak);
-                /* **分级提示**（2026-12-11）：第 1 次就说话（低干扰），第 3 次升级为错误色
-                 * （`✗` 前缀由视图判定为错误行）。前两次完全静默 = "卡了三轮才报错"。 */
-                let notice = if unreachable_streak >= 3 {
-                    Some(format!("✗ 上游暂不可达（连续 {unreachable_streak} 轮）"))
-                } else {
-                    Some(format!("上游重试中（连续 {unreachable_streak} 轮不可达）"))
-                };
+                let notice = unreachable_notice(unreachable_streak);
                 if let Some(msg) = notice {
                     let _ = write_msg(
                         w,
@@ -824,7 +835,43 @@ async fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{memory_of, tools_line, tools_of, StreamGate};
+    use super::{memory_of, tools_line, tools_of, unreachable_notice, StreamGate};
+
+    /// **分级提示**（2026-12-11）：1–2 轮是低干扰提示、**不得**带 `✗`；≥3 轮升级成错误（带 `✗` 与轮数）。
+    /// 这条判据存在的理由：跨轮计数过去是每轮归零的局部量 ⇒ `>= 3` **永远不可达**，
+    /// 而"第 3 次升级"是写死在代码里的设计（编译器一条 `value assigned is never read` 把它揭出来）。
+    #[test]
+    fn the_unreachable_notice_escalates_on_the_third_round() {
+        assert_eq!(unreachable_notice(0), None, "没断过就别说");
+        for n in [1u32, 2] {
+            let msg = unreachable_notice(n).expect("1–2 轮必须给低干扰提示");
+            assert!(!msg.contains('✗'), "第 {n} 轮不该是错误色：{msg}");
+            assert!(msg.contains(&n.to_string()), "轮数必须如实：{msg}");
+        }
+        for n in [3u32, 4, 9] {
+            let msg = unreachable_notice(n).expect("≥3 轮必须有提示");
+            assert!(msg.contains('✗'), "第 {n} 轮必须升级成错误：{msg}");
+            assert!(msg.contains(&n.to_string()), "轮数必须如实：{msg}");
+        }
+    }
+
+    /// **结构判据**：计数不能再退回"每轮归零的局部量"（那正是这次修掉的缺陷）。
+    #[test]
+    fn the_streak_is_not_a_per_turn_local_again() {
+        let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs"))
+            .expect("read live-agent/src/main.rs");
+        /* **判据不能匹配到自己**（2026-12-11 实测）：若把 needle 写成字面量，
+         * 它也会出现在本测试源里 ⇒ 断言恒假。所以按片段拼出来。 */
+        let needle = ["let mut ", "unreachable", "_streak"].concat();
+        assert!(
+            !src.contains(&needle),
+            "连续不可达计数不得退回局部量（每轮归零 ⇒ 升级提示永远触发不了）"
+        );
+        assert!(
+            src.contains("streak_slot: &std::sync::Arc<Mutex<u32>>"),
+            "计数必须跨轮存在共享槽里"
+        );
+    }
 
     /// **计划流一块都不进正文**（P3 硬判据）。两向：
     /// 正向 = 首块 `{` ⇒ 全轮 0 块转发；反向 = 普通答案 ⇒ 每一块都转发（不许攒到收尾）。
