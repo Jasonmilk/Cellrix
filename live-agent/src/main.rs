@@ -104,44 +104,65 @@ async fn upstream_bundle(
 }
 
 /// 拉 `/v1/sessions` 的最近 N 条（**事实单源在 anaphase**，本地不缓存）。
-async fn fetch_sessions(endpoint: &str, n: usize) -> Vec<String> {
-    let Ok(v) = reqwest::get(format!("{endpoint}/v1/sessions"))
+/// 拉会话列表。**`None` = 取不到**（网络/状态码/解析任一失败），`Some(vec![])` = 真的 0 条。
+///
+/// 为什么必须分开（2026-12-11）：两者过去都返回 `Vec::new()` ⇒ 侧栏一律显示"会话（0）"，
+/// 于是"上游没配/挂了"与"确实没有会话"在屏上**完全一样**（同族：跳过必须被计数）。
+async fn fetch_sessions(endpoint: &str, n: usize) -> Option<Vec<String>> {
+    let v = reqwest::get(format!("{endpoint}/v1/sessions"))
         .await
         .and_then(|r| r.error_for_status())
-    else { return Vec::new() };
-    let Ok(json) = v.json::<serde_json::Value>().await else { return Vec::new() };
+        .ok()?;
+    let json = v.json::<serde_json::Value>().await.ok()?;
     if std::env::var("CELLRIX_SESS_TRACE").is_ok() {
         let n = json.get("periods").and_then(|p| p.as_array()).map(|a| a.len()).unwrap_or(0);
         eprintln!("[sessions] 拉到 {n} 条");
     }
-    json.get("periods")
-        .and_then(|p| p.as_array())
-        .map(|arr| {
-            arr.iter()
-                .take(n)
-                .map(|p| {
-                    let preview = p.get("preview").and_then(|x| x.as_str()).unwrap_or("");
-                    let id = p.get("period_id").and_then(|x| x.as_str()).unwrap_or("");
-                    let job = p.get("job_id").and_then(|x| x.as_str()).unwrap_or("");
-                    format!("{} {} → {}", &id[..id.len().min(13)], preview.chars().take(20).collect::<String>(), job)
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+    let arr = json.get("periods").and_then(|p| p.as_array())?;
+    Some(arr.iter().take(n).map(|p| {
+        let preview = p.get("preview").and_then(|x| x.as_str()).unwrap_or("");
+        let id = p.get("period_id").and_then(|x| x.as_str()).unwrap_or("");
+        let job = p.get("job_id").and_then(|x| x.as_str()).unwrap_or("");
+        format!("{} {} → {}", &id[..id.len().min(13)], preview.chars().take(20).collect::<String>(), job)
+    }).collect())
 }
 
-fn snapshot_with_sessions(turn: u64, plan: &str, model: &str, memory: &str, tools: &str, sessions: &[String]) -> cellrix_protocol::SemanticSnapshot {
-    let mut snap = snapshot(turn, plan, model, memory, tools);
-    if !sessions.is_empty() {
-        let mut n = IntentApplier::node(
-            "sessions",
-            NodeType::StateTree,
-            "会话",
-            serde_json::json!({ "branches": sessions }),
-        );
-        IntentApplier::set_slot_binding(&mut n, Some("sidebar".into()));
-        IntentApplier::push_node(&mut snap, n);
+/// 会话面板的**标题**（唯一实现）：取不到 ≠ 0 条 ≠ 有内容。
+fn sessions_label(sessions: &Option<Vec<String>>) -> &'static str {
+    match sessions {
+        None => "会话（取不到）",
+        Some(v) if v.is_empty() => "会话（0）",
+        Some(_) => "会话",
     }
+}
+
+/// 会话面板的**条目**：取不到时也**不留空面板而无话可说**——写一行具名原因。
+fn sessions_branches(sessions: &Option<Vec<String>>) -> Vec<String> {
+    match sessions {
+        None => vec!["（/v1/sessions 取不到：网络或状态码失败）".to_string()],
+        Some(v) => v.clone(),
+    }
+}
+
+fn snapshot_with_sessions(
+    turn: u64,
+    plan: &str,
+    model: &str,
+    memory: &str,
+    tools: &str,
+    sessions: &Option<Vec<String>>,
+) -> cellrix_protocol::SemanticSnapshot {
+    let mut snap = snapshot(turn, plan, model, memory, tools);
+    /* **空也要发**（2026-12-11）：面板不存在与"没有会话 / 取不到"在屏上同读数。
+     * 标题与条目都走同一对函数（`sessions_label` / `sessions_branches`），三处调用不许各写一套。 */
+    let mut n = IntentApplier::node(
+        "sessions",
+        NodeType::StateTree,
+        sessions_label(sessions),
+        serde_json::json!({ "branches": sessions_branches(sessions) }),
+    );
+    IntentApplier::set_slot_binding(&mut n, Some("sidebar".into()));
+    IntentApplier::push_node(&mut snap, n);
     snap
 }
 
@@ -561,8 +582,8 @@ async fn answer(
                 let mut n = IntentApplier::node(
                     "sessions",
                     NodeType::StateTree,
-                    if sessions.is_empty() { "会话（0）" } else { "会话" },
-                    serde_json::json!({ "branches": sessions }),
+                    sessions_label(&sessions),
+                    serde_json::json!({ "branches": sessions_branches(&sessions) }),
                 );
                 IntentApplier::set_slot_binding(&mut n, Some("sidebar".into()));
                 IntentApplier::push_node(&mut s, n);
@@ -669,8 +690,8 @@ async fn main() -> Result<()> {
                     let mut n = IntentApplier::node(
                         "sessions",
                         NodeType::StateTree,
-                        if sessions.is_empty() { "会话（0）" } else { "会话" },
-                        serde_json::json!({ "branches": sessions }),
+                        sessions_label(&sessions),
+                        serde_json::json!({ "branches": sessions_branches(&sessions) }),
                     );
                     IntentApplier::set_slot_binding(&mut n, Some("sidebar".into()));
                     IntentApplier::push_node(&mut s, n);
