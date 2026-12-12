@@ -1655,3 +1655,27 @@ I.21 让"放不下就具名丢弃"成立，但**丢弃顺序是默认的（先�
 
 **顺手删掉的死函数**：`split_spans_at_width`（`pack_rows` 取代后**全仓零调用**）。
 按"代码是负债"，连同它那条只为自己存在的用例一起删；文档里改成"旧做法"的措辞，不留对已删符号的引用。
+
+### I.23 一个"会撒谎的配置"：`layout_limits_from_env()` 没有调用方（2026-12-11 · 已接上）
+
+`presentation::layout_limits_from_env()` 一直存在：读 5 个环境变量、夹紧、带"非法值要具名"的 notes，
+还有自己的单元判据。**但全仓没有一个生产调用方**——绘制路径三处都写 `LayoutLimits::default()`
+⇒ `CELLRIX_STATUS_ROWS` / `CELLRIX_PROCESS_MAX_ROWS` / `CELLRIX_THINK_KEEP_CHARS` /
+`CELLRIX_CONV_MIN_PCT` / `CELLRIX_THINK_SUMMARY_CHARS` **读得到、改了没效果**。
+这与"仪器不在树上"同族：**配置在、解析在、判据在，就是没接**。
+
+**改法**：`App` 增一个 `limits` 字段，启动时解析一次（非法值 `eprintln!` 说出来），三处改读 `self.limits`。
+`p0a` 枚举的是 `SemanticSnapshot/SemanticNode/AppState/HashContext`，不含 `App` ⇒ 不需新增域归类。
+
+**判据**（两向，都是"改了设置 ⇒ 屏上/状态里真的变"）
+
+| 用例 | 变异（真跑） |
+|---|---|
+| `the_status_rows_setting_actually_reaches_the_status_bar`（60 列：2 行两样都在；1 行 ⇒ 读数放不下、必须 `[+N]`） | 状态栏改回读 `default()` ⇒ **红** |
+| `the_think_keep_setting_reaches_the_truncation`（keep=10 ⇒ 尾迹 10 字；4000 ⇒ 30 字全留） | 思考上限改回读 `default()` ⇒ **红** |
+
+**仍未被判据覆盖的一处**（如实记）：`process_max_rows` 也接到了（传进 `ChatUiState.thinking_max_rows`），
+但没有用例钉"改了它 ⇒ 展开的过程块行数变"。这一条列为下一格。
+
+**顺带一条测量纪律**：这条用例第一版用 90 列，两向都以为"1 行放不下读数"——**实测 1 行装得下**，
+断言因此失败。换成 60 列才有可观测差别。**"我以为放不下"不是读数**。

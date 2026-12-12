@@ -109,6 +109,13 @@ pub struct App {
     /// 以前 `render(..., None, ...)` 把它丢了 ⇒ **声明过的区域在 TUI 里从未生效**，
     /// 屏幕一直是隐式三槽（实测：`System State`、`Scrape`、状态栏，没有 trajectory 带）。
     pub manifest: cellrix_protocol::CapabilityManifest,
+    /// **本进程的布局限额**（2026-12-11）：`layout_limits_from_env()` 的**唯一落点**。
+    ///
+    /// 修的是一个"配置在说谎"：`layout_limits_from_env()` 一直存在（有解析、有夹紧、有单元判据），
+    /// 但**没有任何生产调用方**——绘制路径三处都写 `LayoutLimits::default()`
+    /// ⇒ `CELLRIX_STATUS_ROWS` / `CELLRIX_PROCESS_MAX_ROWS` / `CELLRIX_THINK_KEEP_CHARS`
+    /// 这些环境变量**读得到、改了没效果**。现在启动时解析一次、存这里，三处都读它。
+    pub limits: crate::presentation::LayoutLimits,
     /// `call_id -> tool` 的**可丢弃派生视图**（2026-12-06）：`ToolCallEnd` 事件不携带工具名，
     /// 于是状态栏收尾只写得出 `[tool:c1] ended` —— 读了却不知道是哪个工具结束。
     /// 它不属事实面（事实在事件流里），丢了最多少一个名字 ⇒ 放 App，不进 `AppState`。
@@ -445,6 +452,11 @@ fn adapt_manifest(
     }
 
     pub async fn new(mut transport: Box<dyn CapTransport>) -> Result<Self, UiError> {
+        /* **布局限额解析一次**（2026-12-11）：非法值要**说出来**，不静默回落。 */
+        let (limits, limit_notes) = crate::presentation::layout_limits_from_env();
+        for note in &limit_notes {
+            eprintln!("[cellrix] 配置：{note}");
+        }
         let (manifest, raw_stream) = transport.connect().await?;
         let (health_tx, health_rx) = mpsc::channel::<Vec<(String, bool)>>(8);
 
@@ -504,6 +516,7 @@ fn adapt_manifest(
             keymap_data: crate::keymap::KeyMap::default_map(),
             interaction_mode: cellrix_protocol::InteractionMode::Normal,
             mode_sink: None, // 由 `set_mode_sink` 显式注入；**默认不写**
+            limits,
             manifest: manifest.clone(),
             tool_names: std::collections::HashMap::new(),
             chat_scroll: 0,
@@ -792,7 +805,7 @@ fn adapt_manifest(
                             self.renderer.process_collapsed = false;
                             self.last_think_at = std::time::Instant::now();
                             self.thinking_tail.push_str(&delta);
-                            let keep = crate::presentation::LayoutLimits::default().think_keep_chars as usize;
+                            let keep = self.limits.think_keep_chars as usize;
                             if self.thinking_tail.chars().count() > keep {
                                 // 超上限才截断，且**截断可察觉**（尾部省略号留给渲染层加）。
                                 let t: String = self.thinking_tail.chars().rev().take(keep).collect();
@@ -1285,7 +1298,7 @@ fn adapt_manifest(
                         ratatui::layout::Constraint::Min(0),
                         /* 状态栏行数**可配**（默认 2）：第 2 行专门用于"放不下的读数"（降级而非截断）。 */
                         ratatui::layout::Constraint::Length(
-                            crate::presentation::LayoutLimits::default().status_rows,
+                            self.limits.status_rows,
                         ),
                     ].as_ref())
                     .split(size);
@@ -1335,7 +1348,7 @@ fn adapt_manifest(
                         thinking: &self.thinking_tail,
                         thinking_expanded: self.think_expanded,
                         thinking_scroll: self.think_scroll,
-                        thinking_max_rows: crate::presentation::LayoutLimits::default().process_max_rows,
+                        thinking_max_rows: self.limits.process_max_rows,
                         input_only: false,
                         fold_completed_turns: crate::presentation::policy_for(self.view_mode)
                             .fold_completed_turns,

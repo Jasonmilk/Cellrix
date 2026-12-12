@@ -295,6 +295,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         health_tx: { let (tx, _rx) = tokio::sync::mpsc::channel(1); tx },
         health_rx: { let (_tx, rx) = tokio::sync::mpsc::channel(1); rx },
         tuck_configured: false,
+        limits: crate::presentation::LayoutLimits::default(),
         manifest: cellrix_protocol::CapabilityManifest {
             agent_name: "test".into(),
             version: "0".into(),
@@ -1710,4 +1711,81 @@ async fn bars_and_layout(width: u16, height: u16) -> Vec<Vec<String>> {
         .chunks(width as usize)
         .map(|r| r.iter().map(|c| c.symbol().to_string()).collect())
         .collect()
+}
+
+/* ── **配置必须真的接上**（2026-12-11） ──
+ *
+ * `layout_limits_from_env()` 一直存在（解析 + 夹紧 + 单元判据），但绘制路径三处都写
+ * `LayoutLimits::default()` ⇒ `CELLRIX_STATUS_ROWS` 等环境变量**读得到、改了没效果**。
+ * 现在 `App` 存解析结果，三处读它。判据：改 `app.limits.status_rows` ⇒ **状态栏行数必须真的变**。
+ * 两向：1 行 ⇒ 只见 1 行状态栏；2 行 ⇒ 见 2 行。
+ */
+#[tokio::test]
+async fn the_status_rows_setting_actually_reaches_the_status_bar() {
+    async fn screen_at(status_rows: u16) -> String {
+        let (mut app, etx, _ktx) = test_app();
+        app.limits.status_rows = status_rows;
+        let injector = tokio::spawn(async move {
+            etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+            settle().await;
+            etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+        });
+        /* **60 列**：1 行放不下"图例 + 读数"，2 行才放得下 ⇒ 这个设置才有可观测差别。 */
+        let backend = RecordingBackend::new(60, 24, shared_counter());
+        let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+        app.run_loop(&mut terminal).await.expect("run_loop");
+        injector.await.unwrap();
+        terminal
+            .backend()
+            .snapshots
+            .last()
+            .map(|cells| cells.iter().map(|c| c.symbol()).collect())
+            .unwrap_or_default()
+    }
+
+    /* 2 行（默认）：图例与读数**都在**。 */
+    let two = screen_at(2).await;
+    assert!(two.contains("SENSORS:"), "默认 2 行 ⇒ 读数行必须在：\n{two}");
+    assert!(two.contains("^C Exit"), "默认 2 行 ⇒ 图例行必须在：\n{two}");
+
+    /* 1 行：状态栏只剩一行 ⇒ 图例在、读数放不下 ⇒ **必须具名丢弃**（不是撞运气）。
+     * 这条同时证明 `status_rows` 真的进了布局（否则仍是 2 行、`SENSORS:` 还在）。 */
+    let one = screen_at(1).await;
+    assert!(one.contains("^C Exit"), "1 行 ⇒ 图例仍应在：\n{one}");
+    assert!(
+        !one.contains("SENSORS:"),
+        "1 行 ⇒ 读数放不下，不得凭空出现（说明 `status_rows` 没接进布局）：\n{one}"
+    );
+    assert!(one.contains("[+"), "放不下的读数必须具名丢弃：\n{one}");
+}
+
+/// **`think_keep_chars` 也必须真的接上**：它决定思考尾迹保留多少字符（超过才截断）。
+/// 判据：设成 10 ⇒ 喂 30 字思考后，`thinking_tail` 必须**不超过** 10 字（多向：设成默认 4000 ⇒ 不截）。
+#[tokio::test]
+async fn the_think_keep_setting_reaches_the_truncation() {
+    async fn tail_len(keep: u16) -> usize {
+        let (mut app, etx, _ktx) = test_app();
+        app.limits.think_keep_chars = keep;
+        let injector = tokio::spawn(async move {
+            etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
+            for chunk in ["一二三四五六七八九十", "一二三四五六七八九十", "一二三四五六七八九十"] {
+                etx.send(AgentEvent::TextMessageContent {
+                    message_id: cellrix_protocol::stream_ids::MSG_THINKING.into(),
+                    delta: chunk.to_string(),
+                })
+                .await
+                .unwrap();
+                settle().await;
+            }
+            etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+        });
+        let backend = RecordingBackend::new(90, 24, shared_counter());
+        let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+        app.run_loop(&mut terminal).await.expect("run_loop");
+        injector.await.unwrap();
+        app.thinking_tail.chars().count()
+    }
+
+    assert_eq!(tail_len(10).await, 10, "keep=10 ⇒ 尾迹必须被截到 10 字");
+    assert!(tail_len(4000).await > 10, "keep=4000 ⇒ 30 字全留（默认行为不变）");
 }
