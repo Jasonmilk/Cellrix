@@ -85,22 +85,42 @@ fn manifest() -> CapabilityManifest {
 /// **真链快照**（2026-12-09）：上游可达就用它的 `semantic_tree` + `metrics`，
 /// 这样 TUI 看到的是**真 anaphase 的事实**，而不是这个夹具进程的想象。
 /// 不可达 ⇒ `None`，调用方回落夹具**并在日志里具名**（"回落"必须可见）。
+/// 取上游那一份事实（投影 + metrics + manifest）时，**"连不上"与"连上了但形状不对"必须分开**。
+///
+/// 为什么（2026-12-11）：过去两者都返回 `None` ⇒ 一律按"上游不可达"处理（回落夹具 / 累加不可达计数），
+/// 于是"上游 200 但 `semantic_tree` 缺字段"在屏上与"上游 500"完全同形——两种病，一处读法。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BundleErr {
+    /// 请求失败：连不上 / 非 2xx / 不是 JSON。
+    Unreachable,
+    /// 连上了，但响应**没有我们要的形状**（缺 `projection` / `semantic_tree` / `metrics`）。
+    Malformed(&'static str),
+}
+
 async fn upstream_bundle(
     endpoint: &str,
-) -> Option<(serde_json::Value, serde_json::Value, Option<cellrix_protocol::CapabilityManifest>)> {
-    let _ = 0;
-    let v: serde_json::Value = reqwest::Client::new()
+) -> Result<(serde_json::Value, serde_json::Value, Option<cellrix_protocol::CapabilityManifest>), BundleErr> {
+    let resp = reqwest::Client::new()
         .get(format!("{endpoint}/v1/agent/snapshot"))
         .send()
         .await
-        .ok()?
-        .json()
-        .await
-        .ok()?;
+        .map_err(|_| BundleErr::Unreachable)?;
+    let v: serde_json::Value = resp.json().await.map_err(|_| BundleErr::Unreachable)?;
     // 优先取 `projection`（CI-144 投影）；旧形态 `snapshot.semantic_tree` 仍兼容。
-    let proj = v.get("projection").or_else(|| v.get("snapshot"))?;
+    let proj = v
+        .get("projection")
+        .or_else(|| v.get("snapshot"))
+        .ok_or(BundleErr::Malformed("响应里没有 projection/snapshot"))?;
     let manifest = v.get("manifest").and_then(|m| serde_json::from_value(m.clone()).ok());
-    Some((proj.get("semantic_tree")?.clone(), proj.get("metrics").cloned().unwrap_or_default(), manifest))
+    let tree = proj
+        .get("semantic_tree")
+        .cloned()
+        .ok_or(BundleErr::Malformed("projection 缺 semantic_tree"))?;
+    let metrics = proj
+        .get("metrics")
+        .cloned()
+        .ok_or(BundleErr::Malformed("projection 缺 metrics"))?;
+    Ok((tree, metrics, manifest))
 }
 
 /// 拉 `/v1/sessions` 的最近 N 条（**事实单源在 anaphase**，本地不缓存）。
@@ -603,7 +623,7 @@ async fn answer(
      * "夹具"模式（`[src:fixture]`），之后即使上游恢复也永远不换 ⇒ 用户看到的是"记忆没了、
      * 身份不对、thinking 不显示"。所以每次对话成功后都**重取一次真投影**，能取到就切回真链。 */
     match upstream_bundle(&endpoint).await {
-        Some((tree, metrics, m)) => {
+        Ok((tree, metrics, m)) => {
             *streak_slot.lock().await = 0;   // **成功一次即归零**（否则恢复后再断会立刻报警）
             if let Some(m) = m {
                 write_msg(w, &AgentEvent::Manifest(m)).await?;
@@ -630,7 +650,19 @@ async fn answer(
                 write_msg(w, &AgentEvent::Snapshot(snapshot(turn + 1, &full, &who, &mem, &tools_raw.unwrap_or_else(|| "[]".to_string())))).await?;
             }
         }
-        None => {
+        Err(BundleErr::Malformed(why)) => {
+            /* **形状不对 ≠ 不可达**（2026-12-11）：上游确实答了 200，只是缺字段。
+             * 说成"上游暂不可达"会误导；也**不**累加不可达计数——那是另一条故障线的信号。 */
+            let _ = write_msg(
+                w,
+                &AgentEvent::TextMessageContent {
+                    message_id: cellrix_protocol::stream_ids::MSG_SYSTEM.into(),
+                    delta: format!("[upstream:malformed] {why}"),
+                },
+            )
+            .await;
+        }
+        Err(BundleErr::Unreachable) => {
             /* **真链模式下不得回落夹具**（2026-12-11 实测）：上游偶发不可达时，
              * 旧代码改发夹具快照 ⇒ 屏上出现 `工具`/`过程` 两个夹具面板，而对话还是真链的
              * ⇒ 同屏两种来源。真链走通之后，宁可不发快照（保持上一帧），也不换源。 */
@@ -641,8 +673,7 @@ async fn answer(
                 *streak += 1;
                 let unreachable_streak = *streak;
                 drop(streak);
-                let notice = unreachable_notice(unreachable_streak);
-                if let Some(msg) = notice {
+                if let Some(msg) = unreachable_notice(unreachable_streak) {
                     let _ = write_msg(
                         w,
                         &AgentEvent::TextMessageContent { message_id: cellrix_protocol::stream_ids::MSG_SYSTEM.into(), delta: msg },
@@ -712,7 +743,7 @@ async fn main() -> Result<()> {
     let bundle = upstream_bundle(&endpoint).await;
     let fallback_manifest = manifest();
     let (up_manifest, up_snapshot) = match &bundle {
-        Some((tree, metrics, m)) => {
+        Ok((tree, metrics, m)) => {
             let snap = serde_json::from_value::<cellrix_protocol::SemanticSnapshot>(
                 serde_json::json!({
                     "epoch_time": SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
@@ -741,14 +772,31 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        None => {
+        Err(BundleErr::Unreachable) => {
             eprintln!("Warning: upstream unreachable; fixture manifest and snapshot in use");
+            (None, None)
+        }
+        Err(BundleErr::Malformed(why)) => {
+            /* 已在上面上屏报过一句；这里只决定"用夹具"并把原因留日志。 */
+            eprintln!("Warning: upstream responded but the projection is malformed ({why}); fixture in use");
             (None, None)
         }
     };
     match &up_manifest {
         Some(m) => write_msg(&writer, &AgentEvent::Manifest(m.clone())).await?,
         None => write_msg(&writer, &AgentEvent::Manifest(fallback_manifest)).await?,
+    }
+    /* **形状不对要上屏**（2026-12-11）：它既不是"连得上"，也不是"连不上"，不能只写 stderr。
+     * 顺序上必须在 `Manifest` **之后**——协议要求首个事件是 manifest（写早了会被读端判为协议错）。 */
+    if let Err(BundleErr::Malformed(why)) = &bundle {
+        write_msg(
+            &writer,
+            &AgentEvent::TextMessageContent {
+                message_id: cellrix_protocol::stream_ids::MSG_SYSTEM.into(),
+                delta: format!("[upstream:malformed] {why}（已回落夹具）"),
+            },
+        )
+        .await?;
     }
     /* **真链模式下不得再发夹具快照**（2026-12-10 实测）：原来有个定时器每 SNAPSHOT_TICK_MS
      * 就用夹具重发一次 `Snapshot`，把刚转发的真投影**覆盖掉** ⇒ 屏上只剩夹具那张

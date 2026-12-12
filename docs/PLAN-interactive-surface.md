@@ -2038,3 +2038,23 @@ I.11 修的是"上游把计划当 delta 流出来时，桥不要把它当正文�
 - `tools` 正常数组 ⇒ 有 **1** 条 Tool 事件，且**没有**该提示（不许常驻噪音）。
 
 变异真跑：不是数组就静默 ⇒ 红；正常也不发 ⇒ 红。
+
+### I.40 「连上了但形状不对」不得被读成「连不上」（2026-12-11 · 桥侧同族收口）
+
+`upstream_bundle` 过去把**请求失败**与**响应缺字段**都返回 `None` ⇒ 一律按"上游不可达"处理
+（回落夹具 / 累加不可达计数）⇒ **两种病一处读法**：上游明明回了 200，屏上却说"上游暂不可达"。
+
+**改法**：`-> Result<_, BundleErr>`，`BundleErr { Unreachable, Malformed(&'static str) }`。
+`Malformed` 的三处成因都具名（无 `projection` / 缺 `semantic_tree` / 缺 `metrics`）：
+- 启动期：manifest **之后**发一句 `[upstream:malformed] …（已回落夹具）`，然后照旧回落夹具；
+- 收尾期：发 `[upstream:malformed] …`，且**不**累加"不可达"计数（那是另一条故障线的信号）。
+
+**一个协议顺序的坑**：我第一版把启动期提示写在 `Manifest` **之前** ⇒ 读端直接判
+`First event must be manifest/update` ⇒ 全部用例连接失败。提示必须排在 manifest **之后**。
+
+**判据三向**（假上游，读事件流）
+- 缺 `metrics` ⇒ 有 `[upstream:malformed]`，**不得**有"暂不可达"；
+- 缺 `semantic_tree` ⇒ 同上；
+- `/v1/agent/snapshot` 500 ⇒ **不得**报形状问题（那属于不可达那条线）。
+
+变异真跑：缺 `metrics` 不报 ⇒ 红；缺 `tree` 不报 ⇒ 红；同义改写 ⇒ 仍绿。
