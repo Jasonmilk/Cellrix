@@ -2401,3 +2401,18 @@ buttons_without_action(&snap) -> Vec<id>   // 屏上有 ActionButton，但 actio
 
 ⇒ 至此"agent 能按下 enter"这条 owner 口径在仓内有两条可红判据：
 **有路可派发**（`no_action=0`）+ **这条路被声明过**（`undeclared=0`）。
+
+#### 4.11.15·附：CI 抓到两个**平台差异**（2026-12-12，都已修）
+
+CI 459 在 `① Rust 侧（硬门）` 红，注解只有两行可用信息：
+`read: Os { code: 104, kind: ConnectionReset }` 与 `test failed: serve_is_loopback_read_only`。
+
+1. **只读面的连接被 RST**：原来"读一次请求就回、随即 close"——接收缓冲里还有未读字节时，
+   Linux 会发 **RST**，客户端连响应都收不到（**macOS 不发** ⇒ 本机三遍全绿、CI 必红）。
+   修：读到头部结束符（或 64KB 上限）再回；回完先 `shutdown()` 写端，再把余下字节读干（200ms 上限）才 drop。
+2. **`no_byte_slices_on_text` 再把合法的 `[u8]` 切法判红**：`chunk[..n]` 作用在字节数组上，
+   判据是文本模式匹配、分不清 `[u8]` 与 `str`。修法同前：改用 `.get(..n)`，**不放 ALLOWED**
+   （放了以后真出文本切片也不会被抓）。
+
+⇒ 两条都是"**本机绿、CI 红**"，与 I.32 那次（依赖警告按平台不同）同一族：
+**跨平台的差异要么被排除在判据之外，要么在代码里写对**，不能靠"我这儿跑过"。

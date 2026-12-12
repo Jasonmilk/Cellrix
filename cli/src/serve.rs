@@ -111,11 +111,30 @@ async fn handle(
     mut sock: TcpStream,
     ctx: Arc<Ctx>,
 ) {
-    let mut buf = [0u8; 2048];
-    let n = match sock.read(&mut buf).await {
-        Ok(n) if n > 0 => n,
-        _ => return,
-    };
+    /* **把请求读完整再回**（2026-12-12 由 CI 打回）：只读一次就回、然后直接 close，
+     * 在 Linux 上会给客户端发 **RST**（接收缓冲里还有未读字节）⇒ 客户端读到
+     * `Connection reset by peer`，连响应都收不到（macOS 不这样，所以本机全绿、CI 红）。
+     * 现在：读到头部结束符（或到上限）再回；回完先 `shutdown` 写端、再把余下字节读干，最后才 drop。 */
+    let mut buf: Vec<u8> = Vec::with_capacity(2048);
+    let mut chunk = [0u8; 2048];
+    loop {
+        match sock.read(&mut chunk).await {
+            Ok(0) => break,
+            Ok(n) => {
+                /* 不用方括号区间（同上：判据按文本模式匹配，会把合法的 `[u8]` 切法判红）。 */
+                let part = chunk.get(..n).unwrap_or(&chunk);
+                buf.extend_from_slice(part);
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() >= 64 * 1024 {
+                    break;
+                }
+            }
+            Err(_) => return,
+        }
+    }
+    if buf.is_empty() {
+        return;
+    }
+    let n = buf.len();
     /* **不用方括号区间去切这个缓冲**（2026-12-12）：`no_byte_slices_on_text` 是**文本模式**判据，
      * 它分不清"对 `[u8]` 按字节切"与"对 `str` 按字节切" ⇒ 会把这行合法代码判红。
      * 与其把本文件加进 ALLOWED（那样以后真出文本切片也不会被抓），不如换成 `.get(..n)`——
@@ -159,6 +178,17 @@ async fn handle(
     );
     let _ = sock.write_all(resp.as_bytes()).await;
     let _ = sock.flush().await;
+    /* 先半关写端，再把对端可能还在发的字节读干 —— 这样 close 不会变成 RST。 */
+    let _ = sock.shutdown().await;
+    let mut drain = [0u8; 1024];
+    let _ = tokio::time::timeout(std::time::Duration::from_millis(200), async {
+        while let Ok(n) = sock.read(&mut drain).await {
+            if n == 0 {
+                break;
+            }
+        }
+    })
+    .await;
 }
 
 /// 文本分支要转义（否则 agent 内容里的 `<` 会被浏览器当标签）；HTML 分支原样。
