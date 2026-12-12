@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use cellrix_transport::pty::{spawn_isolated, Pane};
 use cellrix_transport::screen::screen_text;
 
+mod common;
+
 fn read_for(pane: &mut Pane, limit: Duration) -> String {
     let deadline = Instant::now() + limit;
     let mut acc = Vec::new();
@@ -41,11 +43,7 @@ fn a_condition_hidden_panel_is_absent_and_counted_in_a_real_terminal() {
         "--mode".to_string(),
         "stdio".to_string(),
         "--exec".to_string(),
-        std::env::var("CARGO_BIN_EXE_live-agent").unwrap_or_else(|_| {
-            // 该二进制属别的 crate：用 target 目录里的同级产物（cargo 已先构建）。
-            let exe = std::env::var("CARGO_BIN_EXE_cellrix-cli").expect("cli 二进制路径");
-            std::path::Path::new(&exe).with_file_name("live-agent").to_string_lossy().to_string()
-        }),
+        common::fresh_binary("live-agent").to_string_lossy().to_string(),
     ];
     let env = vec![
         ("TERM".to_string(), "xterm-256color".to_string()),
@@ -103,10 +101,7 @@ fn the_real_chain_hides_the_ecosystem_panel_when_everything_is_up() {
         "--mode".to_string(),
         "stdio".to_string(),
         "--exec".to_string(),
-        std::env::var("CARGO_BIN_EXE_live-agent").unwrap_or_else(|_| {
-            let exe = std::env::var("CARGO_BIN_EXE_cellrix-cli").expect("cli 二进制路径");
-            std::path::Path::new(&exe).with_file_name("live-agent").to_string_lossy().to_string()
-        }),
+        common::fresh_binary("live-agent").to_string_lossy().to_string(),
     ];
     let env = vec![
         ("TERM".to_string(), "xterm-256color".to_string()),
@@ -150,4 +145,40 @@ fn the_real_chain_hides_the_ecosystem_panel_when_everything_is_up() {
             "ecosystem_down=0 ⇒ 生态面板必须被 when 挡下并报数"
         );
     }
+}
+
+/// **反向（进程级）**：条件**成立**时那个面板必须真的上屏。
+///
+/// 2026-12-11 之前这条不可能存在：夹具声明了 `when degraded > 0`，却**不提供** `degraded`
+/// （metrics 里只有 `fixture: true`）⇒ 条件永远是死的，面板永远不可能出现。
+/// 新加的 `[when:N dead(f)]` 标记把这个不一致抓了出来（见 PLAN 附录 I.17），夹具补上 `degraded`，
+/// 并给 `CELLRIX_FIXTURE_DEGRADED` 作为"让条件成立"的开关。
+#[test]
+fn a_condition_that_holds_puts_the_panel_on_screen() {
+    let argv = vec![
+        env!("CARGO_BIN_EXE_cellrix-cli").to_string(),
+        "run".to_string(),
+        "--mode".to_string(),
+        "stdio".to_string(),
+        "--exec".to_string(),
+        common::fresh_binary("live-agent").to_string_lossy().to_string(),
+    ];
+    let env = vec![
+        ("TERM".to_string(), "xterm-256color".to_string()),
+        ("ANAPHASE_ENDPOINT".to_string(), "http://127.0.0.1:9".to_string()),
+        ("CELLRIX_FIXTURE_DEGRADED".to_string(), "1".to_string()),
+    ];
+    let mut pane = spawn_isolated(&argv, &env, 100, 30).expect("真 TTY 里拉起 TUI");
+    let out = read_for(&mut pane, Duration::from_secs(5));
+    let _ = pane.signal(15);
+
+    assert!(!out.contains("panicked"), "不得 panic");
+    assert!(
+        out.contains("GUARDED-PANEL-MARKER"),
+        "条件成立 ⇒ 面板必须上屏（否则「条件生效」只在隐藏那一向被证过）"
+    );
+    assert!(
+        !out.contains("[nodes:hidden 1]"),
+        "条件成立 ⇒ 不得再报隐藏 1"
+    );
 }

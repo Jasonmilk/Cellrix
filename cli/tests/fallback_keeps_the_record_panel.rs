@@ -18,32 +18,11 @@
 
 use std::process::Command;
 
-/// `live-agent` 不在 `cellrix-cli` 的包里 ⇒ 单目标 `cargo test` **不会**重建它。
-/// 不处理这一点，改完源码跑用例仍是旧二进制（2026-12-11 已因此吃过一次假绿）。
-fn fresh_live_agent() -> std::path::PathBuf {
-    let agent = std::path::Path::new(env!("CARGO_BIN_EXE_cellrix-cli")).with_file_name("live-agent");
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../live-agent/src/main.rs");
-    let stale = match (std::fs::metadata(&agent), std::fs::metadata(&src)) {
-        (Ok(bin), Ok(src_meta)) => match (src_meta.modified(), bin.modified()) {
-            (Ok(s), Ok(b)) => s > b,
-            _ => true,
-        },
-        _ => true,
-    };
-    if stale {
-        let ok = std::process::Command::new(env!("CARGO"))
-            .args(["build", "-q", "-p", "live-agent"])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        assert!(ok, "无法构建 live-agent ⇒ 本用例**未执行**");
-    }
-    agent
-}
+mod common;
 
 fn snapshot_with_dead_upstream() -> String {
     let bin = env!("CARGO_BIN_EXE_cellrix-cli");
-    let agent = fresh_live_agent();
+    let agent = common::fresh_binary("live-agent");
     let out = Command::new(bin)
         .args([
             "snapshot",

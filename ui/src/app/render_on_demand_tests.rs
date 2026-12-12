@@ -1222,6 +1222,12 @@ async fn a_condition_hidden_node_is_reported_in_the_status_bar() {
             serde_json::json!({ "text": "x", "when": { "field": "skipped", "op": ">", "value": 0 } }),
         ),
     );
+    /* **夹具必须提供它判的字段**（2026-12-11）：这条节点声明 `when skipped > 0`，
+     * 而过去快照的 `metrics` 是 Null ⇒ 字段缺失 ⇒ 按新口径那是「条件已死」而不是「正常隐藏」。
+     * 给 `skipped: 0` ⇒ 条件正常不成立 ⇒ 本用例测的才是它名字说的那件事。 */
+    let mut v = serde_json::to_value(&s).unwrap();
+    v["metrics"] = serde_json::json!({ "skipped": 0 });
+    let s: cellrix_protocol::SemanticSnapshot = serde_json::from_value(v).unwrap();
     etx.send(AgentEvent::Snapshot(s)).await.unwrap();
     etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
 
@@ -1364,4 +1370,7 @@ async fn a_condition_on_a_missing_metric_shows_in_the_status_bar() {
         .map(|cells| cells.iter().map(|c| c.symbol()).collect())
         .unwrap_or_default();
     assert!(bar.contains("[when:1 dead(no_such_metric)]"), "条件已死必须在状态栏说出来，且带字段名；屏上为：{bar}");
+    /* **同一节点不许被两个标记各说一遍**（2026-12-11）：这条节点既 `hidden` 又是死条件，
+     * 分区之后 `[nodes:hidden N]` 不得出现（它没有"正常隐藏"的节点）。 */
+    assert!(!bar.contains("[nodes:hidden"), "死条件不得再被算进「正常隐藏」；屏上为：{bar}");
 }

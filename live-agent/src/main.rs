@@ -224,11 +224,21 @@ fn snapshot(turn: u64, plan: &str, model: &str, memory: &str, tools: &str) -> ce
     IntentApplier::push_node(&mut snap, chat);
     IntentApplier::push_node(&mut snap, history);
     /* **夹具自报身份**（2026-12-10）：没有这个标记时，"我在跑夹具还是真链"只能靠推断，
-     * 而本周两次假绿都源于这个推断错了。真链的 projection.metrics 没有 `fixture` 键。 */
+     * 而本周两次假绿都源于这个推断错了。真链的 projection.metrics 没有 `fixture` 键。
+     *
+     * **`degraded` 必须给**（2026-12-11 由 `[when:N dead]` 抓出来的）：下面的 `guarded_1` 声明了
+     * `when degraded > 0`，而夹具的 metrics 里过去**没有 `degraded`** ⇒ 那条条件从来就是**死的**
+     * （`GUARDED-PANEL-MARKER` 永远不可能出现，屏上却只报"隐藏 1"）。夹具自己声明了条件，
+     * 就得提供它判的字段；给了 0 ⇒ 条件正常不成立（隐藏），改成 1 ⇒ 面板可复现地出现。
+     * `CELLRIX_FIXTURE_DEGRADED=1` 就是那条"让条件成立"的开关——条件的两向都因此可在进程级复现。 */
+    let degraded: f64 = std::env::var("CELLRIX_FIXTURE_DEGRADED")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
     serde_json::from_value::<cellrix_protocol::SemanticSnapshot>(serde_json::json!({
         "epoch_time": snap.epoch_time(),
         "status": snap.status(),
-        "metrics": { "fixture": true },
+        "metrics": { "fixture": true, "degraded": degraded },
         "semantic_tree": serde_json::to_value(snap.semantic_tree()).unwrap_or_default(),
     }))
     .unwrap_or(snap)

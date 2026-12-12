@@ -1499,3 +1499,29 @@ I.15 的标记只给**条数**，而修复动作需要那个名字——否则�
 - 端到端：状态栏必须出现 `[when:1 dead(no_such_metric)]`。
 
 变异真跑：标记不带名字 ⇒ 2 红 + 端到端红；名字取树序最后一条 ⇒ 红；计数恒 1 ⇒ 红。
+
+### I.17 两个标记不许说同一个节点；顺带被它抓出**两处夹具自相矛盾**（2026-12-11）
+
+**① 分区**：`holds` 对字段缺失返回不成立 ⇒ 死条件节点**同时**进 `hidden_nodes` 与 `dead_conditions`，
+于是状态栏用两个标记说同一个节点（`[nodes:hidden 1]` + `[when:1 dead(f)]`），读者算不出"到底几个面没出现"。
+新增 `condition_partition(hidden, dead) -> (正常隐藏, 条件已死)`：`hidden` 只数「字段在、条件不成立」，
+两者之和 = 本帧没出现的条件节点（可对账）。变异：不分区 ⇒ 单元红 + 端到端红（屏上同时出现两个标记，原文已留档）；
+多减一条 ⇒ 红。真链读数（120×34）：`[nodes:hidden 2]` · `[when:` 0 次 · `[layout:` 0 次
+—— 与投影一致：3 个条件节点，`ledger_entries=1` 那条成立（上屏），另 2 条字段在但不成立（隐藏）。
+
+**② 新标记立刻抓出两处"声明了条件、却不提供被判字段"的夹具**
+
+| 位置 | 症状 | 修 |
+|---|---|---|
+| `live-agent` 回落快照 | `guarded_1` 声明 `when degraded > 0`，metrics 只有 `{fixture:true}` ⇒ 条件**永远是死的**，`GUARDED-PANEL-MARKER` 永不可能出现 | metrics 补 `degraded`（+ `CELLRIX_FIXTURE_DEGRADED` 开关） |
+| `render_on_demand_tests` 的隐藏用例 | 同形：`when skipped > 0` 而 metrics 是 `Null` | 夹具补 `{"skipped": 0}` |
+
+⇒ 两处都说明：**`[nodes:hidden N]` 过去会把"死条件"也算作"隐藏"**，读起来像"等着状态变化"，其实是声明写错了。
+夹具补上字段后，`when` 的两向都能在**进程级**复现：新增
+`a_condition_that_holds_puts_the_panel_on_screen`（`CELLRIX_FIXTURE_DEGRADED=1` ⇒ 面板必须上屏、
+且不得再报隐藏 1），与既有的"挡下"用例成对。
+
+**③ 一个咬了三次的坑收成一个函数**：`cargo test -p cellrix-cli` **不重建兄弟包的二进制**——
+本轮第三次撞上（改完夹具跑用例，跑的是旧 `mock-agent`/`live-agent`，于是"变异不红"被读成"判据没用"）。
+现在 `cli/tests/common/mod.rs::fresh_binary(pkg)`：不存在**或**源码比二进制新就编一次，编不出来 panic。
+三个用例（夹具几何 / 回落记录面板 / 条件上屏）共用。

@@ -208,3 +208,57 @@ fn several_dead_conditions_report_the_count_and_name_the_first() {
         "计数 2、名字取树序第一个（不许挑、不许省掉计数）"
     );
 }
+
+/* ── 两个标记不许说同一个节点（2026-12-11） ──
+ *
+ * `holds` 对字段缺失返回不成立 ⇒ 死条件节点**同时**进 `hidden_nodes` 与 `dead_conditions`。
+ * 不分区的话状态栏会同时说 `[nodes:hidden 1]` 和 `[when:1 dead(f)]`——两句都在说同一个面板，
+ * 读者算不出"到底几个面没出现"。
+ */
+#[test]
+fn the_two_markers_never_count_the_same_node() {
+    use cellrix_ui::app::{condition_partition, dead_conditions, dead_condition_marker, hidden_marker};
+
+    let mut snap = IntentApplier::snapshot("ready");
+    /* ① 条件已死（字段不存在）· ② 条件正常不成立（字段在，值为 0） */
+    let dead_node = IntentApplier::node(
+        "dead_panel",
+        NodeType::TextPanel,
+        "x",
+        serde_json::json!({ "text": "x", "when": { "field": "gone_field", "op": ">", "value": 0 } }),
+    );
+    let alive_node = IntentApplier::node(
+        "alive_panel",
+        NodeType::TextPanel,
+        "y",
+        serde_json::json!({ "text": "y", "when": { "field": "degraded", "op": ">", "value": 0 } }),
+    );
+    IntentApplier::push_node(&mut snap, dead_node);
+    IntentApplier::push_node(&mut snap, alive_node);
+    let snap = with_metrics(&snap, serde_json::json!({ "degraded": 0 }));
+
+    let dead = dead_conditions(&snap);
+    /* 布局会把两条都判为"不成立" ⇒ `hidden_nodes` 里两条都在（这是事实，不改）。 */
+    let hidden = vec!["dead_panel".to_string(), "alive_panel".to_string()];
+    let (alive_hidden, dead_n) = condition_partition(&hidden, &dead);
+
+    assert_eq!(dead_n, 1, "死条件 1 条");
+    assert_eq!(alive_hidden, 1, "正常隐藏 1 条（不得把死条件再数一遍）");
+    assert_eq!(
+        alive_hidden + dead_n,
+        hidden.len(),
+        "两者之和必须等于本帧没出现的条件节点（可对账：不许漏、不许重）"
+    );
+    assert_eq!(hidden_marker(alive_hidden).as_deref(), Some("[nodes:hidden 1] "));
+    assert_eq!(dead_condition_marker(&dead).as_deref(), Some("[when:1 dead(gone_field)] "));
+
+    /* 边界：全是死条件 ⇒ 正常隐藏的标记**不出现**（不画 `[nodes:hidden 0]`）。 */
+    let only_dead = vec!["dead_panel".to_string()];
+    let (h0, d0) = condition_partition(&only_dead, &dead);
+    assert_eq!((h0, d0), (0, 1));
+    assert_eq!(hidden_marker(h0), None, "0 条不画标记");
+
+    /* 边界：没有死条件 ⇒ 全部算正常隐藏。 */
+    let (h1, d1) = condition_partition(&only_dead, &[]);
+    assert_eq!((h1, d1), (1, 0));
+}

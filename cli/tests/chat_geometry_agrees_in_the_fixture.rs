@@ -36,30 +36,7 @@ fn read_for(pane: &mut Pane, limit: Duration) -> String {
     String::from_utf8_lossy(&acc).to_string()
 }
 
-fn mock_agent() -> String {
-    let exe = std::path::PathBuf::from(env!("CARGO_BIN_EXE_cellrix-cli"));
-    let agent = exe.with_file_name("mock-agent");
-    /* **失效也要重编**（2026-12-11 实测的假绿）：单目标 `cargo test` **不会**重建 `mock-agent`，
-     * 于是改完夹具源码跑测试，跑的仍是**旧二进制** —— 一次真变异因此报绿。
-     * 现在：不存在 **或** 源码比二进制新 ⇒ 编一次。 */
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../mock-agent/src/main.rs");
-    let stale = match (std::fs::metadata(&agent), std::fs::metadata(&src)) {
-        (Ok(bin), Ok(src_meta)) => match (src_meta.modified(), bin.modified()) {
-            (Ok(s), Ok(b)) => s > b,
-            _ => true,
-        },
-        _ => true,
-    };
-    if stale {
-        let ok = std::process::Command::new(env!("CARGO"))
-            .args(["build", "-q", "-p", "mock-agent"])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        assert!(ok && agent.exists(), "无法构建 mock-agent ⇒ 本用例**未执行**");
-    }
-    agent.to_string_lossy().to_string()
-}
+mod common;
 
 #[test]
 fn the_record_geometry_agrees_with_the_reference_on_the_fixture_chain() {
@@ -69,7 +46,7 @@ fn the_record_geometry_agrees_with_the_reference_on_the_fixture_chain() {
         "--mode".to_string(),
         "stdio".to_string(),
         "--exec".to_string(),
-        mock_agent(),
+        common::fresh_binary("mock-agent").to_string_lossy().to_string(),
     ];
     let env = vec![
         ("TERM".to_string(), "xterm-256color".to_string()),

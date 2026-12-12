@@ -277,6 +277,24 @@ pub fn dead_conditions(snap: &cellrix_protocol::SemanticSnapshot) -> Vec<(String
         .collect()
 }
 
+/// **条件不成立的两类分开数**（2026-12-11）：`(正常隐藏, 条件已死)`。
+///
+/// 为什么必须分：`holds` 对"字段缺失"返回不成立 ⇒ 死条件节点**同时**进 `hidden_nodes` 与 `dead_conditions`，
+/// 状态栏就会用两个标记说同一个节点（`[nodes:hidden 1]` + `[when:1 dead(f)]`），
+/// 读者无法判断"到底几个面板没出现"——两处登记同一件事，正是待裁清单里禁的形态。
+///
+/// 口径：`hidden` 只数「字段在、条件不成立」（正常等待状态变化）；死条件由 `dead` 单独说；
+/// 两者之和 = 本帧没出现的条件节点数（可对账）。
+pub fn condition_partition(hidden_nodes: &[String], dead: &[(String, String)]) -> (usize, usize) {
+    let dead_ids: std::collections::HashSet<&str> =
+        dead.iter().map(|(id, _)| id.as_str()).collect();
+    let alive_hidden = hidden_nodes
+        .iter()
+        .filter(|id| !dead_ids.contains(id.as_str()))
+        .count();
+    (alive_hidden, dead.len())
+}
+
 /// 状态栏里的"条件已死"标记（纯函数）：0 条 ⇒ 不出现。
 ///
 /// **带上第一个字段名**（2026-12-11）：只给条数的话，修复动作还缺"哪个名字错了"——
@@ -1491,7 +1509,15 @@ fn adapt_manifest(
                     source_marker(fixture),
                     ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(150, 150, 150)),
                 ));
-                if let Some(m) = hidden_marker(self.renderer.hidden_nodes().len()) {
+                /* 先分区再画：正常隐藏 / 条件已死。两个标记不许说同一个节点。 */
+                let dead = self
+                    .state
+                    .snapshot()
+                    .map(dead_conditions)
+                    .unwrap_or_default();
+                let (alive_hidden, _dead_n) =
+                    condition_partition(self.renderer.hidden_nodes(), &dead);
+                if let Some(m) = hidden_marker(alive_hidden) {
                     status_spans.push(ratatui::text::Span::styled(
                         m,
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(229, 192, 123)),
@@ -1504,14 +1530,11 @@ fn adapt_manifest(
                     ));
                 }
                 /* **条件已死**单独报（与"隐藏"分开：隐藏是正常，条件是写错了或上游改名了）。 */
-                if let Some(dead) = self.state.snapshot() {
-                    let dead = dead_conditions(dead);
-                    if let Some(m) = dead_condition_marker(&dead) {
-                        status_spans.push(ratatui::text::Span::styled(
-                            m,
-                            ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(224, 108, 117)),
-                        ));
-                    }
+                if let Some(m) = dead_condition_marker(&dead) {
+                    status_spans.push(ratatui::text::Span::styled(
+                        m,
+                        ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(224, 108, 117)),
+                    ));
                 }
                 status_spans.push(ratatui::text::Span::raw("│"));
                 }
