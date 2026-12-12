@@ -72,7 +72,13 @@ async fn handle(
         Ok(n) if n > 0 => n,
         _ => return,
     };
-    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+    /* **不用方括号区间去切这个缓冲**（2026-12-12）：`no_byte_slices_on_text` 是**文本模式**判据，
+     * 它分不清"对 `[u8]` 按字节切"与"对 `str` 按字节切" ⇒ 会把这行合法代码判红。
+     * 与其把本文件加进 ALLOWED（那样以后真出文本切片也不会被抓），不如换成 `.get(..n)`——
+     * 判据保持武装，写法也一样清楚。（注释里若照抄那种区间写法，判据会匹配到注释自身——
+     * 本文件写这段时就又中过一次。） */
+    let head = buf.get(..n).unwrap_or(&buf);
+    let req = String::from_utf8_lossy(head).to_string();
     let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
     let (status, ctype, body) = match path.split('?').next().unwrap_or("/") {
         "/" => ("200 OK", "text/html; charset=utf-8", page(ctx.refresh_ms)),
