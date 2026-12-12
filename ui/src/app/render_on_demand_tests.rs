@@ -1789,3 +1789,63 @@ async fn the_think_keep_setting_reaches_the_truncation() {
     assert_eq!(tail_len(10).await, 10, "keep=10 ⇒ 尾迹必须被截到 10 字");
     assert!(tail_len(4000).await > 10, "keep=4000 ⇒ 30 字全留（默认行为不变）");
 }
+
+/* ── **`process_max_rows` 也必须真的接上**（2026-12-11） ──
+ *
+ * 它传进 `ChatUiState.thinking_max_rows`，决定**展开的思考块**最多占几行（超出内部滚动）。
+ * 判据两向：设 2 ⇒ 屏上只出现前 2 行思考 + "…N 行"提示；设默认（6）⇒ 出现更多行。
+ * 反样本：把这一处改回 `LayoutLimits::default()` ⇒ 断言红（说明"接了却没判据"的口子已补上）。
+ */
+#[tokio::test]
+async fn the_process_max_rows_setting_reaches_the_expanded_thinking_block() {
+    async fn rows_shown(max_rows: u16) -> (usize, bool) {
+        let (mut app, etx, _ktx) = test_app();
+        app.limits.process_max_rows = max_rows;
+        app.think_expanded = true;
+        let injector = tokio::spawn(async move {
+            /* **节点 id 必须是 `history`**：渲染器只对这个 id 走记录面板分支（否则只画标题）。 */
+            let mut snap = IntentApplier::snapshot("ready");
+            IntentApplier::push_node(
+                &mut snap,
+                IntentApplier::node(
+                    "history",
+                    NodeType::TextPanel,
+                    "对话",
+                    serde_json::json!({ "history": true }),
+                ),
+            );
+            etx.send(AgentEvent::Snapshot(snap)).await.unwrap();
+            /* 5 行思考，每行一个 ASCII 标记（便于数"出现几行"）。 */
+            etx.send(AgentEvent::TextMessageContent {
+                message_id: cellrix_protocol::stream_ids::MSG_THINKING.into(),
+                delta: "THINK_A\nTHINK_B\nTHINK_C\nTHINK_D\nTHINK_E\n".to_string(),
+            })
+            .await
+            .unwrap();
+            settle().await;
+            etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+        });
+        let backend = RecordingBackend::new(100, 30, shared_counter());
+        let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+        app.run_loop(&mut terminal).await.expect("run_loop");
+        injector.await.unwrap();
+        let screen: String = terminal
+            .backend()
+            .snapshots
+            .last()
+            .map(|cells| cells.iter().map(|c| c.symbol()).collect())
+            .unwrap_or_default();
+        let shown = ["THINK_A", "THINK_B", "THINK_C", "THINK_D", "THINK_E"]
+            .iter()
+            .filter(|m| screen.contains(**m))
+            .count();
+        (shown, screen.contains("5 行"))
+    }
+
+    let (two, hint_two) = rows_shown(2).await;
+    assert_eq!(two, 2, "max_rows=2 ⇒ 只该显示前 2 行思考");
+    assert!(hint_two, "超出上限必须说出「…5 行」（不静默截断）");
+
+    let (six, _) = rows_shown(6).await;
+    assert!(six > 2, "默认上限下应显示更多行（否则本判据没测到差别）：{six}");
+}
