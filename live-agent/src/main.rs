@@ -167,17 +167,29 @@ fn snapshot_with_sessions(
 }
 
 /// 取最近 N 条的 `(job_id, preview)`——**继续会话**只需要这两个。
-async fn fetch_session_jobs(endpoint: &str, n: usize) -> Vec<(String, String)> {
-    let Ok(v) = reqwest::get(format!("{endpoint}/v1/sessions")).await.and_then(|r| r.error_for_status()) else {
-        return Vec::new();
-    };
-    let Ok(json) = v.json::<serde_json::Value>().await else { return Vec::new() };
-    json.get("periods").and_then(|p| p.as_array()).map(|arr| {
-        arr.iter().take(n).map(|p| {
-            (p.get("job_id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-             p.get("preview").and_then(|x| x.as_str()).unwrap_or("").chars().take(20).collect())
-        }).collect()
-    }).unwrap_or_default()
+/// 「继续第 N 条会话」用的列表：**`None` = 取不到**，`Some(vec![])` = 真的没有会话。
+///
+/// 为什么必须分开（2026-12-11）：两者过去都是空 `Vec` ⇒ 恢复动作一律报「没有第 N 条会话」，
+/// 把"上游挂了"读成"你点错了"。与 `fetch_sessions` 同一族，这里补齐。
+async fn fetch_session_jobs(endpoint: &str, n: usize) -> Option<Vec<(String, String)>> {
+    let v = reqwest::get(format!("{endpoint}/v1/sessions"))
+        .await
+        .and_then(|r| r.error_for_status())
+        .ok()?;
+    let json = v.json::<serde_json::Value>().await.ok()?;
+    let arr = json.get("periods").and_then(|p| p.as_array())?;
+    Some(arr.iter().take(n).map(|p| {
+        (p.get("job_id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+         p.get("preview").and_then(|x| x.as_str()).unwrap_or("").chars().take(20).collect())
+    }).collect())
+}
+
+/// 恢复动作失败时**该说什么**（纯函数，两向可测）：取不到 ≠ 你点错了。
+fn resume_error(sessions: &Option<Vec<(String, String)>>, idx: usize) -> String {
+    match sessions {
+        None => "会话列表取不到（/v1/sessions 失败）——不是「没有这一条」".to_string(),
+        Some(list) => format!("没有第 {idx} 条会话（共 {} 条）", list.len()),
+    }
 }
 
 fn snapshot(turn: u64, _plan: &str, model: &str, memory: &str, _tools: &str) -> cellrix_protocol::SemanticSnapshot {
@@ -796,7 +808,7 @@ async fn main() -> Result<()> {
              * 依据：`/v1/sessions` 每个 period 都带 `job_id`；`/v1/chat` 带 `job_id` 即"继续"。 */
             let idx = req.parameters.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
             let list = fetch_session_jobs(&endpoint, 8).await;
-            match list.get(idx) {
+            match list.as_ref().and_then(|l| l.get(idx)) {
                 Some((job, preview)) => {
                     *job_slot.lock().await = Some(job.clone());
                     eprintln!("[live-agent] 继续会话: job={job} preview={preview}");
@@ -809,7 +821,7 @@ async fn main() -> Result<()> {
                 None => {
                     let _ = write_msg(
                         &writer,
-                        &ActionResponse::Failure { error: format!("没有第 {idx} 条会话"), recoverable: true },
+                        &ActionResponse::Failure { error: resume_error(&list, idx), recoverable: true },
                     )
                     .await;
                 }
