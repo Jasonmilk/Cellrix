@@ -2311,3 +2311,38 @@ meta: fixture=true hidden=1 dead=0 unbound=0 (w=100 h=30)
 
 **b 的边界**：本条只登记局限与三条形状，**不推荐、不动手**；`serve` 现在**没有**任何"看起来像对话"的伪造内容
 （没有数据就只显示面板与 `meta:`）。
+
+### 4.11.13 第四条形状 **S4「让对话记录进投影」**：代价登记（2026-12-12 · 未立项、未裁）
+
+> 4.11.12 的三条形状（S1 面进 `run` / S2 保持独立 / S3 IPC 搭桥）都不动协议。
+> 本条登记第四条：**把对话记录放进投影**，让"只看投影的面"也能看到聊天内容。
+> **只写代价与坐标；不推荐、不裁、不动手**（登记 ≠ 获准改协议）。
+
+**S4 要动的三处（逐项坐标）**
+
+| 要动的形状 | 坐标 | 现量 |
+|---|---|---|
+| 快照字段 | `protocol/src/snapshot.rs`（`SemanticSnapshot` 的字段；或 `history` 节点的 `content` 从标记变正文） | `history` 节点内容只有 `{"history": true}`（真链投影与夹具同形） |
+| 协议版本门 | `transport/src/version.rs:9` `PROTOCOL_VERSION = 2`；握手 `check_protocol_version` | 不等即拒、**不静默降级**（`transport/tests/p1_process_axis.rs` 三条断言在守） |
+| 投影源 | `../anaphase-helix/src/ci144/mod.rs:239` `project_snapshot()` | 逐字段从 `AgentSnapshot` 映射；**记录不在 anaphase 的那份事实里** ⇒ 还要先在 anaphase 侧造出它 |
+
+**改动面估算：哪些判据会自然覆盖、哪些必须新增**
+
+| 判据 | 会不会自然覆盖 S4 |
+|---|---|
+| `tools/p0a_domain_check.js` | **会**：`SemanticSnapshot` 在枚举表里（`:29`）⇒ 新字段**未归类即红**（这正是它该拦的） |
+| 版本门 `check_protocol_version` + `p1_process_axis.rs` | **会**：改 `PROTOCOL_VERSION` 就必须同步那条三断言（不匹配拒绝 / 匹配通过 / 文案含 no silent downgrade） |
+| `tools/docs_vocab_readout.py --check` | **部分**：新线名词进代码会让 `② code_only` 增长；子集声明下不入判据 ⇒ 必须**追加声明/订正**才诚实，否则文档悄悄落后 |
+| `cli/tests/html_projection_matches_the_grid.rs` | **部分**：只覆盖"页面字 == 网格字"；新字段若不上页面则覆盖不到 |
+| `cli/tests/serve_is_loopback_read_only.rs` | **部分**：只覆盖"不伪造/不写/只回环" |
+| **必须新增**（现在没有） | ① **两条流不得重复正文**（事件流 `append_stream_delta` 与快照投影同时带正文 ⇒ 同一句话两份，正是 F5 时代的旧病）；② **老客户端 fail-closed 的具名告知**（版本门拒了要给得出原因）；③ **记录同源**：投影里的正文与 TUI 记录必须是同一事实（否则就是第二真源） |
+
+**复用薄层 vs 新契约（两种代价，各一句）**
+- **复用薄层**（S1）：读 `AppState.chat_history` 直接排版——**零协议改动、零新依赖**；代价是 TUI 进程多一个只读面（拓扑变化，须 owner 认）。
+- **新契约**（S4）：投影带正文——**要动协议字段 + 版本门 + 跨仓投影源**，并新增上面三条判据；换来的是"面可以完全独立于 TUI 进程"。
+
+**与既定边界的关系（事实陈述，不是推荐）**：S4 会同时触碰「协议正文（含 `PROTOCOL_VERSION`）」与「跨仓投影源」，
+而这两项都在本格的**边界清单**里（"不动"）。⇒ 它若要推进，先得有人**具名打开这两道门**；本条不代为打开。
+
+**占位（无推导来源，待 owner 填）**：投影里记录的**保留窗口**（多少条/多少字节）、
+以及"老客户端得体的失败提示"的**具体措辞**——两个都无现量依据。
