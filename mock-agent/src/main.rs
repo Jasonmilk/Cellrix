@@ -316,6 +316,16 @@ fn make_manifest() -> CapabilityManifest {
         agent_name: "mock-agent".into(),
         version: "0.1.0".into(),
         actions: vec![
+            /* **声明它真正接受的动作**（2026-12-12 实测的缺口）：`chat` 面板上的按钮派发的是
+             * `send_message`，而 `actions[]` 里一直只写了 `scrape` / `critical_action`
+             * ⇒ "屏上能按、能力清单里没有"：agent 一侧的"能按下 enter"是**没被声明**的。 */
+            Action {
+                id: "send_message".into(),
+                label: "Send message".into(),
+                security_class: cellrix_protocol::SecurityClass::Normal,
+                lease_ms: None,
+                parameters: serde_json::json!({ "message": { "type": "string" } }),
+            },
             Action {
                 id: "scrape".into(),
                 label: "Scrape URL".into(),

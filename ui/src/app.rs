@@ -284,6 +284,32 @@ pub fn buttons_without_action(snap: &cellrix_protocol::SemanticSnapshot) -> Vec<
         .collect()
 }
 
+/// **屏上能按、但 agent 没声明过的动作**（2026-12-12）。
+///
+/// 与 `buttons_without_action` 是同一件事的另一半：那个查"按钮根本没有 id"，这个查
+/// "**有 id，但 agent 的能力清单里没有它**"。后者更隐蔽——按下去会**派发到一条没被声明的动作**，
+/// 而"agent 能按下 enter"这件事，前提正是**它声明过这条路**。
+///
+/// 返回 `(node_id, action_id)`。纯函数：两向可测，也不依赖任何外部材料。
+pub fn undeclared_actions(
+    snap: &cellrix_protocol::SemanticSnapshot,
+    manifest: &cellrix_protocol::CapabilityManifest,
+) -> Vec<(String, String)> {
+    let declared: Vec<&str> = manifest.actions.iter().map(|a| a.id.as_str()).collect();
+    snap.semantic_tree()
+        .iter()
+        .filter(|n| *n.node_type() == NodeType::ActionButton)
+        .filter_map(|n| {
+            let aid = n.content().get("action_id").and_then(|v| v.as_str())?.trim();
+            if aid.is_empty() || declared.iter().any(|d| *d == aid) {
+                None
+            } else {
+                Some((n.id().to_string(), aid.to_string()))
+            }
+        })
+        .collect()
+}
+
 /// **配置写坏了**的状态栏标记（2026-12-11）：`[cfg:N bad]`。属**必活**类（`is_must_keep`）。
 ///
 /// 为什么必须上屏：非法配置过去只有一行 `eprintln!`，全屏 TUI 下第一帧就把它盖掉

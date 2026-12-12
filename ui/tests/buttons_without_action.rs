@@ -54,3 +54,47 @@ fn healthy_buttons_and_non_buttons_are_not_reported() {
     );
     assert!(buttons_without_action(&snap2).is_empty(), "面板不该被算成破口");
 }
+
+/* ── **有 id，但 agent 没声明过**（同构的另一半，2026-12-12） ──
+ *
+ * 按钮带 `action_id` 只保证"有路可派发"；还得保证**这条路被 agent 声明过**
+ * （`manifest.actions[]`）。夹具就踩过这一格：`chat` 面板派发 `send_message`，
+ * 而 `mock-agent` 的 `actions[]` 里只写了 `scrape`/`critical_action`。
+ */
+fn manifest_with(ids: &[&str]) -> cellrix_protocol::CapabilityManifest {
+    use cellrix_protocol::{Action, SecurityClass};
+    cellrix_protocol::CapabilityManifest {
+        agent_name: "t".into(),
+        version: "0".into(),
+        actions: ids
+            .iter()
+            .map(|id| Action {
+                id: (*id).to_string(),
+                label: (*id).to_string(),
+                security_class: SecurityClass::Normal,
+                lease_ms: None,
+                parameters: serde_json::json!({}),
+            })
+            .collect(),
+        layout_hints: None,
+    }
+}
+
+#[test]
+fn an_action_the_agent_never_declared_is_reported() {
+    let snap = with_buttons(&[("btn", Some("send_message"))]);
+    assert!(
+        cellrix_ui::app::undeclared_actions(&snap, &manifest_with(&["send_message"])).is_empty(),
+        "声明过的动作不该被报"
+    );
+    assert_eq!(
+        cellrix_ui::app::undeclared_actions(&snap, &manifest_with(&["scrape"])),
+        vec![("btn".to_string(), "send_message".to_string())],
+        "没声明的动作必须被点名（否则「agent 能按下 enter」是没被声明过的路）"
+    );
+    assert_eq!(
+        cellrix_ui::app::undeclared_actions(&snap, &manifest_with(&[])),
+        vec![("btn".to_string(), "send_message".to_string())],
+        "清单为空 ⇒ 一切派发都算未声明（不静默放行）"
+    );
+}

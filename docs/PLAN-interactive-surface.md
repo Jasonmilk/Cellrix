@@ -2375,3 +2375,29 @@ buttons_without_action(&snap) -> Vec<id>   // 屏上有 ActionButton，但 actio
 
 **边界照旧**：不引外部依据、不改术语、不动协议/`PROTOCOL_VERSION`、不动 anaphase 投影源、不改 ADR 状态；
 四条形状（S1/S2/S3/S4）与占位**原样**，仍不替 owner 选。
+
+### 4.11.15 同构的另一半：**有 id，但 agent 没声明过**（2026-12-12 · 抓到夹具一处实证）
+
+4.11.14 查的是"按钮**根本没有** `action_id`"。另一半更隐蔽：**有 id，但 `manifest.actions[]` 里没有它**
+——按下去会派发到一条**没被声明**的动作，而"agent 能按下 enter"的前提正是"它声明过这条路"。
+
+**新增判据** `undeclared_actions(&snap, &manifest) -> Vec<(node_id, action_id)>`，并进 `/state` 的 `meta:` 行。
+
+**它当场抓到一处实证**（`mock-agent`）：`chat` 面板上的按钮派发 **`send_message`**，
+而 `actions[]` 里一直只写 `scrape` / `critical_action` ⇒ 夹具"屏上能按、能力清单里没有"。
+修法：给夹具补上 `send_message` 声明（它本来就接受这条动作，只是没声明）。
+
+**读数（同一命令，只在夹具那侧改动前后各跑一次）**
+
+```
+夹具回退到"未声明"状态： meta: … no_action=0 undeclared=1
+补上声明之后：           meta: … no_action=0 undeclared=0
+真链投影：manifest.actions = [status, send_message] · 按钮派发 send_message ⇒ 未声明 0
+```
+
+**判据两向**（`ui/tests/buttons_without_action.rs` 追加 1 条）
+- 声明过 ⇒ 不报；没声明 ⇒ **点名**（`(node_id, action_id)`）；清单为空 ⇒ **一切派发都算未声明**（不静默放行）。
+- 变异真跑：不查声明清单 ⇒ 红。
+
+⇒ 至此"agent 能按下 enter"这条 owner 口径在仓内有两条可红判据：
+**有路可派发**（`no_action=0`）+ **这条路被声明过**（`undeclared=0`）。
