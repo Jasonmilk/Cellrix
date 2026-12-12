@@ -163,12 +163,16 @@ fn a_condition_on_a_missing_metric_is_reported_as_dead() {
     IntentApplier::push_node(&mut snap, alive);
     let snap = with_metrics(&snap, serde_json::json!({ "degraded": 0 }));
 
-    let dead_ids = dead_conditions(&snap);
-    assert_eq!(dead_ids, vec!["dead_panel".to_string()], "只有「字段不存在」那条算死条件");
+    let dead = dead_conditions(&snap);
     assert_eq!(
-        dead_condition_marker(dead_ids.len()).as_deref(),
-        Some("[when:1 dead] "),
-        "死条件必须在状态栏具名"
+        dead,
+        vec![("dead_panel".to_string(), "ecosystem_dowm".to_string())],
+        "只有「字段不存在」那条算死条件，且要带出**哪个字段**"
+    );
+    assert_eq!(
+        dead_condition_marker(&dead).as_deref(),
+        Some("[when:1 dead(ecosystem_dowm)] "),
+        "死条件的标记必须带字段名（否则修复时还得自己找）"
     );
 }
 
@@ -178,5 +182,29 @@ fn a_condition_that_is_merely_false_is_not_dead() {
     use cellrix_ui::app::{dead_condition_marker, dead_conditions};
     let snap = with_metrics(&two_panels(), serde_json::json!({ "degraded": 0 }));
     assert!(dead_conditions(&snap).is_empty(), "字段在 ⇒ 不是死条件（它只是没成立）");
-    assert_eq!(dead_condition_marker(0), None, "0 条 ⇒ 不画标记");
+    assert_eq!(dead_condition_marker(&[]), None, "0 条 ⇒ 不画标记");
+}
+
+/// **多条死条件**：计数如实，名字只带第一个（状态栏不是日志），顺序取树序（确定性）。
+#[test]
+fn several_dead_conditions_report_the_count_and_name_the_first() {
+    use cellrix_ui::app::{dead_condition_marker, dead_conditions};
+    let mut snap = IntentApplier::snapshot("ready");
+    for (id, field) in [("p1", "gone_one"), ("p2", "gone_two")] {
+        let n = IntentApplier::node(
+            id,
+            NodeType::TextPanel,
+            "x",
+            serde_json::json!({ "text": "x", "when": { "field": field, "op": ">", "value": 0 } }),
+        );
+        IntentApplier::push_node(&mut snap, n);
+    }
+    let snap = with_metrics(&snap, serde_json::json!({}));
+    let dead = dead_conditions(&snap);
+    assert_eq!(dead.len(), 2, "两条都要数到");
+    assert_eq!(
+        dead_condition_marker(&dead).as_deref(),
+        Some("[when:2 dead(gone_one)] "),
+        "计数 2、名字取树序第一个（不许挑、不许省掉计数）"
+    );
 }

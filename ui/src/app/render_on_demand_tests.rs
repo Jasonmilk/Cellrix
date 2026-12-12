@@ -1363,5 +1363,5 @@ async fn a_condition_on_a_missing_metric_shows_in_the_status_bar() {
         .last()
         .map(|cells| cells.iter().map(|c| c.symbol()).collect())
         .unwrap_or_default();
-    assert!(bar.contains("[when:1 dead]"), "条件已死必须在状态栏说出来；屏上为：{bar}");
+    assert!(bar.contains("[when:1 dead(no_such_metric)]"), "条件已死必须在状态栏说出来，且带字段名；屏上为：{bar}");
 }

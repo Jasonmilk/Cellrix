@@ -263,7 +263,7 @@ pub fn unbound_marker(n: usize) -> Option<String> {
 /// 与"隐藏"的区别（判据就落在这里）：
 /// - 字段在、条件不成立 ⇒ **隐藏**（正常，`[nodes:hidden N]` 说的是它）；
 /// - 字段不在 ⇒ **条件已死**（`[when:N dead]`），要修的是声明或上游，不是等状态变化。
-pub fn dead_conditions(snap: &cellrix_protocol::SemanticSnapshot) -> Vec<String> {
+pub fn dead_conditions(snap: &cellrix_protocol::SemanticSnapshot) -> Vec<(String, String)> {
     let metrics = snap.metrics();
     snap.semantic_tree()
         .iter()
@@ -274,13 +274,18 @@ pub fn dead_conditions(snap: &cellrix_protocol::SemanticSnapshot) -> Vec<String>
             Some((n.id().to_string(), field.to_string()))
         })
         .filter(|(_, field)| metrics.get(field.as_str()).is_none())
-        .map(|(id, _)| id)
         .collect()
 }
 
 /// 状态栏里的"条件已死"标记（纯函数）：0 条 ⇒ 不出现。
-pub fn dead_condition_marker(n: usize) -> Option<String> {
-    (n > 0).then(|| format!("[when:{n} dead] "))
+///
+/// **带上第一个字段名**（2026-12-11）：只给条数的话，修复动作还缺"哪个名字错了"——
+/// 那只能开调试再跑一遍。带一个名字就够了（状态栏不是日志），条数仍由 `N` 如实给出。
+pub fn dead_condition_marker(dead: &[(String, String)]) -> Option<String> {
+    match dead.first() {
+        None => None,
+        Some((_, field)) => Some(format!("[when:{} dead({field})] ", dead.len())),
+    }
 }
 
 /// **节点差分**（2026-12-09）：相邻两帧按 id 比较，报"出现几项 / 消失几项"。
@@ -1500,8 +1505,8 @@ fn adapt_manifest(
                 }
                 /* **条件已死**单独报（与"隐藏"分开：隐藏是正常，条件是写错了或上游改名了）。 */
                 if let Some(dead) = self.state.snapshot() {
-                    let n = dead_conditions(dead).len();
-                    if let Some(m) = dead_condition_marker(n) {
+                    let dead = dead_conditions(dead);
+                    if let Some(m) = dead_condition_marker(&dead) {
                         status_spans.push(ratatui::text::Span::styled(
                             m,
                             ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(224, 108, 117)),
