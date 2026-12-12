@@ -322,23 +322,9 @@ pub fn process_window(total: u16, offset: u16, height: u16) -> (u16, u16) {
 }
 
 /// **状态栏降级**（2026-12-10 · 附录 O）：放不下就**移到第二行**，不静默截断。
-/// 返回 `(第一行 span 数, 第二行 span 数)`：按**显示宽度**切，不切开任何一段。
-pub fn split_spans_at_width(widths: &[u16], limit: u16) -> (usize, usize) {
-    let mut acc = 0u16;
-    let mut cut = widths.len();
-    for (i, w) in widths.iter().enumerate() {
-        if acc.saturating_add(*w) > limit {
-            cut = i;
-            break;
-        }
-        acc += *w;
-    }
-    (cut, widths.len() - cut)
-}
-
 /// **把一串读数装进 `rows` 行**（2026-12-11）：**只放整条**，放不下的**具名丢弃**。
 ///
-/// 为什么需要：`split_spans_at_width` 只处理"第 1 行放不下 ⇒ 移到第 2 行"，
+/// 为什么需要：旧做法只处理"第 1 行放不下 ⇒ 移到第 2 行"，
 /// 但当**第 2 行也放不下**时，最后由 `Paragraph` 硬裁 —— 终端上是**半个 token**
 /// （实测 30 列：`[nodes:+2 -0] [zones:sidebar,t`）。半截标记比不显示更坏：
 /// 它读起来像**另一个**区名。
@@ -364,6 +350,64 @@ pub fn pack_rows(widths: &[u16], limit: u16, rows: usize) -> (Vec<usize>, usize)
         dropped = d;
     }
     (ends, dropped)
+}
+
+/// **哪些读数必须活下来**（2026-12-11）：窄屏下宁可丢别的，也要保住这三类。
+///
+/// | 前缀 | 为什么必须活 |
+/// |---|---|
+/// | `[src:` | **我在跑哪条链**——本季两次假绿都源于把它读错 |
+/// | `[layout:` / `[when:` | **故障类**（落空 / 条件已死）：丢了它等于把错误藏起来 |
+/// | `[confirm:` / `[frame:` | **人确认落点**：操作回执，丢了用户不知道按键生效了 |
+///
+/// 其余（`[nodes:±]` 差分、`[zones:]` 断点、`[sidebar:hidden]`、`[nodes:hidden]`、`[think:]`、
+/// `[session:]`、SENSORS）可丢——它们都能从别处重取，或被丢弃计数覆盖。
+pub fn is_must_keep(text: &str) -> bool {
+    let t = text.trim_start();
+    ["[src:", "[layout:", "[when:", "[confirm:", "[frame:"]
+        .iter()
+        .any(|p| t.starts_with(p))
+}
+
+/// **按优先级装状态栏**：返回 `(每行保留的原始下标, 丢弃条数)`。
+///
+/// 顺序：先按**原顺序**整条装；装不下 ⇒ 只保 `is_must_keep` 的那些（其余全丢），
+/// 并把末行让出 `[+N] ` 的宽度。**任何一行都不会出现半截标记**。
+pub fn pack_status(
+    widths: &[u16],
+    texts: &[&str],
+    limit: u16,
+    rows: usize,
+) -> (Vec<Vec<usize>>, usize) {
+    let rows = rows.max(1);
+    let expand = |ends: Vec<usize>| -> Vec<Vec<usize>> {
+        let mut out = Vec::new();
+        let mut from = 0usize;
+        for e in ends {
+            out.push((from..e).collect::<Vec<usize>>());
+            from = e;
+        }
+        out
+    };
+    /* ① 全都装得下 ⇒ 一条不动（正常路径）。 */
+    let (ends, dropped) = pack_with_last_reserve(widths, limit, rows, 0);
+    if dropped == 0 {
+        return (expand(ends), 0);
+    }
+    /* ② 装不下 ⇒ 只保必须活的；丢弃数 = 总数 − 真正留下的条数（含标记本身占的位）。 */
+    let keep: Vec<usize> = (0..texts.len()).filter(|&i| is_must_keep(texts[i])).collect();
+    let keep_w: Vec<u16> = keep.iter().map(|&i| widths[i]).collect();
+    let reserve = format!("[+{}] ", texts.len()).chars().count() as u16;
+    let (kends, keept_dropped) = pack_with_last_reserve(&keep_w, limit, rows, reserve);
+    let mut out: Vec<Vec<usize>> = expand(kends)
+        .into_iter()
+        .map(|row| row.iter().map(|&j| keep[j]).collect())
+        .collect();
+    let kept_in_rows: usize = out.iter().map(|r| r.len()).sum();
+    let _ = keept_dropped;
+    let dropped_total = texts.len() - kept_in_rows;
+    out.truncate(rows);
+    (out, dropped_total)
 }
 
 /// 贪心装行；**最后一行**的可写宽度减去 `reserve`（给 `[+N] ` 让位）。返回 (每行截止下标, 丢弃数)。
@@ -426,6 +470,52 @@ mod pack_tests {
         let (ends, dropped) = pack_rows(&[4, 4, 4], 40, 2);
         assert_eq!(dropped, 0);
         assert_eq!(ends, vec![3, 3], "一行就装完，第二行为空（截止下标停在末尾）");
+    }
+}
+
+#[cfg(test)]
+mod priority_tests {
+    use super::{is_must_keep, pack_status};
+
+    #[test]
+    fn the_three_families_that_must_survive_are_named() {
+        for keep in ["[src:live] ", "[layout:2 unbound] ", "[when:1 dead(f)] ", "[confirm:accept] ", "[frame:x] "] {
+            assert!(is_must_keep(keep), "{keep} 必须算必须活的一类");
+        }
+        for drop in ["[nodes:+2 -0] ", "[zones:sidebar] ", "[sidebar:hidden ^B] ", "[nodes:hidden 2] ", "[think:9] ", " SENSORS: "] {
+            assert!(!is_must_keep(drop), "{drop} 可丢");
+        }
+    }
+
+    /// **窄屏：必须活的三类必须都在**；可丢的被记成 `[+N]`，且不切半条。
+    #[test]
+    fn narrow_keeps_the_must_survive_and_names_the_rest() {
+        let texts = vec![
+            "[nodes:+2 -0] ".to_string(),
+            "[src:live] ".to_string(),
+            "[zones:sidebar,trajectory] ".to_string(),
+            "[layout:1 unbound] ".to_string(),
+            " SENSORS: " .to_string(),
+        ];
+        let refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
+        let widths: Vec<u16> = texts.iter().map(|s| s.chars().count() as u16).collect();
+        let (rows, dropped) = pack_status(&widths, &refs, 30, 2);
+        let kept: Vec<&str> = rows.iter().flatten().map(|&i| refs[i]).collect();
+        assert!(kept.contains(&"[src:live] "), "链身份必须活：{kept:?}");
+        assert!(kept.contains(&"[layout:1 unbound] "), "故障必须活：{kept:?}");
+        assert!(!kept.contains(&"[nodes:+2 -0] "), "可丢的应当被丢（否则本判据没意义）：{kept:?}");
+        assert!(dropped >= 3, "丢弃数必须如实（含可丢的三条）：{dropped}");
+    }
+
+    /// **宽屏：一条都不丢**（打包器的优先级不得在正常情况生效）。
+    #[test]
+    fn wide_keeps_everything() {
+        let texts: Vec<&str> = vec!["[src:live] ", "[nodes:+2 -0] ", "[layout:1 unbound] "];
+        let refs: Vec<&str> = texts.clone();
+        let widths = vec![11u16, 14, 20];
+        let (rows, dropped) = pack_status(&widths, &refs, 120, 2);
+        assert_eq!(dropped, 0);
+        assert_eq!(rows.iter().flatten().count(), 3);
     }
 }
 
@@ -494,15 +584,9 @@ mod window_tests {
         );
     }
 
-    /// 判据：放得下 ⇒ 第二行为空；放不下 ⇒ **内容不丢**（两行之和 == 总段数）。
-    #[test]
-    fn overflow_goes_to_a_second_line_instead_of_being_cut() {
-        let w = [10u16, 10, 10, 10];
-        assert_eq!(split_spans_at_width(&w, 100), (4, 0), "放得下 ⇒ 全在第一行");
-        assert_eq!(split_spans_at_width(&w, 25), (2, 2), "放不下 ⇒ 余下移到第二行");
-        let (a, b) = split_spans_at_width(&w, 25);
-        assert_eq!(a + b, w.len(), "内容不丢（不静默截断）");
-    }
+    /* 2026-12-11：原 `split_spans_at_width` 的用例随函数一起删除 —— 它只处理"第 1 行放不下 ⇒ 挪第 2 行"，
+     * 第 2 行再放不下就由 `Paragraph` 硬裁（半截 token）。`pack_rows` 取代它之后，
+     * 全仓**没有**任何调用方 ⇒ 按"代码是负债"删掉，不留"看起来还在用"的死函数。 */
 
     /// 判据：向上+1、向下-1，且**两端夹紧**（不会越界、不会下溢）。
     #[test]

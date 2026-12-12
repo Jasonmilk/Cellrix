@@ -1652,13 +1652,18 @@ fn adapt_manifest(
                  * 旧做法只处理"第 1 行放不下 ⇒ 挪到第 2 行"，第 2 行再放不下就由 `Paragraph` 硬裁
                  * ⇒ 终端上是半个 token（实测 30 列：`[nodes:+2 -0] [zones:sidebar,t`）。 */
                 let rows = status_area.height.max(1) as usize;
-                let (ends, dropped) =
-                    crate::presentation::pack_rows(&widths, status_area.width, rows);
+                /* **按优先级装**（2026-12-11）：装不下时保住"链身份 / 故障类 / 人确认回执"三类，
+                 * 其余整条丢弃并具名 `[+N]`。顺序优先，不重排；任何一行都不切半条。 */
+                let texts: Vec<String> =
+                    status_spans.iter().map(|s| s.content.to_string()).collect();
+                let text_refs: Vec<&str> = texts.iter().map(|t| t.as_str()).collect();
+                let (kept_rows, dropped) =
+                    crate::presentation::pack_status(&widths, &text_refs, status_area.width, rows);
                 let mut status_lines: Vec<ratatui::text::Line> = Vec::new();
-                let mut from = 0usize;
-                for (r, &end) in ends.iter().enumerate() {
-                    let mut spans = status_spans[from..end].to_vec();
-                    if dropped > 0 && r + 1 == ends.len() {
+                for (r, idxs) in kept_rows.iter().enumerate() {
+                    let mut spans: Vec<ratatui::text::Span> =
+                        idxs.iter().map(|&i| status_spans[i].clone()).collect();
+                    if dropped > 0 && r + 1 == kept_rows.len() {
                         spans.push(ratatui::text::Span::styled(
                             format!("[+{dropped}] "),
                             ratatui::style::Style::default()
@@ -1666,7 +1671,6 @@ fn adapt_manifest(
                         ));
                     }
                     status_lines.push(ratatui::text::Line::from(spans));
-                    from = end;
                 }
                 let status_para = ratatui::widgets::Paragraph::new(status_lines);
                 f.render_widget(status_para, status_area);

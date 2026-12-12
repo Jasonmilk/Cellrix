@@ -1645,7 +1645,7 @@ async fn a_breakpoint_hidden_zone_is_not_a_fault() {
  */
 #[tokio::test]
 async fn the_status_bar_never_shows_half_a_marker() {
-    /* ① 窄屏（30 列 ⇒ Tiny）：每行 `[`/`]` 必须配平；必须有丢弃标记。 */
+    /* ① 窄屏（30 列 ⇒ Tiny）：每行 `[`/`]` 必须配平；必须有丢弃标记；**必须活的三类必须在**。 */
     let rows = bars_and_layout(30, 12).await;
     for (i, row) in rows.iter().enumerate() {
         let line: String = row.join("");
@@ -1658,6 +1658,10 @@ async fn the_status_bar_never_shows_half_a_marker() {
         joined.contains("[+"),
         "放不下的标记必须具名丢弃（`[+N]`），不许静默消失：\n{joined}"
     );
+    /* **优先级**：窄屏下这三类必须还在（丢掉它们等于把人最需要看的读数藏了）。 */
+    for must in ["[src:live]", "[layout:1 unbound]", "[confirm:accept]"] {
+        assert!(joined.contains(must), "窄屏下必须保住 {must}：\n{joined}");
+    }
 
     /* ② 宽屏（120 列）：不丢、不裁。 */
     let rows_w = bars_and_layout(120, 30).await;
