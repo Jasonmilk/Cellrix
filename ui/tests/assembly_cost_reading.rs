@@ -97,7 +97,7 @@ fn per_frame_cost_at_several_history_sizes() {
 
     /* **真链形态**（2026-12-12 补）：每条消息都带 Reasoning + 两个 Tool 块，正文 ≈120 字。
      * 这正是 P1-b「只重画最后一条」要面对的真实负载——纯正文那组是无过程块的下界。 */
-    for n_msgs in [4usize, 8, 16, 24] {
+    for n_msgs in [4usize, 8, 16, 24, 200, 500, 2000] {
         let history: Vec<ChatEntry> = (0..n_msgs)
             .map(|i| {
                 let who = if i % 2 == 0 { ChatWho::Driver } else { ChatWho::Helix };
@@ -146,5 +146,24 @@ fn per_frame_cost_at_several_history_sizes() {
                 .unwrap();
         }
         eprintln!("BENCH msgs={n_msgs:2} 一帧 ≈ {:?}（过程块 + 工具块）", t.elapsed() / n);
+
+        /* **滚到最旧一端**（2026-12-12）：窗口必须仍然只装配可见的那几条。 */
+        if n_msgs >= 200 {
+            let scrolled = ChatUiState { scroll: n_msgs.saturating_sub(24), ..chat };
+            let ctx2 = WidgetContext { chat: Some(&scrolled), ..ctx };
+            let t2 = std::time::Instant::now();
+            for _ in 0..200 {
+                terminal
+                    .draw(|f| {
+                        let w = InputBoxWidget::new(&node, &ctx2, &scrolled);
+                        f.render_widget(w, ratatui::layout::Rect::new(0, 0, 120, 34));
+                    })
+                    .unwrap();
+            }
+            eprintln!(
+                "BENCH msgs={n_msgs:2} 一帧 ≈ {:?}（滚到最旧一端）",
+                t2.elapsed() / 200
+            );
+        }
     }
 }
