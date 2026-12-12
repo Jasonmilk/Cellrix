@@ -1,4 +1,6 @@
 use clap::{Parser, Subcommand};
+
+mod serve;
 use std::collections::HashMap;
 use cellrix_protocol::{ActionRequest, ViewHash};
 use cellrix_layout::{LayoutEngine, LayoutRequest, FocusManager, LayoutConfig};
@@ -595,6 +597,21 @@ enum Command {
         #[arg(long)]
         agui: Option<PathBuf>,
     },
+    /// **本机只读界面（半成品）**：起一个只绑回环、无鉴权、无写操作的 HTTP 面，
+    /// 页面每 `--refresh-ms` 重取一次同一份投影（`GET /` 页面 · `GET /state` 文本）。
+    /// 跨机可达必须先有鉴权口径（属 ②）⇒ `--bind` 只接受回环地址。
+    Serve {
+        #[arg(short, long)]
+        mode: TransportMode,
+        #[arg(long, help = "Command to execute for stdio mode")]
+        exec: Option<String>,
+        #[arg(long, help = "UDS socket path")]
+        socket: Option<PathBuf>,
+        #[arg(long, default_value = "127.0.0.1:50062", help = "只允许回环地址")]
+        bind: String,
+        #[arg(long, default_value = "1000", help = "页面重取间隔（毫秒）")]
+        refresh_ms: u64,
+    },
     /// Test action sending (via connect then send_action)
     Action {
         #[arg(short, long)]
@@ -738,6 +755,10 @@ async fn main() -> anyhow::Result<()> {
             let mut transport = create_transport(mode, exec, socket, UdsRole::Client).await?;
             let (manifest, _stream) = transport.connect().await?;
             println!("{:#?}", manifest);
+        }
+        Command::Serve { mode, exec, socket, bind, refresh_ms } => {
+            serve::serve(mode, exec, socket, &bind, refresh_ms).await?;
+            return Ok(());
         }
         Command::Snapshot { mode, exec, socket, width, height, slice_file, slice_clock, html, intent_stream, agui } => {
             if let Some(path) = intent_stream {

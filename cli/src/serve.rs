@@ -1,0 +1,148 @@
+//! **本机只读 Web 面**（2026-12-12 · owner 要"先看到界面"的最小形态）。
+//!
+//! 口径（写死在代码里，便于复核）：
+//! - **只绑 `127.0.0.1`**：跨机不可达 ⇒ 不做鉴权（`--bind` 若给非回环地址，**直接拒**）；
+//! - **只读**：只有 `GET /`（页面）与 `GET /state`（同一份投影的 JSON/文本），**没有任何写操作**；
+//! - **同一份投影**：页面里的每一行来自 `cellrix_ui::grid::rows()`——与 TUI 网格同源，
+//!   页面里**不重算**（与 `cli/tests/html_projection_matches_the_grid.rs` 同一口径）；
+//! - **半成品是显式的**：页面顶部写明"只读·半成品"，未收尾/不可达时显示具名原因，不装正常。
+//!
+//! 面计数：本文件新增 1 个监听面（`TcpListener::bind`）⇒ `tools/surface-count.js` 的期望值
+//! 必须同批改为 `[5,19,4,1]`；不开 `serve` 子命令时**没有面**（默认行为不变）。
+
+use std::sync::Arc;
+
+use cellrix_protocol::{AgentEvent, SemanticSnapshot};
+use cellrix_transport::UdsRole;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+use crate::TransportMode;
+
+/// 取一份**当帧**快照（每次请求重新连一次 agent，读第一帧 `Snapshot` 即断开）。
+///
+/// 为什么要"每请求重连"而不是保持长连接：半成品阶段**优先"看得见、坏了也不影响谁"**；
+/// 长连接要先解决重连/背压/多客户端（P1 八场景里的一堆），那会把这一步拖成一个大工程。
+async fn snapshot_once(
+    mode: &TransportMode,
+    exec: Option<String>,
+    socket: Option<std::path::PathBuf>,
+) -> anyhow::Result<SemanticSnapshot> {
+    let mut transport = crate::create_transport(mode.clone(), exec, socket, UdsRole::Client).await?;
+    let (_manifest, mut stream) = transport.connect().await?;
+    use tokio_stream::StreamExt;
+    loop {
+        match stream.next().await {
+            Some(Ok(AgentEvent::Snapshot(s))) => return Ok(s),
+            Some(Ok(_)) => continue,
+            Some(Err(e)) => anyhow::bail!("事件流错误：{e}"),
+            None => anyhow::bail!("agent 在给出快照前就结束了"),
+        }
+    }
+}
+
+fn esc(t: &str) -> String {
+    t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+/// 页面（自刷新，JS 只做 `fetch('/state')` 并把文本**原样**放进 `<pre>`，不在前端重算投影）。
+fn page(refresh_ms: u64) -> String {
+    format!(
+        "<!doctype html><meta charset=utf-8><title>Cellrix · 只读 · 半成品</title>\
+<style>body{{background:#0b0f14;color:#cfe3ff;font:12px/1.35 ui-monospace,Menlo,monospace;margin:0;padding:16px}}\
+h1{{font-size:13px;color:#7fd3ff;margin:0 0 6px}}#n{{color:#8ef0a8}}pre{{margin:0;white-space:pre}}\
+.bad{{color:#e06c75}}</style>\
+<h1>Cellrix · 只读界面（半成品）· 每 {refresh_ms}ms 重取</h1>\
+<div id=s>…</div><pre id=g></pre>\
+<script>\
+async function tick(){{try{{const r=await fetch('/state',{{cache:'no-store'}});const t=await r.text();\
+document.getElementById('g').textContent=t;document.getElementById('s').textContent='ok · '+new Date().toLocaleTimeString();\
+document.getElementById('s').className='';}}catch(e){{\
+document.getElementById('s').textContent='取不到：'+e;document.getElementById('s').className='bad';}}}}\
+tick();setInterval(tick,{refresh_ms});</script>"
+    )
+}
+
+async fn handle(
+    mut sock: TcpStream,
+    ctx: Arc<Ctx>,
+) {
+    let mut buf = [0u8; 2048];
+    let n = match sock.read(&mut buf).await {
+        Ok(n) if n > 0 => n,
+        _ => return,
+    };
+    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+    let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+    let (status, ctype, body) = match path.split('?').next().unwrap_or("/") {
+        "/" => ("200 OK", "text/html; charset=utf-8", page(ctx.refresh_ms)),
+        "/state" => match snapshot_once(&ctx.mode, ctx.exec.clone(), ctx.socket.clone()).await {
+            Ok(snap) => {
+                let rows = cellrix_ui::rows(&snap);
+                let head = format!(
+                    "status={} epoch={} nodes={} rows={}\n",
+                    snap.status(),
+                    snap.epoch_time(),
+                    snap.semantic_tree().len(),
+                    rows.len()
+                );
+                ("200 OK", "text/plain; charset=utf-8", format!("{head}{}", rows.join("\n")))
+            }
+            /* **缺数据要具名**（同族纪律：不可达不得显示成正常）。 */
+            Err(e) => (
+                "200 OK",
+                "text/plain; charset=utf-8",
+                format!("UNREACHABLE: {e}\n（本页只读·半成品；agent 未连上时不显示任何伪造内容）"),
+            ),
+        },
+        _ => ("404 Not Found", "text/plain; charset=utf-8", "只有 / 与 /state\n".to_string()),
+    };
+    let body = esc_free(body, ctype);
+    let resp = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = sock.write_all(resp.as_bytes()).await;
+    let _ = sock.flush().await;
+}
+
+/// 文本分支要转义（否则 agent 内容里的 `<` 会被浏览器当标签）；HTML 分支原样。
+fn esc_free(body: String, ctype: &str) -> String {
+    if ctype.starts_with("text/plain") {
+        esc(&body)
+    } else {
+        body
+    }
+}
+
+struct Ctx {
+    mode: TransportMode,
+    exec: Option<String>,
+    socket: Option<std::path::PathBuf>,
+    refresh_ms: u64,
+}
+
+/// 起面。**只允许回环地址**；非回环直接拒（跨机可达就该先有鉴权，那是另一件事）。
+pub async fn serve(
+    mode: TransportMode,
+    exec: Option<String>,
+    socket: Option<std::path::PathBuf>,
+    bind: &str,
+    refresh_ms: u64,
+) -> anyhow::Result<()> {
+    let host = bind.rsplit_once(':').map(|(h, _)| h).unwrap_or(bind);
+    let loopback = host == "127.0.0.1" || host == "localhost" || host == "[::1]";
+    anyhow::ensure!(
+        loopback,
+        "--bind 只允许回环地址（现在给的是 {bind}）：跨机可达必须先有鉴权口径（属 ②），本半成品不做"
+    );
+    let listener = TcpListener::bind(bind).await?;
+    let addr = listener.local_addr()?;
+    println!("[serve] 只读界面（半成品）已在 http://{addr}/ · 只绑回环 · 无鉴权 · 无写操作");
+    let ctx = Arc::new(Ctx { mode, exec, socket, refresh_ms });
+    loop {
+        let (sock, _peer) = listener.accept().await?;
+        let ctx = Arc::clone(&ctx);
+        tokio::spawn(async move { handle(sock, ctx).await });
+    }
+}

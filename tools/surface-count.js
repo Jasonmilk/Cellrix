@@ -21,7 +21,9 @@ const cp = require('child_process');
 
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
 const ROOT = path.resolve(arg('--root', path.join(__dirname, '..')));
-const EXPECT = arg('--expect', '5,19,4,0').split(',').map(x => parseInt(x, 10));
+/* **2026-12-12：期望值随开面同批改**（owner 要"先看到界面" ⇒ `serve` 子命令 + 1 个回环只读面）。
+ * 规则（写在 §4.11.7）：开面/开路由必须与期望值改在**同一提交**，否则本工具当场红。 */
+const EXPECT = arg('--expect', '6,19,4,1').split(',').map(x => parseInt(x, 10));
 
 const read = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return null; } };
 const productionOnly = (text) => { const i = text.indexOf('#[cfg(test)]'); return i < 0 ? text : text.slice(0, i); };

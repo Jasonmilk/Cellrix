@@ -1,0 +1,161 @@
+//! **本机只读界面（半成品）的三条硬约束**（2026-12-12 · owner 要"先看到界面"）。
+//!
+//! 半成品可以简陋，但不许含糊：
+//!   ① **只绑回环**：`--bind 0.0.0.0:...` 必须被**拒**（跨机可达就得先有鉴权，属 ②）；
+//!   ② **只读**：只有 `GET /` 与 `GET /state`；其它路径 404，**没有**任何写操作；
+//!   ③ **同一份投影**：`/state` 的行 == `cellrix_ui::rows(&snapshot)`（页面不在前端重算投影）；
+//!      且 agent 连不上时**具名** `UNREACHABLE`，不显示伪造内容。
+//!
+//! 面计数：本文件配套改动是 `tools/surface-count.js` 期望值 `[5,19,4,0] → [6,19,4,1]`（同批）。
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+
+/// 起一个面并把**真实端口**读回来（用 `:0` 让内核分配 ⇒ 并行跑/残留监听都不会抢端口）。
+fn spawn_serve(bind: &str) -> (Child, u16, String) {
+    let bin = env!("CARGO_BIN_EXE_cellrix-cli");
+    let agent = std::path::Path::new(bin).with_file_name("mock-agent");
+    let mut child = Command::new(bin)
+        .args([
+            "serve",
+            "--mode",
+            "stdio",
+            "--exec",
+            agent.to_string_lossy().as_ref(),
+            "--bind",
+            bind,
+            "--refresh-ms",
+            "500",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn serve");
+    let mut line = String::new();
+    let mut out = BufReader::new(child.stdout.take().expect("stdout"));
+    out.read_line(&mut line).expect("read ready line");
+    let port: u16 = line
+        .rsplit_once(':')
+        .and_then(|(_, rest)| rest.split('/').next())
+        .and_then(|p| p.parse().ok())
+        .unwrap_or_else(|| panic!("就绪行里没有端口：{line}"));
+    (child, port, line)
+}
+
+/// 极简 HTTP GET（拿到整段响应体）。
+fn get(port: u16, path: &str) -> String {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+    write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+    let mut raw = String::new();
+    use std::io::Read;
+    s.read_to_string(&mut raw).expect("read");
+    raw
+}
+
+#[test]
+fn a_non_loopback_bind_is_refused() {
+    /* **不能用 `.output()`**（2026-12-12 实测）：若拒绝逻辑被删掉，服务会**一直跑**，
+     * `.output()` 就永久阻塞（我的变异因此挂死 25 分钟）。改成"等一小会儿，没退出就判红并杀掉"。 */
+    let bin = env!("CARGO_BIN_EXE_cellrix-cli");
+    let mut child = Command::new(bin)
+        .args(["serve", "--mode", "stdio", "--exec", "/bin/true", "--bind", "0.0.0.0:0"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn serve");
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match child.try_wait().expect("try_wait") {
+            Some(_status) => break,
+            None if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            None => {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("非回环地址必须被拒，但服务起来了（说明回环检查失效）");
+            }
+        }
+    }
+    let mut text = String::new();
+    if let Some(mut o) = child.stdout.take() {
+        use std::io::Read;
+        let _ = o.read_to_string(&mut text);
+    }
+    if let Some(mut e) = child.stderr.take() {
+        use std::io::Read;
+        let mut s = String::new();
+        let _ = e.read_to_string(&mut s);
+        text.push_str(&s);
+    }
+    assert!(text.contains("只允许回环"), "拒绝要具名：{text}");
+}
+
+#[test]
+fn the_state_route_serves_the_same_rows_as_the_grid_and_nothing_else() {
+    let (mut child, port, ready) = spawn_serve("127.0.0.1:0");
+    assert!(ready.contains("http://127.0.0.1:"), "就绪行要报地址：{ready}");
+
+    let page = get(port, "/");
+    assert!(page.starts_with("HTTP/1.1 200"), "页面必须 200：{}", &page[..60.min(page.len())]);
+    assert!(page.contains("只读界面（半成品）"), "页面要自报性质（半成品、只读）");
+    assert!(page.contains("fetch('/state'"), "页面只拉 /state，不在前端重算投影");
+
+    let state = get(port, "/state");
+    assert!(state.contains("status=ready"), "要带一行机器可读头：{state}");
+    assert!(
+        state.contains("System State"),
+        "投影行必须在（与 TUI 同一份 rows）：{state}"
+    );
+
+    /* ③ 同一份投影：mock-agent 快照的 `rows()` 会含这几个 panel 标签 */
+    for want in ["Trajectory", "Send", "对话"] {
+        assert!(state.contains(want), "/state 缺 {want}（说明没走同一份投影）：{state}");
+    }
+
+    /* ② 只读：其它路径 404，且**不存在**任何写入口 */
+    let nope = get(port, "/action");
+    assert!(nope.starts_with("HTTP/1.1 404"), "只允许 / 与 /state：{nope}");
+    let post = {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        write!(s, "POST /action HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        let mut raw = String::new();
+        use std::io::Read;
+        s.read_to_string(&mut raw).unwrap_or(0);
+        raw
+    };
+    assert!(
+        !post.contains("HTTP/1.1 200"),
+        "不得存在写入口（POST 不可能成功）：{post}"
+    );
+
+    let _ = child.kill();
+}
+
+#[test]
+fn an_unreachable_agent_is_named_instead_of_faked() {
+    let bin = env!("CARGO_BIN_EXE_cellrix-cli");
+    let mut child = Command::new(bin)
+        .args(["serve", "--mode", "stdio", "--exec", "/bin/false", "--bind", "127.0.0.1:0"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn serve");
+    let mut line = String::new();
+    let mut out = BufReader::new(child.stdout.take().expect("stdout"));
+    out.read_line(&mut line).expect("ready line");
+    let port: u16 = line
+        .rsplit_once(':')
+        .and_then(|(_, rest)| rest.split('/').next())
+        .and_then(|p| p.parse().ok())
+        .expect("就绪行里没有端口");
+
+    let state = get(port, "/state");
+    assert!(
+        state.contains("UNREACHABLE"),
+        "agent 连不上必须具名（不得显示伪造内容）：{state}"
+    );
+    let _ = child.kill();
+}
