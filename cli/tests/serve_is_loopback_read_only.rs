@@ -16,7 +16,19 @@ use std::time::Duration;
 /// 起一个面并把**真实端口**读回来（用 `:0` 让内核分配 ⇒ 并行跑/残留监听都不会抢端口）。
 mod common;
 
-fn spawn_serve(bind: &str) -> (Child, u16, String) {
+/// **一定会被杀掉的子进程**（2026-12-12 CI 实测）：用裸 `Child` 时，断言先失败就漏杀，
+/// 残留的 `serve` 会继续吃 CPU/端口，把**别的** pty 用例（3 秒窗口）挤到超时。
+/// 这类"我的测试把别人的测试弄红"的耦合必须用结构消灭。
+struct KillOnDrop(Child);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn spawn_serve(bind: &str) -> (KillOnDrop, u16, String) {
     let bin = env!("CARGO_BIN_EXE_cellrix-cli");
     /* **必须用 `fresh_binary`**（2026-12-12 第四次踩）：`cargo test -p cellrix-cli` 不重建 `mock-agent`，
      * 于是改完夹具跑测试用的还是旧二进制 —— 我的"夹具不自报身份"变异因此报绿。 */
@@ -45,7 +57,7 @@ fn spawn_serve(bind: &str) -> (Child, u16, String) {
         .and_then(|(_, rest)| rest.split('/').next())
         .and_then(|p| p.parse().ok())
         .unwrap_or_else(|| panic!("就绪行里没有端口：{line}"));
-    (child, port, line)
+    (KillOnDrop(child), port, line)
 }
 
 /// 极简 HTTP GET（拿到整段响应体）。
@@ -64,30 +76,26 @@ fn a_non_loopback_bind_is_refused() {
     /* **不能用 `.output()`**（2026-12-12 实测）：若拒绝逻辑被删掉，服务会**一直跑**，
      * `.output()` 就永久阻塞（我的变异因此挂死 25 分钟）。改成"等一小会儿，没退出就判红并杀掉"。 */
     let bin = env!("CARGO_BIN_EXE_cellrix-cli");
-    let mut child = Command::new(bin)
+    let mut child = KillOnDrop(Command::new(bin)
         .args(["serve", "--mode", "stdio", "--exec", "/bin/true", "--bind", "0.0.0.0:0"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn serve");
+        .expect("spawn serve"));
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        match child.try_wait().expect("try_wait") {
+        match child.0.try_wait().expect("try_wait") {
             Some(_status) => break,
             None if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
-            None => {
-                let _ = child.kill();
-                let _ = child.wait();
-                panic!("非回环地址必须被拒，但服务起来了（说明回环检查失效）");
-            }
+            None => panic!("非回环地址必须被拒，但服务起来了（说明回环检查失效）"),
         }
     }
     let mut text = String::new();
-    if let Some(mut o) = child.stdout.take() {
+    if let Some(mut o) = child.0.stdout.take() {
         use std::io::Read;
         let _ = o.read_to_string(&mut text);
     }
-    if let Some(mut e) = child.stderr.take() {
+    if let Some(mut e) = child.0.stderr.take() {
         use std::io::Read;
         let mut s = String::new();
         let _ = e.read_to_string(&mut s);
@@ -140,7 +148,7 @@ fn the_state_route_serves_the_same_rows_as_the_grid_and_nothing_else() {
         "不得存在写入口（POST 不可能成功）：{post}"
     );
 
-    let _ = child.kill();
+    drop(child);
 }
 
 #[test]
@@ -166,5 +174,5 @@ fn an_unreachable_agent_is_named_instead_of_faked() {
         state.contains("UNREACHABLE"),
         "agent 连不上必须具名（不得显示伪造内容）：{state}"
     );
-    let _ = child.kill();
+    drop(child);
 }
