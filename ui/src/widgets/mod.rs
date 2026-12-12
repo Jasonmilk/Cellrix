@@ -156,6 +156,12 @@ pub struct ChatUiState<'a> {
     pub thinking_scroll: u16,
     /// 展开态最大行数（可配，留冗余）。
     pub thinking_max_rows: u16,
+    /// **折叠态摘要的字符上限**（可配）：`CELLRIX_THINK_SUMMARY_CHARS` 的消费点。
+    ///
+    /// 为什么需要它：这个值过去只被 `layout_limits_from_env()` 解析、夹紧，**没有任何消费点**
+    /// （折叠摘要的截断用的是 `宽度 − 12` 这个隐式值）⇒ 又一个"配置在、改了没效果"。
+    /// 现在折叠摘要的 `cap = min(宽度 − 12, 本值)`：宽度决定"放得下多少"，本值决定"最多信多少"。
+    pub think_summary_chars: u16,
     /// **只画输入行**（`chat` 槽）：历史已移到 `conversation` 槽（2026-12-10 · 对齐 DSH）。
     pub input_only: bool,
     /// **整轮折叠**（策略表 `fold_completed_turns`）：已完成的轮只留 1 行过程。

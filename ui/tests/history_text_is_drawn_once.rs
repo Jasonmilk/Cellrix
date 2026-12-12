@@ -25,7 +25,7 @@ fn the_answer_text_appears_once_on_screen() {
         thinking: "",
         thinking_expanded: false,
         thinking_scroll: 0,
-        thinking_max_rows: 6,
+        thinking_max_rows: 6, think_summary_chars: 96,
         input_only: false,
         fold_completed_turns: true,
     };
@@ -80,7 +80,7 @@ fn the_think_row_carries_reasoning_and_not_the_answer() {
     let history = vec![e];
     let chat = ChatUiState {
         history: &history, buffer: "", last_response: None, input_active: false, scroll: 0,
-        thinking: "", thinking_expanded: false, thinking_scroll: 0, thinking_max_rows: 6,
+        thinking: "", thinking_expanded: false, thinking_scroll: 0, thinking_max_rows: 6, think_summary_chars: 96,
         input_only: false, fold_completed_turns: true,
     };
     let backend = ratatui::backend::TestBackend::new(100, 20);

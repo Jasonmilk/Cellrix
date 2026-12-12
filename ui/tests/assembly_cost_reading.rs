@@ -70,7 +70,7 @@ fn per_frame_cost_at_several_history_sizes() {
             thinking: "",
             thinking_expanded: false,
             thinking_scroll: 0,
-            thinking_max_rows: 6,
+            thinking_max_rows: 6, think_summary_chars: 96,
             input_only: false,
             fold_completed_turns: true,
         };

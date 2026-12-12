@@ -1349,6 +1349,7 @@ fn adapt_manifest(
                         thinking_expanded: self.think_expanded,
                         thinking_scroll: self.think_scroll,
                         thinking_max_rows: self.limits.process_max_rows,
+                        think_summary_chars: self.limits.think_summary_chars,
                         input_only: false,
                         fold_completed_turns: crate::presentation::policy_for(self.view_mode)
                             .fold_completed_turns,

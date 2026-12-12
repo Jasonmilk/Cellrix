@@ -805,7 +805,7 @@ mod tests {
         };
         let history = vec![crate::app::state::ChatEntry::new(crate::app::state::ChatWho::Driver, "12:00", "hi")];
         let chat_state = ChatUiState {
-                thinking: "", thinking_expanded: false, thinking_scroll: 0, thinking_max_rows: 6,
+                thinking: "", thinking_expanded: false, thinking_scroll: 0, thinking_max_rows: 6, think_summary_chars: 96,
                 input_only: false,
         fold_completed_turns: true,
                 history: &history, buffer: "", last_response: None, input_active: false, scroll: 0 };
@@ -839,7 +839,7 @@ mod tests {
             thinking: "",
             thinking_expanded: false,
             thinking_scroll: 0,
-            thinking_max_rows: 6,
+            thinking_max_rows: 6, think_summary_chars: 96,
                 input_only: false,
         fold_completed_turns: true,
             history: &[ChatEntry::new(ChatWho::Driver, "20:00", "hi")],
@@ -892,7 +892,7 @@ mod tests {
             thinking: "",
             thinking_expanded: false,
             thinking_scroll: 0,
-            thinking_max_rows: 6,
+            thinking_max_rows: 6, think_summary_chars: 96,
                 input_only: false,
         fold_completed_turns: true,
             history: &[],

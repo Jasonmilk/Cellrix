@@ -27,7 +27,10 @@ impl<'a> InputBoxWidget<'a> {
     /// 返回 `(单个 Line 文本, 是否还有更多行)`。
     /// 已完成的轮：**只留一行**（最近一句），不看展开开关。
     fn think_view_folded(&self, text: &str, width: u16) -> Vec<String> {
-        let cap = width.saturating_sub(12) as usize;
+        /* `min(宽度留给摘要的列数, 配置上限)`：宽度决定放得下多少，配置决定最多信多少。 */
+        let cap = (width.saturating_sub(12) as usize)
+            .min(self.chat.think_summary_chars as usize)
+            .max(1);
         let line = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
         if line.is_empty() { return Vec::new(); }
         let shown: String = line.chars().take(cap).collect();
