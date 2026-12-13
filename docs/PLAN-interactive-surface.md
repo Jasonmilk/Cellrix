@@ -2739,3 +2739,21 @@ projection_note: 未过滤(empty=0 when_hidden=2)     ← 40×12（Tiny 隐 side
 
 **具名**：第 3 条变异（折叠态也展开）红在"两取值必须相同"那句上——它是**反样本断言**，作用是
 防有人把"折叠态展开"当修复做进去；这条断言在正常实现里恒真，**不算覆盖**（同 I.52 的口径）。
+
+### I.54 删掉"档位表"里三条**没有消费者**的能力（2026-12-13）
+
+读数（删前）：`step_grouping` / `live_process_detail` / `settled_reasoning_preview`
+**工作区引用 0 处**（除 `presentation.rs` 自己），文档与 ADR 也都没提；`fold_completed_turns` 有 **27** 处。
+
+⇒ 按三问（不改行为面 / 可逆 / 有能红判据）判 **①**：删三字段 + `StepGrouping` 枚举，
+`policy_for` 只留一条能力；在 `PresentationPolicy` 上写明**规矩**：*加一条档位能力必须同时给出消费者*。
+
+**顺带发现的第二件事（更要紧）**：`presentation.rs` 的单测 `the_table_matches_the_reference_semantics`
+原先**正是在断言那三条**——即"**判据在守一张没人读的表**"。删后把它收窄成只剩有消费者的一条，
+并在注释里写明为什么收窄。
+
+**验证**：`grep` 三名字 ⇒ 只剩注释里的历史说明；全量 **90 目标全绿**；本仓警告 **0**；
+临时把 `#![allow(dead_code)]` 换成 `warn` 编译一次 ⇒ `is never used` **0 条**（没有连带孤儿）。
+
+**遗留（下一格）**：我的 `env_mutating_tests_hold_a_lock.rs` 只扫 `*/tests/*.rs`，
+而**库内单元测试**也有人在 `std::env::set_var`（如 `presentation.rs` 的档位用例）⇒ 覆盖不全，已具名。

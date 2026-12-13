@@ -16,24 +16,21 @@ pub enum ViewMode {
     Verbose,
 }
 
-/// 一条策略 = 四条能力的取值。**渲染器只读这四个字段。**
+/// 一条策略 = 一条能力的取值。**渲染器只读这个字段。**
+///
+/// **2026-12-13 删掉三条没有消费者的字段**（`step_grouping` / `live_process_detail` /
+/// `settled_reasoning_preview`，连 `StepGrouping` 枚举一起）：它们在 `policy_for` 里被赋值，
+/// 但**工作区里没有任何读点**（`grep` 除本文件外 0 处），文档与 ADR 也都没引用。
+/// 本卷口径：**"配置在、解析在，就是没接"** 与空转同族；三问答（不改行为面 / 可逆 / 有能红判据）成立 ⇒ 删。
+///
+/// 规矩（写在这里，防复发）：**加一条档位能力，必须同时给出消费者**；
+/// 只加字段不加读点，屏上不会变，只会让"档位"看起来比实际更能干。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PresentationPolicy {
-    /// 一轮结束后把过程折起（否则常驻）。
+    /// 一轮结束后把过程折起（否则常驻）。**本字段有两向判据**
+    /// （`ui/tests/verbose_mode_keeps_completed_turns_open.rs`）：折叠态下无可观测差别，
+    /// 展开态下决定已完成轮折不折。
     pub fold_completed_turns: bool,
-    /// 过程组头：全部折叠 / 只有历史轮折叠 / 不折叠。
-    pub step_grouping: StepGrouping,
-    /// 组标题里显示"正在跑的"细节（命令、路径、思考片段）。
-    pub live_process_detail: bool,
-    /// 思考结束后，折叠行给**首行预览**（DSH `settledReasoningPreview`）。
-    pub settled_reasoning_preview: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StepGrouping {
-    Collapsed,
-    History,
-    None,
 }
 
 impl Default for PresentationPolicy {
@@ -47,27 +44,15 @@ pub const fn policy_for(mode: ViewMode) -> PresentationPolicy {
     match mode {
         ViewMode::Compact => PresentationPolicy {
             fold_completed_turns: true,
-            step_grouping: StepGrouping::Collapsed,
-            live_process_detail: false,
-            settled_reasoning_preview: false,
         },
         ViewMode::Standard => PresentationPolicy {
             fold_completed_turns: true,
-            step_grouping: StepGrouping::Collapsed,
-            live_process_detail: true,
-            settled_reasoning_preview: true,
         },
         ViewMode::Detailed => PresentationPolicy {
             fold_completed_turns: true,
-            step_grouping: StepGrouping::History,
-            live_process_detail: true,
-            settled_reasoning_preview: true,
         },
         ViewMode::Verbose => PresentationPolicy {
             fold_completed_turns: false,
-            step_grouping: StepGrouping::None,
-            live_process_detail: false,
-            settled_reasoning_preview: false,
         },
     }
 }
@@ -260,14 +245,19 @@ pub fn effective_hidden(bp: Breakpoint, force_all: bool) -> &'static [&'static s
 mod tests {
     use super::*;
 
-    /// 判据一：四档都在，且**每档取值与 DSH 对齐**（改表即改这里，但不能"改了没生效"）。
+    /// 判据一：四档都在，且**每档取值与参考语义对齐**（改表即改这里，但不能"改了没生效"）。
+    ///
+    /// **2026-12-13 收窄**：原先这里还断言 `live_process_detail` / `settled_reasoning_preview` /
+    /// `step_grouping` 三条——那三条**没有任何消费者**（删前 `grep` 除本文件外 0 处）。
+    /// 也就是说：这条"/判据"当时在守一张没人读的表（本卷口径："绿着守非生产对象，比不加更坏"）。
+    /// 现在只剩**有消费者且有判据**的那一条能力；档位差异见
+    /// `ui/tests/verbose_mode_keeps_completed_turns_open.rs`（含展开态/折叠态两向）。
     #[test]
     fn the_table_matches_the_reference_semantics() {
-        assert!(!policy_for(ViewMode::Compact).live_process_detail);
-        assert!(policy_for(ViewMode::Standard).live_process_detail);
-        assert!(policy_for(ViewMode::Standard).settled_reasoning_preview);
-        assert_eq!(policy_for(ViewMode::Detailed).step_grouping, StepGrouping::History);
-        assert!(!policy_for(ViewMode::Verbose).fold_completed_turns);
+        assert!(policy_for(ViewMode::Compact).fold_completed_turns);
+        assert!(policy_for(ViewMode::Standard).fold_completed_turns);
+        assert!(policy_for(ViewMode::Detailed).fold_completed_turns);
+        assert!(!policy_for(ViewMode::Verbose).fold_completed_turns, "verbose ⇒ 不折叠");
     }
 
     /// 判据：档位非法值回落默认**并说出来**；`verbose` 档不折叠。
