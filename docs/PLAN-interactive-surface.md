@@ -2965,3 +2965,32 @@ ui/tests/painters_do_not_read_the_clock.rs          tests=2   自证=有
 - 不扫 `ui/src/widgets` ⇒ **红**：`只扫到 2 个画家文件 ⇒ 判据失效`。
 
 **注**：两次注释都先被 `*/` 与 `/**` 咬了一口（Rust 块注释**可嵌套**）——已改为行注释。
+
+### I.66 `[cfg:` 有真终端读数了；顺手撞见一条**未识别机理**的 flake（2026-12-13）
+
+**先纠旧记录**：我原以为 `[cfg:` / `[nodes:hidden]` / `[+N]` 都只有离屏读数。
+量完：`[nodes:hidden]` **早有**真 TTY 读数（`cli/tests/condition_hidden_reaches_screen.rs`）；
+只剩 `[cfg:` 与 `[+N lost:…]` 没有。
+
+**新增** `cli/tests/cfg_marker_reaches_the_real_screen.rs`（真 pty + `live-agent --exec` + 自断上游）
+- 坏配置 `CELLRIX_CONV_MIN_PCT=abc` ⇒ 屏上必须有 **`[cfg:1 bad(CONV_MIN_PCT)]`**（名字要带出来）；
+- 正常配置 `40` ⇒ 屏上**不得**有 `[cfg:`（常驻就等于没有）。
+- 变异真跑：`cfg_note_marker()` 直接返回 `None` ⇒ 第一条 **红**；恢复 ⇒ 绿。
+
+**仍缺**：`[+N lost:…]` 的真 TTY 读数（需窄视口把必活类挤掉）。
+
+---
+
+**同时撞见一条 flake，我三次修都没修掉 ⇒ 如实登记，不假装修好**：
+`transport/tests/p3_pty_contracts.rs::c1_signal_forwarding_reaches_the_process_group`
+
+| 条件 | 结果 |
+|---|---|
+| 单独跑（×6） | 全绿，0.55s |
+| **与另两个 cargo test 并发**（×4） | 全红，10s，pane 输出是**空串** |
+| 修①「等 `READY` 再发信号」 | 并发仍红 |
+| 修②「`read` 取代 `sleep 30`」 | 并发仍红（且重试也红） |
+| 修③「换新 pane 重试一次」 | 并发仍红，两次都空串 |
+
+已把文件**还原**到 HEAD（不留半修）。机理**未识别**；已知事实：并发时读端拿不到任何帧（空串），
+而 `READY` 是同一次读里读到的 ⇒ 不是"完全没输出"。下一格若继续，从"并发时 pty 读端是否被抢占"入手。
