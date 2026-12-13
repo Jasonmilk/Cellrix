@@ -245,6 +245,12 @@ pub fn effective_hidden(bp: Breakpoint, force_all: bool) -> &'static [&'static s
 mod tests {
     use super::*;
 
+    /// **进程级 env 的锁**（2026-12-13）：本模块 22 条用例**并行**跑，其中两条会 `std::env::set_var`。
+    /// 今天它们改的键不重叠，但"不重叠"是靠人记的——一处新增就会变成竞态（`uds_test.rs` 就是这么炸的）。
+    /// 规矩：**凡在测试里改 env，必须持同一把锁**；由 `transport/tests/env_mutating_tests_hold_a_lock.rs` 守
+    /// （该判据已从 `*/tests/*.rs` 扩到 `*/src` 的测试模块）。
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// 判据一：四档都在，且**每档取值与参考语义对齐**（改表即改这里，但不能"改了没生效"）。
     ///
     /// **2026-12-13 收窄**：原先这里还断言 `live_process_detail` / `settled_reasoning_preview` /
@@ -263,6 +269,7 @@ mod tests {
     /// 判据：档位非法值回落默认**并说出来**；`verbose` 档不折叠。
     #[test]
     fn the_view_mode_is_read_from_configuration_not_hardcoded() {
+        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("CELLRIX_VIEW_MODE", "verbose");
         let (m, note) = view_mode_from_env();
         assert_eq!(m, ViewMode::Verbose);
@@ -279,6 +286,7 @@ mod tests {
     /// 判据三：布局量**有默认值**，且非法环境值回落默认并**说出来**（不静默）。
     #[test]
     fn layout_limits_have_defaults_and_report_bad_overrides() {
+        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let d = LayoutLimits::default();
         assert_eq!(d.conversation_min_pct, 70, "默认值必须在代码里可见（禁魔法值 ⇒ 一处定义）");
         std::env::set_var("CELLRIX_CONV_MIN_PCT", "abc");

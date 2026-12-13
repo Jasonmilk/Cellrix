@@ -101,14 +101,47 @@ fn test_bodies(src: &str) -> Vec<String> {
 fn every_file_that_sets_process_env_holds_one_lock() {
     let root = repo_root();
     let mut problems = Vec::new();
+    /* **两处都要扫**（2026-12-13）：每个 crate 的 `tests` 目录之外，**库内单元测试**同样并行、
+     * 同样改进程级 env（实测：`ui/src/presentation.rs` 的 22 条用例里有两条 `set_var`）。
+     * 注：本注释里不能出现"星号斜杠"那个组合——会把块注释提前结束（写这段时就踩了一次）。 */
+    let mut candidates: Vec<PathBuf> = Vec::new();
     for crate_dir in ["cli", "transport", "ui", "live-agent", "protocol", "layout"] {
         let tests = root.join(crate_dir).join("tests");
-        let Ok(entries) = std::fs::read_dir(&tests) else { continue };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-                continue;
+        if let Ok(entries) = std::fs::read_dir(&tests) {
+            candidates.extend(entries.flatten().map(|e| e.path()));
+        }
+        let src = root.join(crate_dir).join("src");
+        let mut stack = vec![src];
+        while let Some(d) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&d) else { continue };
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().and_then(|x| x.to_str()) == Some("rs") {
+                    candidates.push(p);
+                }
             }
+        }
+    }
+    {
+        for path in candidates {
+            /* `src/` 里的文件只看**测试模块之后**的部分（`#[cfg(test)]` 起始）；
+             * 生产代码里的 env 读不是本判据的对象。 */
+            let raw = match std::fs::read_to_string(&path) {
+                Ok(s) => s,
+                Err(_) => continue,
+            };
+            let is_src = path.components().any(|c| c.as_os_str() == "src");
+            let scoped = if is_src {
+                match raw.find("#[cfg(test)]") {
+                    Some(i) => raw.chars().skip(i).collect::<String>(),
+                    None => continue,
+                }
+            } else {
+                raw
+            };
+            let src = scoped;
             let src = match std::fs::read_to_string(&path) {
                 Ok(s) => s,
                 Err(_) => continue,

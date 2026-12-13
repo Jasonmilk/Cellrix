@@ -2757,3 +2757,19 @@ projection_note: 未过滤(empty=0 when_hidden=2)     ← 40×12（Tiny 隐 side
 
 **遗留（下一格）**：我的 `env_mutating_tests_hold_a_lock.rs` 只扫 `*/tests/*.rs`，
 而**库内单元测试**也有人在 `std::env::set_var`（如 `presentation.rs` 的档位用例）⇒ 覆盖不全，已具名。
+
+### I.55 env 锁判据扩到**库内单元测试**（2026-12-13）
+
+上一格留下的口子：`env_mutating_tests_hold_a_lock.rs` 只扫 `*/tests/*.rs`，而**库内单元测试**同样并行、
+同样改进程级 env（实测：`ui/src/presentation.rs` 的 **22 条**用例里有 **2 条** `set_var`）。
+
+**改法两处**
+1. 判据扫描范围：`crate/tests/*.rs` **加上** `crate/src/**/*.rs`；后者只看 `#[cfg(test)]` **之后**的部分
+   （生产代码里的 env 读不是本判据的对象）。
+2. `ui/src/presentation.rs` 的 `mod tests` 加 `static ENV_LOCK: Mutex<()>`，两条改 env 的用例各持一次
+   （今天就"键不重叠"，但那是靠人记的——`uds_test.rs` 就是新增一条用例后炸的）。
+
+**变异真跑**：删掉 `presentation.rs` 里的 `lock()` ⇒ **红**；恢复 ⇒ 绿。
+
+**自己踩的坑（第三次同族）**：注释里写了"星号斜杠 + tests + 星号斜杠"那个组合 ⇒ **块注释提前结束**、
+编译报"expected `;`"。改写措辞后才过——**注释里也不能出现会提前闭合的序列**。
