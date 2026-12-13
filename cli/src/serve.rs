@@ -85,11 +85,24 @@ fn readings_line(
     )
 }
 
-fn esc(t: &str) -> String {
-    t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-}
+/* 页面模板里的字都是本文件写死的常量（没有 agent 内容），所以这里**不需要**转义函数；
+ * 2026-12-12 复核时把唯一的调用点去掉了（文本分支本就不该转义），函数随之删除。 */
 
 /// 页面（自刷新，JS 只做 `fetch('/state')` 并把文本**原样**放进 `<pre>`，不在前端重算投影）。
+/// `/state` 的正文（**纯函数**，便于逐字判据）：头一行机器可读 + `meta:` + 投影行。
+/// 投影行**原样**取自 `cellrix_ui::rows()`——不转义、不重排（页面用 `textContent` 赋值）。
+fn state_body(snap: &SemanticSnapshot, manifest: &cellrix_protocol::CapabilityManifest) -> String {
+    let rows = cellrix_ui::rows(snap);
+    let head = format!(
+        "status={} epoch={} nodes={} rows={}\n",
+        snap.status(),
+        snap.epoch_time(),
+        snap.semantic_tree().len(),
+        rows.len()
+    );
+    format!("{head}{}{}", readings_line(snap, manifest), rows.join("\n"))
+}
+
 fn page(refresh_ms: u64) -> String {
     format!(
         "<!doctype html><meta charset=utf-8><title>Cellrix · 只读 · 半成品</title>\
@@ -142,26 +155,31 @@ async fn handle(
      * 本文件写这段时就又中过一次。） */
     let head = buf.get(..n).unwrap_or(&buf);
     let req = String::from_utf8_lossy(head).to_string();
+    /* **Host 只认本机**（2026-12-12 复核读数）：只绑回环挡不住"别的域名解析到 127.0.0.1"——
+     * 那种情况下浏览器会把页面当真发给那个域名，`/state` 就被跨站读走。
+     * 这**不是鉴权**（没有凭据、没有身份），只是把"这台机器上的这个端口"钉死在 Host 上。 */
+    let host_ok = req
+        .lines()
+        .find(|l| l.to_ascii_lowercase().starts_with("host:"))
+        .map(|l| {
+            /* 取 `host:` 之后的**字符**（HTTP 头是 ASCII，但判据按文本模式匹配，不写方括号区间）。 */
+            let h: String = l.chars().skip(5).collect::<String>().trim().to_ascii_lowercase();
+            let host = h.rsplit_once(':').map(|(a, _)| a).unwrap_or(&h).to_string();
+            matches!(host.as_str(), "127.0.0.1" | "localhost" | "[::1]")
+        })
+        .unwrap_or(false);
+    if !host_ok {
+        let resp = "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 43\r\nConnection: close\r\n\r\nHost 只接受回环地址（127.0.0.1/localhost/::1）\n";
+        let _ = sock.write_all(resp.as_bytes()).await;
+        let _ = sock.flush().await;
+        let _ = sock.shutdown().await;
+        return;
+    }
     let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
     let (status, ctype, body) = match path.split('?').next().unwrap_or("/") {
         "/" => ("200 OK", "text/html; charset=utf-8", page(ctx.refresh_ms)),
         "/state" => match snapshot_once(&ctx.mode, ctx.exec.clone(), ctx.socket.clone()).await {
-            Ok((snap, manifest)) => {
-                let rows = cellrix_ui::rows(&snap);
-                let head = format!(
-                    "status={} epoch={} nodes={} rows={}\n",
-                    snap.status(),
-                    snap.epoch_time(),
-                    snap.semantic_tree().len(),
-                    rows.len()
-                );
-                let meta = readings_line(&snap, &manifest);
-                (
-                    "200 OK",
-                    "text/plain; charset=utf-8",
-                    format!("{head}{meta}{}", rows.join("\n")),
-                )
-            }
+            Ok((snap, manifest)) => ("200 OK", "text/plain; charset=utf-8", state_body(&snap, &manifest)),
             /* **缺数据要具名**（同族纪律：不可达不得显示成正常）。 */
             Err(e) => (
                 "200 OK",
@@ -191,13 +209,13 @@ async fn handle(
     .await;
 }
 
-/// 文本分支要转义（否则 agent 内容里的 `<` 会被浏览器当标签）；HTML 分支原样。
+/// **文本分支不转义**（2026-12-12 复核读数）：`/state` 是 `text/plain`，页面用 `textContent` 赋值
+/// ⇒ 浏览器**不解析**标签，转义的威胁模型不成立；而转义会把 `<` 变成 `&lt;`（4 个字符），
+/// 使 `/state` 上的字 **≠** `cellrix_ui::rows()` 的网格字——那就违背了"人和模型能指着同一个格子说话"。
+/// HTML 分支（页面模板）该转义的地方在 `page()` 里各自处理，不经过这里。
 fn esc_free(body: String, ctype: &str) -> String {
-    if ctype.starts_with("text/plain") {
-        esc(&body)
-    } else {
-        body
-    }
+    let _ = ctype; // 两个分支现在都原样返回；保留签名以便"将来只改一处"时看得见这里
+    body
 }
 
 struct Ctx {
@@ -229,5 +247,53 @@ pub async fn serve(
         let (sock, _peer) = listener.accept().await?;
         let ctx = Arc::clone(&ctx);
         tokio::spawn(async move { handle(sock, ctx).await });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{esc_free, state_body};
+    use cellrix_protocol::{IntentApplier, NodeType};
+
+    /// **`/state` 与网格逐字相同**（2026-12-12）：文本分支**不许转义**——页面用 `textContent` 赋值，
+    /// 浏览器不解析标签；而转义会把 `<` 变成 `&lt;`，让"人和模型指同一个格子"这句话不成立。
+    #[test]
+    fn the_state_body_is_the_grid_text_verbatim() {
+        let mut snap = IntentApplier::snapshot("ready");
+        IntentApplier::push_node(
+            &mut snap,
+            IntentApplier::node(
+                "n1",
+                NodeType::TextPanel,
+                "P",
+                serde_json::json!({ "text": "<b>a & b</b>" }),
+            ),
+        );
+        let manifest = cellrix_protocol::CapabilityManifest {
+            agent_name: "t".into(),
+            version: "0".into(),
+            actions: vec![],
+            layout_hints: None,
+        };
+        let body = state_body(&snap, &manifest);
+        let rows = cellrix_ui::rows(&snap);
+        assert!(
+            body.contains(&rows.join("\n")),
+            "投影行必须**原样**出现（不转义、不重排）：\n{body}"
+        );
+        /* 反样本：转义后就不是同一段字了 ⇒ 这条断言会红。 */
+        if rows.join("\n").contains('<') || rows.join("\n").contains('&') {
+            assert!(
+                !body.contains("&lt;") && !body.contains("&amp;"),
+                "文本分支不得出现 HTML 实体：\n{body}"
+            );
+        }
+    }
+
+    /// `esc_free` 两向：文本原样、HTML 也原样（页面模板自己负责转义）。
+    #[test]
+    fn escaping_is_not_applied_to_the_state_text() {
+        assert_eq!(esc_free("<a>&".into(), "text/plain; charset=utf-8"), "<a>&");
+        assert_eq!(esc_free("<a>&".into(), "text/html; charset=utf-8"), "<a>&");
     }
 }

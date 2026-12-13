@@ -60,15 +60,19 @@ fn spawn_serve(bind: &str) -> (KillOnDrop, u16, String) {
     (KillOnDrop(child), port, line)
 }
 
-/// 极简 HTTP GET（拿到整段响应体）。
-fn get(port: u16, path: &str) -> String {
+/// 极简 HTTP GET（拿到整段响应）。`host` 可自定义——用于 Host 头判据。
+fn get_with_host(port: u16, path: &str, host: &str) -> String {
     let mut s = TcpStream::connect(("127.0.0.1", port)).expect("connect");
     s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
-    write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+    write!(s, "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").unwrap();
     let mut raw = String::new();
     use std::io::Read;
     s.read_to_string(&mut raw).expect("read");
     raw
+}
+
+fn get(port: u16, path: &str) -> String {
+    get_with_host(port, path, "127.0.0.1")
 }
 
 #[test]
@@ -148,6 +152,26 @@ fn the_state_route_serves_the_same_rows_as_the_grid_and_nothing_else() {
         "不得存在写入口（POST 不可能成功）：{post}"
     );
 
+    drop(child);
+}
+
+/// **Host 只认本机**（2026-12-12）：只绑回环挡不住"别的域名解析到 127.0.0.1"——
+/// 那种情况下浏览器会把 `/state` 当成发给那个域名的，跨站就读走了。
+/// 这**不是鉴权**（没有凭据/身份），只是把这个端口钉死在 Host 上。
+#[test]
+fn a_foreign_host_header_is_refused() {
+    let (child, port, _ready) = spawn_serve("127.0.0.1:0");
+
+    let ours = get_with_host(port, "/state", "127.0.0.1");
+    assert!(ours.starts_with("HTTP/1.1 200"), "本机 Host 必须放行：{}", &ours[..40.min(ours.len())]);
+
+    let evil = get_with_host(port, "/state", "evil.example");
+    assert!(
+        !evil.starts_with("HTTP/1.1 200"),
+        "非本机 Host 必须被拒（防「别的域名解析到回环」）：{}",
+        &evil[..60.min(evil.len())]
+    );
+    assert!(evil.contains("403"), "拒绝要具名（403）：{}", &evil[..60.min(evil.len())]);
     drop(child);
 }
 
