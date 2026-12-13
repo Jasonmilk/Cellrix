@@ -2927,3 +2927,19 @@ ui/tests/painters_do_not_read_the_clock.rs          tests=2   自证=有
 - "一个脚本都没扫到 ⇒ 判据失效"（防空转）。
 
 **变异真跑**：真脚本里去掉一个 `-m` ⇒ **红** 并指到 `run_one_cycle.sh:68`；检测器永不命中 ⇒ **红**（自证）。
+
+### I.64 CJK 判据的范围只覆盖了 `cli/tests` —— 第 3 次"手写范围必漏"（2026-12-13）
+
+`no_cjk_grep_in_terminal_assertions` 原先硬扫 `cli/tests/`。但 **pty 用例不全在 cli**：
+`transport/tests` 有 **3** 个 pty 文件（`p3_bridge_pty.rs` 等）——在那里写 `contains("账本")` **原来没人管**。
+
+**实测**（各 `*/tests` 目录的 pty 文件数与 CJK 搜索数）：`cli/tests` 9/14 · `transport/tests` **3**/0 ·
+`ui/tests` 0/5 · `live-agent/tests` 0/12 · `protocol/tests` 0/6 · `layout/tests` 0/0。
+⇒ 现有 14 处全在 allowed 的非 pty 文件里（判据没漏），但**范围洞是真的**：`transport` 那 3 个 pty 文件不在扫描内。
+
+**改法**：扫**根下所有** `*/tests`；`dirs.len() >= 2` 否则判"范围又漏了"（防空转）；
+违规点名带目录前缀（`transport/p3_bridge_pty.rs:17`）。
+
+**变异真跑**
+- 在 `transport/tests/p3_bridge_pty.rs` 种一处 `contains("账本")` ⇒ 新范围 **红** 且点名到目录/行;
+- 把范围**退回只扫 cli** 再跑同一违规 ⇒ **绿**（证明旧范围确实是洞，不是"反正也不会有人写"）。

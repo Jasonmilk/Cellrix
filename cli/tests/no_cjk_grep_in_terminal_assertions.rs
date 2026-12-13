@@ -40,26 +40,45 @@ fn cjk_search_lines(text: &str) -> Vec<usize> {
 
 #[test]
 fn terminal_assertions_do_not_search_for_chinese_in_raw_bytes() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    /* **范围跟着目录树走**（2026-12-13）：原先只扫 `cli/tests`，而 pty 用例在 `transport/tests`
+     * 也有 3 个文件（`p3_bridge_pty.rs` 等）——在那里写 `contains("账本")` 原来**没人管**。
+     * 这正是"手写范围必漏"第 3 次：改成扫**所有** `*\/tests`。 */
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    for entry in std::fs::read_dir(&root).expect("读仓根") {
+        let d = entry.expect("entry").path().join("tests");
+        if d.is_dir() {
+            dirs.push(d);
+        }
+    }
+    assert!(dirs.len() >= 2, "只扫到 {} 个 tests 目录 ⇒ 范围又漏了", dirs.len());
     let mut offenders: Vec<String> = Vec::new();
-    for entry in std::fs::read_dir(&dir).expect("读 tests 目录") {
-        let path = entry.expect("entry").path();
-        if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-            continue;
-        }
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        // 本文件自己会写出这种形状做示例（含 CJK 字面），跳过。
-        if name == "no_cjk_grep_in_terminal_assertions.rs" {
-            continue;
-        }
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        /* 只查**真终端字节流**的判据：用到 pty 的文件。普通 `Command` 的 stdout 是行文本，
-         * 中文不会被逐格光标切开，那条路不在此门范围（否则门会误伤，门一误伤就没人守）。 */
-        if !text.contains("spawn_isolated") && !text.contains("cellrix_transport::pty") {
-            continue;
-        }
-        for line_no in cjk_search_lines(&text) {
-            offenders.push(format!("{name}:{line_no}"));
+    for dir in dirs {
+        let dirname = dir
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .unwrap_or("?")
+            .to_string();
+        for entry in std::fs::read_dir(&dir).expect("读 tests 目录") {
+            let path = entry.expect("entry").path();
+            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
+                continue;
+            }
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            // 本文件自己会写出这种形状做示例（含 CJK 字面），跳过。
+            if name == "no_cjk_grep_in_terminal_assertions.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            /* 只查**真终端字节流**的判据：用到 pty 的文件。普通 `Command` 的 stdout 是行文本，
+             * 中文不会被逐格光标切开，那条路不在此门范围（否则门会误伤，门一误伤就没人守）。 */
+            if !text.contains("spawn_isolated") && !text.contains("cellrix_transport::pty") {
+                continue;
+            }
+            for line_no in cjk_search_lines(&text) {
+                offenders.push(format!("{dirname}/{name}:{line_no}"));
+            }
         }
     }
     assert!(
