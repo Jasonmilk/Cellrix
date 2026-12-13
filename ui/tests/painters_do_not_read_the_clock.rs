@@ -44,6 +44,11 @@ fn rs_files_under(dir: &Path, out: &mut Vec<PathBuf>) {
 #[test]
 fn nobody_in_the_paint_layer_reads_the_clock_on_its_own() {
     let root = repo_root();
+    // **范围声明（2026-12-13 量的）**：本轮量了 ui/src 里所有"构造 Line/Span"的文件：
+    // widgets 目录 11 个文件 + grid.rs（24 处）+ renderer.rs（24 处）**已在范围内**；
+    // app.rs 也有 21 处构造点，但它读时钟是为了**状态**（点击时间戳、心跳、思考计时），
+    // 不是为了绘制 ⇒ **语义子集，有意排除**（把状态层拉进来只能靠豁免，豁免一多就没人守）。
+    // 这是"哪些文件算画家"的判断，不是"哪些 crate 算扫描范围"——所以不随目录推导。
     let mut files = Vec::new();
     rs_files_under(&root.join("ui/src/widgets"), &mut files);
     /* 2026-12-13 试扩：`grid.rs` 自述是"two painters"之一 */
@@ -56,6 +61,7 @@ fn nobody_in_the_paint_layer_reads_the_clock_on_its_own() {
         }
     }
 
+    assert!(files.len() >= 5, "只扫到 {} 个画家文件 ⇒ 判据失效", files.len());
     let mut offenders: Vec<String> = Vec::new();
     for f in &files {
         let rel = f.strip_prefix(&root).unwrap_or(f).to_string_lossy().replace('\\', "/");

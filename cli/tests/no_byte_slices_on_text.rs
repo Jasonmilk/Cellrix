@@ -112,9 +112,20 @@ fn no_byte_slices_on_text_in_production_code() {
     let crates = source_crates(&root);
     assert!(!crates.is_empty(), "推导出的 crate 清单为空 ⇒ 判据失效（不是在判「没有违规」）");
     for c in &crates {
+        // **范围声明（2026-12-13 量过的）**：只查各 crate 的 src 目录，**不查 tests 目录**。
+        // 实测 tests 下现有 34 处区间切片，多为 &text[..20] 之类的可读性用法。
+        // 不扩的理由：测试里的 panic 是**响的**（用例直接 FAILED、定位清楚），
+        // 生产里的 panic 是**运行时崩**（用户侧）。这不是"漏"，是**选定的边界**——写在这里，
+        // 免得下一个人以为判据漏了，也免得不声不响地扩成 34 条豁免（豁免一多，门就没人守）。
         rs_files(&root.join(c).join("src"), &mut files);
     }
-    assert!(!files.is_empty(), "扫描范围为空 ⇒ 判据失效");
+    /* 下限不是 0：**"扫到 1 个文件"和"什么也没扫到"一样不能算数**（2026-12-13）。
+     * 实测当前是 60+ 个源文件；20 是远低于实得值的下限，只在"范围悄悄变窄"时响。 */
+    assert!(
+        files.len() >= 20,
+        "只扫到 {} 个源文件 ⇒ 范围悄悄变窄了，判据失效（扫不到东西 ≠ 没违规）",
+        files.len()
+    );
 
     let mut offenders = Vec::new();
     for f in &files {
