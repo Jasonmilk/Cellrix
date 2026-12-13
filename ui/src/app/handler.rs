@@ -338,15 +338,34 @@ impl InputHandler {
                 }
             }
             KeyCode::Enter => {
+                /* 无 `action_id` 的按钮：**不派发**，只写一句具名读数（见下面 None 分支）。 */
+                let mut none_note: Option<String> = None;
                 if let Some(focused_id) = state.focus_manager().current_focus() {
                     if let Some(snap) = &state.snapshot() {
                         if let Some(node) = snap.semantic_tree().iter().find(|n| n.id() == focused_id) {
                             if *node.node_type() == NodeType::ActionButton {
-                                let action_id = node.content()
+                                /* **没有 action_id 就**不派发**（2026-12-12）**：旧代码把缺失值补成
+                                 * `"unknown"` 再发出去 —— 那等于替 agent **编了一个动作名**，
+                                 * 请求必失败而屏上只会显示"没反应"。现在：具名拒绝，不伪造。
+                                 * （同构口径：人看得见 ⇒ agent 必须能按下；按不下就要说出来，不是假装按了。） */
+                                let action_id = match node
+                                    .content()
                                     .get("action_id")
                                     .and_then(|v| v.as_str())
-                                    .unwrap_or("unknown")
-                                    .to_string();
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                                {
+                                    Some(a) => a.to_string(),
+                                    /* 借用冲突：`snap` 还借着 `state` ⇒ 先把要说的话算出来，出块再写。 */
+                                    None => {
+                                        let what = format!(
+                                            "[action:no-id] 未派发：按钮 {} 没有 action_id",
+                                            node.id()
+                                        );
+                                        none_note = Some(what);
+                                        String::new()
+                                    }
+                                };
 
                                 /* 2026-12-03（件乙''·格 3①）：**真人确认**走既有派发。
                                  * 三样都由调用方显式给（流路径 / period / 时间 + 门规格），
@@ -478,6 +497,11 @@ impl InputHandler {
                             }
                         }
                     }
+                }
+                /* 出块后**才**写（`snap` 的借用已结束）：没有 `action_id` ⇒ 一句具名读数，**不派发**。 */
+                if let Some(what) = none_note {
+                    crate::app::writers::set_last_response(&mut state, Some(what));
+                    return Ok(None);
                 }
             }
             _ => {}

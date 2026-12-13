@@ -1984,3 +1984,56 @@ async fn healthy_buttons_show_no_action_marker() {
     let bar = screen_for(button_snap("btn", Some("send_message")), vec!["send_message"]).await;
     assert!(!bar.contains("[action:"), "健康时不得常驻破口标记：{bar}");
 }
+
+/* ── **没有 action_id 的按钮：不派发，只说话**（2026-12-12） ──
+ *
+ * 旧代码把缺失的 `action_id` 补成 `"unknown"` 再发出去 —— 等于**替 agent 编了一个动作名**，
+ * 请求必失败、屏上只显示"没反应"。判据两向：
+ *   ① 焦点在无 id 的按钮上按 Enter ⇒ 状态行出现 `[action:no-id] 未派发`；
+ *   ② 有 id 的按钮 ⇒ 不出现这句（它该走正常派发）。
+ */
+async fn enter_on_button(action: Option<&str>) -> String {
+    let (mut app, etx, ktx) = test_app();
+    let mut snap = IntentApplier::snapshot("ready");
+    let content = match action {
+        Some(a) => serde_json::json!({ "text": "x", "action_id": a }),
+        None => serde_json::json!({ "text": "x" }),
+    };
+    IntentApplier::push_node(&mut snap, IntentApplier::node("btn", NodeType::ActionButton, "B", content));
+    IntentApplier::set_active_focus(&mut snap, Some("btn".to_string()));
+    let injector = tokio::spawn(async move {
+        etx.send(AgentEvent::Snapshot(snap)).await.unwrap();
+        settle().await;
+        ktx.send(Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))).await.unwrap();
+        settle().await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let backend = RecordingBackend::new(100, 24, shared_counter());
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+    terminal
+        .backend()
+        .snapshots
+        .last()
+        .map(|cells| cells.iter().map(|c| c.symbol()).collect())
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn pressing_enter_on_a_button_without_an_action_refuses_and_says_so() {
+    let bar = enter_on_button(None).await;
+    assert!(
+        bar.contains("[action:no-id]"),
+        "必须具名拒绝（不许替 agent 编一个动作名）：{bar}"
+    );
+}
+
+#[tokio::test]
+async fn pressing_enter_on_a_healthy_button_does_not_show_that_refusal() {
+    let bar = enter_on_button(Some("send_message")).await;
+    assert!(
+        !bar.contains("[action:no-id] 未派发"),
+        "有 id 的按钮该走正常派发，不该被拒：{bar}"
+    );
+}
