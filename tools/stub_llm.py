@@ -8,7 +8,21 @@
 真上游接入见 docs/observations/real-upstream-checklist-2026-11-05.md。
 """
 import json, http.server, sys
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 19999
+# 端口必须**具名拒绝**，不许把 traceback 当错误信息（2026-12-13）：
+# 原先 `int(sys.argv[1])` 收到 `--once` 就抛 ValueError，读起来像"脚本坏了"，
+# 而实际情况是"参数用错了"——两者要能分开。
+PORT = 19999
+if len(sys.argv) > 1:
+    try:
+        PORT = int(sys.argv[1])
+    except ValueError:
+        sys.stderr.write(
+            "用法: stub_llm.py [端口]   （收到 %r，端口必须是整数）\n" % (sys.argv[1],)
+        )
+        sys.exit(2)
+    if not (1 <= PORT <= 65535):
+        sys.stderr.write("用法: stub_llm.py [端口]   （端口 %d 越界，1..65535）\n" % PORT)
+        sys.exit(2)
 PLAN = json.dumps({"calls": [{"tool": "numbers", "args": {"expression": "7**9"}, "expect": "ok"}]})
 BODY = {"id": "stub-1", "object": "chat.completion", "created": 0, "model": "stub",
         "choices": [{"index": 0, "finish_reason": "stop",

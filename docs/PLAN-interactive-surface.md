@@ -2886,3 +2886,23 @@ ui/tests/painters_do_not_read_the_clock.rs          tests=2   自证=有
 
 **仍具名（不修）**：其余 12 个“可红无自测”里，`agui_conformance.js` / `l2_*` / `d1_d2_check.js` 等
 **未挂任何编排**，属“工具在、没人跑”——清理或接线要 owner 裁（②），本轮只登记。
+
+### I.62 `tools/` 里的"没人跑"分两种：**能跑的被闲置** 与 **跑起来就炸**（2026-12-13）
+
+清点 I.61 说 10 个工具"三处都没提到"。本轮**真的跑一遍**（各 `timeout`，正确取 rc，不经管道）：
+
+| 工具 | rc | 输出首行 | 判断 |
+|---|---|---|---|
+| `d3_compare.js` | **4** | `UNMEASURABLE: 需要 L2 案卷 JSON` | ✅ 第三态具名 |
+| `web_removal_probe.js` | **4** | `UNMEASURABLE: 需要 <events-dir> <d3-baseline.json>` | ✅ 第三态具名 |
+| `check_upstream.sh` | 0 | `YES  src=config …` | ✅ 能跑（闲置 = ②） |
+| `determinism.sh` | **2** | `[FLAKY] 同环境指纹不一致 ⇒ …不得作为证据` | ✅ 第三态具名（模拟环境） |
+| `stub_llm.py --once` | ~~1~~ → **2** | ~~Traceback~~ → `用法: stub_llm.py [端口]（收到 '--once'…）` | ❌→✅ **本轮修** |
+
+**修的那一个**：`PORT = int(sys.argv[1])` 收到非数字就抛 `ValueError` —— 读起来像"脚本坏了"，
+实际是"参数用错了"，两者必须能分开（与 `--exec /nonexistent` 那次同族）。
+现在：非整数 ⇒ `rc=2` + 用法；越界 ⇒ `rc=2` + 用法；正常 ⇒ 照旧监听（`timeout` 杀出 124 = 在听）。
+
+**变异真跑**：退回 `int(sys.argv[1])` ⇒ `rc=1` + `Traceback（1 处）`；恢复 ⇒ `rc=2` + 用法。
+
+**口径**：这里只判"跑起来是炸还是具名拒绝"。**是否该接线/删除**仍属 ②（owner）。
