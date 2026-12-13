@@ -2521,3 +2521,22 @@ cargo test -p cellrix-transport --lib config    # 17 条测试全绿——它们
 ```
 
 **边界**：本轮未改任何代码、未动 ADR、未销既存红；只把这条腐烂**具名**并给出两条路的代价。
+
+### I.45 只读面两个"边界输入"的实测与修（2026-12-12）
+
+按 §四 继续找可红的腐烂，这轮落在**自己刚开的面上**（新代码最容易带边界缺陷）：
+
+| 实测输入 | 观测 | 后果 | 处置 |
+|---|---|---|---|
+| `--refresh-ms 0` | 页面 `setInterval(tick,0)`，就绪行仍说"每 0ms 重取" | **忙轮**：每个 tick 都起一个 agent 进程，一个笔误能把机器打满 | 夹到 **100ms 下限**，并**具名**说出被夹了 |
+| `--bind 127.0.0.1`（无端口） | `Error: invalid socket address` | 只报症状，不说该怎么办 | 改成"绑不上…（地址要写 `host:port`，例如 `127.0.0.1:50062`）" |
+
+**判据两向**（`cli/tests/serve_is_loopback_read_only.rs` 追加 2 条）
+- `--refresh-ms 0` ⇒ 就绪行含「低于下限 100」且含「每 100ms 重取」；
+- `--bind` 缺端口 ⇒ 非零退出且信息含 `host:port`。
+
+变异真跑：不夹紧 ⇒ 红（原文「每 0ms 重取」）；不给提示 ⇒ 红。
+
+**顺带一条结构级读数**（同一轮扫的，已登记在 I.44，不重复）：`transport/src/config.rs` 里除 `LogConfig`
+（17 处引用）外，`ClientEndpointConfig` / `ClientConfig` / `UiConfig` / `MetricsConfig` / `CellrixConfig`
+**工作区引用均为 0**；且只有 `CellrixConfig` 被 `ADR-0008:17` 点名 ⇒ 删它会把决策记录变成悬空指针，属 **②**。

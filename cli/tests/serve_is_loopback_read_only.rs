@@ -200,3 +200,61 @@ fn an_unreachable_agent_is_named_instead_of_faked() {
     );
     drop(child);
 }
+
+/// **`--refresh-ms 0` 不能变成忙轮**（2026-12-12 实测）：页面 `setInterval(tick,0)` ⇒ 每个 tick
+/// 都起一个 agent 进程，一个笔误能把机器打满。判据：下限 100ms，且**具名**说出被夹了。
+#[test]
+fn a_zero_refresh_interval_is_clamped_and_named() {
+    let bin = env!("CARGO_BIN_EXE_cellrix-cli");
+    let agent = common::fresh_binary("mock-agent");
+    let mut child = KillOnDrop(
+        Command::new(bin)
+            .args([
+                "serve", "--mode", "stdio", "--exec",
+                agent.to_string_lossy().as_ref(),
+                "--bind", "127.0.0.1:0", "--refresh-ms", "0",
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn serve"),
+    );
+    let mut out = BufReader::new(child.0.stdout.take().expect("stdout"));
+    let mut lines = String::new();
+    for _ in 0..3 {
+        let mut l = String::new();
+        if out.read_line(&mut l).unwrap_or(0) == 0 {
+            break;
+        }
+        lines.push_str(&l);
+        if l.starts_with("[serve] 只读界面") {
+            break;
+        }
+    }
+    assert!(
+        lines.contains("低于下限 100"),
+        "夹紧必须具名（否则用户以为 0 生效了）：{lines}"
+    );
+    assert!(
+        lines.contains("每 100ms 重取"),
+        "就绪行要报出实际间隔：{lines}"
+    );
+    drop(child);
+}
+
+/// **`--bind` 不带端口**要给出可行动的提示，而不是一句 `invalid socket address`。
+#[test]
+fn a_bind_without_a_port_says_what_to_write() {
+    let bin = env!("CARGO_BIN_EXE_cellrix-cli");
+    let out = Command::new(bin)
+        .args(["serve", "--mode", "stdio", "--exec", "/bin/true", "--bind", "127.0.0.1"])
+        .output()
+        .expect("run serve");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!out.status.success(), "缺端口必须失败：{text}");
+    assert!(text.contains("host:port"), "失败信息要说出该怎么写：{text}");
+}

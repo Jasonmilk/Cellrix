@@ -239,9 +239,20 @@ pub async fn serve(
         loopback,
         "--bind 只允许回环地址（现在给的是 {bind}）：跨机可达必须先有鉴权口径（属 ②），本半成品不做"
     );
-    let listener = TcpListener::bind(bind).await?;
+    /* **`--refresh-ms 0` 会变成忙轮**（2026-12-12 实测）：页面 `setInterval(tick,0)` ⇒
+     * 每个 tick 都起一个 agent 进程，一个笔误就能把机器打满。下限 100ms，越界**具名**。 */
+    let refresh_ms = if refresh_ms < 100 {
+        println!("[serve] --refresh-ms {refresh_ms} 低于下限 100 ⇒ 取 100（0 会变成忙轮：每个 tick 起一个 agent）");
+        100
+    } else {
+        refresh_ms
+    };
+    let listener = match TcpListener::bind(bind).await {
+        Ok(l) => l,
+        Err(e) => anyhow::bail!("绑不上 {bind}：{e}（地址要写 host:port，例如 127.0.0.1:50062）"),
+    };
     let addr = listener.local_addr()?;
-    println!("[serve] 只读界面（半成品）已在 http://{addr}/ · 只绑回环 · 无鉴权 · 无写操作");
+    println!("[serve] 只读界面（半成品）已在 http://{addr}/ · 只绑回环 · 无鉴权 · 无写操作 · 每 {refresh_ms}ms 重取");
     let ctx = Arc::new(Ctx { mode, exec, socket, refresh_ms });
     loop {
         let (sock, _peer) = listener.accept().await?;
