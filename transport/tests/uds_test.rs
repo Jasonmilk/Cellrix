@@ -35,8 +35,16 @@ async fn write_test_frame<T: serde::Serialize>(stream: &mut tokio::net::UnixStre
     Ok(())
 }
 
+/// **进程级 env 的锁**（2026-12-12 实测的并行坑）：本文件两条用例都设
+/// `CELLRIX_HEARTBEAT_TIMEOUT`，但**取值不同**（5 vs 1）。cargo 默认同二进制内**并行跑测试**，
+/// 于是谁后写谁生效 ⇒ 一条用例可能拿着另一条的预算在跑（"看门狗 1 秒"那条会变成 5 秒）。
+/// 规矩：**凡是改 `std::env` 的用例，必须持同一把锁**（本条由
+/// `transport/tests/env_mutating_tests_hold_a_lock.rs` 结构判据守着）。
+static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[tokio::test]
 async fn test_uds_symmetrical_handshake_and_framing() -> Result<(), Box<dyn std::error::Error>> {
+    let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     std::env::set_var("CELLRIX_SOCKET_PERMISSIONS", "0600");
     std::env::set_var("CELLRIX_IDLE_TIMEOUT", "5");
     std::env::set_var("CELLRIX_HEARTBEAT_TIMEOUT", "5");
@@ -80,6 +88,7 @@ async fn test_uds_symmetrical_handshake_and_framing() -> Result<(), Box<dyn std:
 
 #[tokio::test]
 async fn test_cib19_watchdog_self_healing_timeout() -> Result<(), Box<dyn std::error::Error>> {
+    let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     std::env::set_var("CELLRIX_SOCKET_PERMISSIONS", "0600");
     std::env::set_var("CELLRIX_IDLE_TIMEOUT", "5");
     std::env::set_var("CELLRIX_HEARTBEAT_TIMEOUT", "1"); // 1-second watchdog budget
