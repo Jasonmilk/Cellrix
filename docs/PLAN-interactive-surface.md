@@ -2988,6 +2988,7 @@ ui/tests/painters_do_not_read_the_clock.rs          tests=2   自证=有
 |---|---|
 | 单独跑（×6） | 全绿，0.55s |
 | **与另两个 cargo test 并发**（×4） | 全红，10s，pane 输出是**空串** |
+| **`cargo test --all-features` 单条命令**（cargo 内部并行跑各二进制） | **也会红**（2026-12-13 19:0x 实测） |
 | 修①「等 `READY` 再发信号」 | 并发仍红 |
 | 修②「`read` 取代 `sleep 30`」 | 并发仍红（且重试也红） |
 | 修③「换新 pane 重试一次」 | 并发仍红，两次都空串 |
