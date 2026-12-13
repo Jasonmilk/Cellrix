@@ -46,6 +46,8 @@ fn nobody_in_the_paint_layer_reads_the_clock_on_its_own() {
     let root = repo_root();
     let mut files = Vec::new();
     rs_files_under(&root.join("ui/src/widgets"), &mut files);
+    /* 2026-12-13 试扩：`grid.rs` 自述是"two painters"之一 */
+    rs_files_under(&root.join("ui/src/grid.rs"), &mut files);
     // 画家的两个直接入口也一并管住
     for extra in ["ui/src/renderer.rs", "ui/src/grid.rs"] {
         let p = root.join(extra);

@@ -83,7 +83,7 @@ fn range_hits(text: &str) -> Vec<(usize, String)> {
 fn no_byte_slices_on_text_in_production_code() {
     let root = repo_root();
     let mut files = Vec::new();
-    for sub in ["ui/src", "transport/src", "cli/src", "protocol/src", "layout/src", "mock-agent/src"] {
+    for sub in ["ui/src", "transport/src", "cli/src", "protocol/src", "layout/src", "mock-agent/src", "live-agent/src"] {
         rs_files(&root.join(sub), &mut files);
     }
     assert!(!files.is_empty(), "扫描范围为空 ⇒ 判据失效");

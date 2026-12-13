@@ -2773,3 +2773,25 @@ projection_note: 未过滤(empty=0 when_hidden=2)     ← 40×12（Tiny 隐 side
 
 **自己踩的坑（第三次同族）**：注释里写了"星号斜杠 + tests + 星号斜杠"那个组合 ⇒ **块注释提前结束**、
 编译报"expected `;`"。改写措辞后才过——**注释里也不能出现会提前闭合的序列**。
+
+### I.56 三条结构判据的**扫描范围**都有洞；扩到 `live-agent` 后抓到一处**真会 panic 的字节切片**（2026-12-13）
+
+**先量扫描根 vs 仓内 crate**（8 个 crate：cli/layout/live-agent/mock-agent/protocol/transport/ui/web-ui）：
+
+| 判据 | 原扫描集合 | 漏了 |
+|---|---|---|
+| `no_byte_slices_on_text` | ui/transport/cli/protocol/layout/mock-agent 的 `src` | **`live-agent/src`** |
+| `no_vacuous_assertions` | 同上 6 个 crate 的整目录 | **`live-agent`** |
+| `painters_do_not_read_the_clock` | 只 `ui/src/widgets` | **`ui/src/grid.rs`**（自述就是"two painters"之一） |
+
+**扩范围后立刻红**（如实记：这是"接线即红"，但不是"永红"——是可修的真缺陷）：
+`live-agent/src/main.rs` 的会话标签用方括号区间取 `period_id` 的**前 13 个字节**
+（只防越界、不防字符边界）⇒ `period_id` 含非 ASCII 时**一进会话面板就 panic**。已改成按字符取。
+
+**一处被自己否掉的做法**：我先把它加进 `ALLOWED`（理由是"`tail_chars` 作用在 `Vec<char>` 上"），
+随后变异**不再红**——因为 `ALLOWED` 是**按文件**豁免的，**整份文件**从此不受保护。
+⇒ 改回去：`tail_chars` 也换成不用方括号区间的写法，**不开文件豁免**。变异复跑即红（只红在那行代码上）。
+
+**又一个自指**：修完仍红，因为**我解释性注释里照抄了那个写法**（第 4 次）。注释改成描述性措辞后才绿。
+
+**结果**：三条判据范围补齐（`live-agent/src`、`live-agent`、`ui/src/grid.rs`），**90 目标全绿**、警告 0。

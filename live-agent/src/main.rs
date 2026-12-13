@@ -143,7 +143,16 @@ async fn fetch_sessions(endpoint: &str, n: usize) -> Option<Vec<String>> {
         let preview = p.get("preview").and_then(|x| x.as_str()).unwrap_or("");
         let id = p.get("period_id").and_then(|x| x.as_str()).unwrap_or("");
         let job = p.get("job_id").and_then(|x| x.as_str()).unwrap_or("");
-        format!("{} {} → {}", &id[..id.len().min(13)], preview.chars().take(20).collect::<String>(), job)
+        /* **按字符取，不按字节切**（2026-12-13 由 `no_byte_slices_on_text` 扩范围后抓到）：
+         * 旧写法用方括号区间取 `period_id` 的前 13 个**字节**——只防越界、不防字符边界，
+         * `period_id` 若含非 ASCII，一进会话面板就 panic。此前这条判据**没扫 `live-agent/src`**，
+         * 所以看不见。（这段注释也不敢照抄那个写法：判据是文本模式匹配，会匹配到注释自己。） */
+        format!(
+            "{} {} → {}",
+            id.chars().take(13).collect::<String>(),
+            preview.chars().take(20).collect::<String>(),
+            job
+        )
     }).collect())
 }
 
@@ -358,7 +367,11 @@ fn unreachable_notice(streak: u32) -> Option<String> {
 /// 取文本尾部 n 个**字符**（不按字节切，中文安全）。
 fn tail_chars(s: &str, n: usize) -> String {
     let v: Vec<char> = s.chars().collect();
-    v[v.len().saturating_sub(n)..].iter().collect()
+    /* **不用方括号区间**（2026-12-13）：虽然作用在 `Vec<char>` 上、语义没错，但
+     * `no_byte_slices_on_text` 是**文本模式**判据，分不清 `Vec<char>` 与 `str`（所以这里也不照抄那种写法）。
+     * 一旦把本文件加进 ALLOWED，**整份文件**都不再受它保护——扩范围时抓到的那个真实
+     * 字节切片 bug 就再也抓不回来了（实测：加豁免后变异不再红）。所以改写法，不开豁免。 */
+    v.iter().skip(v.len().saturating_sub(n)).collect()
 }
 
 /// 一条 `data: {...}` 行里的 delta（SSE 两种载荷都认：`delta` 与 `think`）。

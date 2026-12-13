@@ -75,7 +75,7 @@ fn vacuous_hits(text: &str) -> Vec<(usize, String)> {
 fn no_vacuous_assertions_in_the_repository() {
     let root = repo_root();
     let mut files = Vec::new();
-    for sub in ["ui", "transport", "cli", "protocol", "layout", "mock-agent"] {
+    for sub in ["ui", "transport", "cli", "protocol", "layout", "mock-agent", "live-agent"] {
         rs_files(&root.join(sub), &mut files);
     }
     assert!(!files.is_empty(), "扫描范围为空 ⇒ 判据失效");
