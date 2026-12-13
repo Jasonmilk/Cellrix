@@ -29,6 +29,10 @@ impl Drop for KillOnDrop {
 }
 
 fn spawn_serve(bind: &str) -> (KillOnDrop, u16, String) {
+    spawn_serve_with(bind, &[])
+}
+
+fn spawn_serve_with(bind: &str, extra: &[&str]) -> (KillOnDrop, u16, String) {
     let bin = env!("CARGO_BIN_EXE_cellrix-cli");
     /* **必须用 `fresh_binary`**（2026-12-12 第四次踩）：`cargo test -p cellrix-cli` 不重建 `mock-agent`，
      * 于是改完夹具跑测试用的还是旧二进制 —— 我的"夹具不自报身份"变异因此报绿。 */
@@ -45,6 +49,7 @@ fn spawn_serve(bind: &str) -> (KillOnDrop, u16, String) {
             "--refresh-ms",
             "500",
         ])
+        .args(extra)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -268,4 +273,26 @@ fn a_bind_without_a_port_says_what_to_write() {
     );
     assert!(!out.status.success(), "缺端口必须失败：{text}");
     assert!(text.contains("host:port"), "失败信息要说出该怎么写：{text}");
+}
+
+/// **视口可配且如实报出**（2026-12-13）：`meta:` 里的 `w/h` 过去是写死的 100×30，
+/// 而 TUI 状态栏用的是**真实终端尺寸** ⇒ 两个面的 `hidden/unbound` 可能不同值（已具名）。
+/// 现在视口是参数，且**读数里报的就是实际用的那组**。
+#[test]
+fn the_viewport_is_a_parameter_and_is_reported_as_used() {
+    let (child, port, _ready) = spawn_serve_with("127.0.0.1:0", &["--width", "40", "--height", "12"]);
+    let state = get(port, "/state");
+    assert!(
+        state.contains("(w=40 h=12)"),
+        "读数必须报出**实际用的**视口（不是写死的 100×30）：{state}"
+    );
+    drop(child);
+
+    let (child2, port2, _r2) = spawn_serve("127.0.0.1:0");
+    let dflt = get(port2, "/state");
+    assert!(
+        dflt.contains("(w=100 h=30)"),
+        "默认值必须仍是 100×30（默认行为不变）：{dflt}"
+    );
+    drop(child2);
 }

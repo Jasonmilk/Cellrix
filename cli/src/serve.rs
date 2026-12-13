@@ -50,14 +50,14 @@ async fn snapshot_once(
 fn readings_line(
     snap: &SemanticSnapshot,
     manifest: &cellrix_protocol::CapabilityManifest,
+    width: u16,
+    height: u16,
 ) -> String {
     let fixture = snap
         .metrics()
         .get("fixture")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    let width = 100u16;
-    let height = 30u16;
     let mut engine = cellrix_layout::LayoutEngine::new();
     let req = cellrix_layout::LayoutRequest {
         snapshot: snap.clone(),
@@ -91,7 +91,12 @@ fn readings_line(
 /// 页面（自刷新，JS 只做 `fetch('/state')` 并把文本**原样**放进 `<pre>`，不在前端重算投影）。
 /// `/state` 的正文（**纯函数**，便于逐字判据）：头一行机器可读 + `meta:` + 投影行。
 /// 投影行**原样**取自 `cellrix_ui::rows()`——不转义、不重排（页面用 `textContent` 赋值）。
-fn state_body(snap: &SemanticSnapshot, manifest: &cellrix_protocol::CapabilityManifest) -> String {
+fn state_body(
+    snap: &SemanticSnapshot,
+    manifest: &cellrix_protocol::CapabilityManifest,
+    width: u16,
+    height: u16,
+) -> String {
     let rows = cellrix_ui::rows(snap);
     let head = format!(
         "status={} epoch={} nodes={} rows={}\n",
@@ -100,7 +105,11 @@ fn state_body(snap: &SemanticSnapshot, manifest: &cellrix_protocol::CapabilityMa
         snap.semantic_tree().len(),
         rows.len()
     );
-    format!("{head}{}{}", readings_line(snap, manifest), rows.join("\n"))
+    format!(
+        "{head}{}{}",
+        readings_line(snap, manifest, width, height),
+        rows.join("\n")
+    )
 }
 
 /// **取一帧花的毫秒数**（2026-12-13）：`/state` 每次都要重连一次 agent，
@@ -190,7 +199,11 @@ async fn handle(
             Ok((snap, manifest)) => (
                 "200 OK",
                 "text/plain; charset=utf-8",
-                format!("{}{}", took_ms_line(t0.elapsed()), state_body(&snap, &manifest)),
+                format!(
+                    "{}{}",
+                    took_ms_line(t0.elapsed()),
+                    state_body(&snap, &manifest, ctx.width, ctx.height)
+                ),
             ),
             /* **缺数据要具名**（同族纪律：不可达不得显示成正常）。 */
             Err(e) => (
@@ -239,6 +252,8 @@ struct Ctx {
     exec: Option<String>,
     socket: Option<std::path::PathBuf>,
     refresh_ms: u64,
+    width: u16,
+    height: u16,
 }
 
 /// 起面。**只允许回环地址**；非回环直接拒（跨机可达就该先有鉴权，那是另一件事）。
@@ -248,6 +263,8 @@ pub async fn serve(
     socket: Option<std::path::PathBuf>,
     bind: &str,
     refresh_ms: u64,
+    width: u16,
+    height: u16,
 ) -> anyhow::Result<()> {
     let host = bind.rsplit_once(':').map(|(h, _)| h).unwrap_or(bind);
     let loopback = host == "127.0.0.1" || host == "localhost" || host == "[::1]";
@@ -269,7 +286,7 @@ pub async fn serve(
     };
     let addr = listener.local_addr()?;
     println!("[serve] 只读界面（半成品）已在 http://{addr}/ · 只绑回环 · 无鉴权 · 无写操作 · 每 {refresh_ms}ms 重取");
-    let ctx = Arc::new(Ctx { mode, exec, socket, refresh_ms });
+    let ctx = Arc::new(Ctx { mode, exec, socket, refresh_ms, width, height });
     loop {
         let (sock, _peer) = listener.accept().await?;
         let ctx = Arc::clone(&ctx);

@@ -611,6 +611,10 @@ enum Command {
         bind: String,
         #[arg(long, default_value = "1000", help = "页面重取间隔（毫秒）")]
         refresh_ms: u64,
+        #[arg(long, default_value = "100", help = "计算布局用的宽度（读数里的 w=）")]
+        width: u16,
+        #[arg(long, default_value = "30", help = "计算布局用的高度（读数里的 h=）")]
+        height: u16,
     },
     /// Test action sending (via connect then send_action)
     Action {
@@ -756,8 +760,8 @@ async fn main() -> anyhow::Result<()> {
             let (manifest, _stream) = transport.connect().await?;
             println!("{:#?}", manifest);
         }
-        Command::Serve { mode, exec, socket, bind, refresh_ms } => {
-            serve::serve(mode, exec, socket, &bind, refresh_ms).await?;
+        Command::Serve { mode, exec, socket, bind, refresh_ms, width, height } => {
+            serve::serve(mode, exec, socket, &bind, refresh_ms, width, height).await?;
             return Ok(());
         }
         Command::Snapshot { mode, exec, socket, width, height, slice_file, slice_clock, html, intent_stream, agui } => {
