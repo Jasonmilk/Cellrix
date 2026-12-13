@@ -3198,3 +3198,27 @@ Usage: cellrix-cli run --mode <MODE>
 
 **生命周期写死**（DS-3 吸收）：S1 判据文件里写明「仅在验证期间有效 · **拆除条件 = S4 或记忆层能提供对话事实源** · 拆除后两面由同一快照渲染」。
 判据同步加严：`临时桥` + `S4` + `拆除` **三个词缺一即红**（没有退出条件的临时等于永久）。
+
+### I.75 TUI 后门清单（只读）：**5 条后门，3 条踩记忆红线**（2026-12-13）
+
+口径：同构 = 「TUI 与 WebUI 只读同一份 `SemanticSnapshot`」⇒ 画在屏上却不在投影里 = 后门。
+逐条 grep 绘制路径读的字段 + 回查 `protocol/src/snapshot.rs`，**每条带 `文件:行`**。
+清单：`docs/observations/2026-12-13/tui-backdoors.md`
+
+| # | 屏上内容 | 字段 | 性质 | 判定 |
+|---|---|---|---|---|
+| 1 | 对话正文 | `state.chat_history()`（`app.rs:1030/1319/1435`） | **记忆** | 后门·红线 |
+| 2 | 最后答复/失败行 | `state.last_response()`（`state.rs:101`、`writers.rs:57/171`、`app.rs:1438`） | **记忆** | 后门·**独立来源**（非派生 ⇒ 堵 1 它仍在） |
+| 3 | 模型私有推理 | `thinking_tail`/`thinking_chunks`（`app.rs:74-77` 定义、`878-894` 写、`1429` 渲） | **记忆** | 后门·红线最重 |
+| 4 | ProveTrack 时间线 | `state.prove_track().entries`（`widgets/prove_track.rs:38-50`） | 行动日志 | 后门·内容合法 |
+| 5 | 错误/连接状态 | `state.error()`（`state.rs:116`、`app.rs:1328/1524/1542`） | 行动日志 | 后门·内容合法 |
+
+**已核对不是后门**：面板/指标/语义树/焦点（走 `state.snapshot()`，`app.rs:1413/1695`）；
+侧栏会话分支（来自快照节点 `sessions.branches`，`app.rs:523-527`）；
+`input_buffer`（**发送后清空**，`handler.rs:118/474`，不缓存上次内容）；
+`chat_scroll`/`think_expanded`/`think_scroll`/`session_sel`/`chat_focused`（下标与开关，不携带事实拷贝）。
+
+**直接回答 owner 的问题**：`protocol/src/snapshot.rs` 里 `chat`/`thinking`/`response` **零命中** ⇒
+投影里没有对话；TUI 能显示是因为 1/2/3 三条后门直读 `state` ⇒ **WebUI 是对的，TUI 是破口**。
+
+**本轮只读**：未改一行绘制代码、未写判据（等 owner 看清单再定 (b)(c)）。
