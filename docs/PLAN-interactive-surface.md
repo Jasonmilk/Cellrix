@@ -2572,3 +2572,21 @@ cargo test -p cellrix-transport --lib config    # 17 条测试全绿——它们
 ⇒ 与 4.11.9·订正 同一族：**判据会读到自己写下的词**；一遍就绿反而可疑。
 
 **边界**：未改任何编排（`tools/gates.sh` 与各仓 CI 原样）；扇出数/分组策略属 **②**，本轮只给读数。
+
+### I.47 「起不来」要说清是**哪个程序**（2026-12-12 · 错误只说症状的第四例）
+
+按 §四 继续扫"错误只说症状"这一族，本轮落点在 **CLI 的输入边界**：
+
+| 输入 | 修前 | 修后 |
+|---|---|---|
+| `--exec /nonexistent/agent` | `Error: I/O error: No such file or directory (os error 2)` —— **命令名一个字都没有** | `I/O error: 起不了子进程 `/nonexistent/agent`：No such file or directory…（检查 --exec 指的程序是否存在、是否可执行；子进程 stderr 落在 /tmp/cellrix-agent-stderr.log）` |
+| `--exec` 缺（stdio 模式） | `--exec required for stdio mode` | 未改（已具名那缺哪个参数） |
+| `--socket` 缺（uds 模式） | `--socket required for uds mode` | 未改（同上） |
+
+**判据两向**（`cli/tests/missing_agent_says_which_program.rs`，纯净单元：起子进程一次、无端口/pty/进程级 env）
+- 指向不存在的程序 ⇒ 失败信息含**该程序路径** **且**含 `--exec`（可行动）；
+- 指向可用程序 ⇒ 仍正常出 `=== Snapshot ===`（包装没把正常路弄坏）。
+
+变异真跑：退回只透 OS 错 ⇒ 红（原文 `I/O error: No such file or directory (os error 2)`）。
+
+**同族已有四例**（都在本卷）：`[action:no-id]` 未派发 · `UNREACHABLE` 具名 · `host:port` 提示 · 本条。

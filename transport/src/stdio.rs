@@ -54,7 +54,21 @@ impl StdioTransport {
              * ⇒ 画面错乱（人能看到的每一个字都该由渲染器画）。改成写文件：诊断不丢，屏幕不脏。 */
             .stderr(agent_stderr_sink())
             .kill_on_drop(true)
-            .spawn()?;
+            .spawn()
+            /* **起不来要说清是"哪个程序"起不来**（2026-12-12 实测）：原来只透出
+             * `I/O error: No such file or directory (os error 2)` —— 用户刚敲的命令名
+             * 在信息里一个字都没有，等于让他自己猜哪个参数写错了。
+             * 现在：带上**命令原文**与"子进程 stderr 落在哪"，便于一眼对出笔误。 */
+            .map_err(|e| {
+                TransportError::Io(std::io::Error::new(
+                    e.kind(),
+                    format!(
+                        "起不了子进程 `{command}`：{e}（检查 --exec 指的程序是否存在、是否可执行；\
+                         子进程 stderr 落在 {}）",
+                        agent_stderr_path().display()
+                    ),
+                ))
+            })?;
         Ok(Self {
             stdin: None,
             child: Some(child),
