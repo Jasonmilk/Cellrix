@@ -119,6 +119,17 @@ fn the_state_route_serves_the_same_rows_as_the_grid_and_nothing_else() {
     assert!(page.contains("fetch('/state'"), "页面只拉 /state，不在前端重算投影");
 
     let state = get(port, "/state");
+    /* **新鲜度可观测**（2026-12-13）：没有这个数，"页面卡"与"上游慢"分不开。 */
+    let took = state
+        .lines()
+        .find(|l| l.starts_with("took_ms="))
+        .unwrap_or_else(|| panic!("必须报 took_ms（一帧花了多久）：{state}"));
+    let ms: u128 = took
+        .trim_start_matches("took_ms=")
+        .trim()
+        .parse()
+        .unwrap_or_else(|_| panic!("took_ms 必须是数字：{took}"));
+    assert!(ms < 60_000, "took_ms 应当是毫秒数（实得 {ms}）：{state}");
     assert!(state.contains("status=ready"), "要带一行机器可读头：{state}");
     /* 读数原语与 TUI **同一批函数**：`mock-agent` 必须自报夹具身份（否则 `[src:…]` 会说 live）。 */
     assert!(

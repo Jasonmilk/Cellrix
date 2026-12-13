@@ -103,6 +103,12 @@ fn state_body(snap: &SemanticSnapshot, manifest: &cellrix_protocol::CapabilityMa
     format!("{head}{}{}", readings_line(snap, manifest), rows.join("\n"))
 }
 
+/// **取一帧花的毫秒数**（2026-12-13）：`/state` 每次都要重连一次 agent，
+/// 慢的时候用户应当**看得见**——否则"页面卡"与"上游慢"无法区分（本卷反复的那族）。
+fn took_ms_line(took: std::time::Duration) -> String {
+    format!("took_ms={}\n", took.as_millis())
+}
+
 fn page(refresh_ms: u64) -> String {
     format!(
         "<!doctype html><meta charset=utf-8><title>Cellrix · 只读 · 半成品</title>\
@@ -178,15 +184,25 @@ async fn handle(
     let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
     let (status, ctype, body) = match path.split('?').next().unwrap_or("/") {
         "/" => ("200 OK", "text/html; charset=utf-8", page(ctx.refresh_ms)),
-        "/state" => match snapshot_once(&ctx.mode, ctx.exec.clone(), ctx.socket.clone()).await {
-            Ok((snap, manifest)) => ("200 OK", "text/plain; charset=utf-8", state_body(&snap, &manifest)),
+        "/state" => {
+            let t0 = std::time::Instant::now();
+            match snapshot_once(&ctx.mode, ctx.exec.clone(), ctx.socket.clone()).await {
+            Ok((snap, manifest)) => (
+                "200 OK",
+                "text/plain; charset=utf-8",
+                format!("{}{}", took_ms_line(t0.elapsed()), state_body(&snap, &manifest)),
+            ),
             /* **缺数据要具名**（同族纪律：不可达不得显示成正常）。 */
             Err(e) => (
                 "200 OK",
                 "text/plain; charset=utf-8",
-                format!("UNREACHABLE: {e}\n（本页只读·半成品；agent 未连上时不显示任何伪造内容）"),
+                format!(
+                    "{}UNREACHABLE: {e}\n（本页只读·半成品；agent 未连上时不显示任何伪造内容）",
+                    took_ms_line(t0.elapsed())
+                ),
             ),
-        },
+            }
+        }
         _ => ("404 Not Found", "text/plain; charset=utf-8", "只有 / 与 /state\n".to_string()),
     };
     let body = esc_free(body, ctype);

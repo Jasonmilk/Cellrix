@@ -2590,3 +2590,23 @@ cargo test -p cellrix-transport --lib config    # 17 条测试全绿——它们
 变异真跑：退回只透 OS 错 ⇒ 红（原文 `I/O error: No such file or directory (os error 2)`）。
 
 **同族已有四例**（都在本卷）：`[action:no-id]` 未派发 · `UNREACHABLE` 具名 · `host:port` 提示 · 本条。
+
+### I.48 `/state` 报「一帧花了多久」；并如实标注一条**测不出来的量**（2026-12-13）
+
+只读面每次请求都要**重连一次 agent**，慢的时候用户应当**看得见**——否则"页面卡"与"上游慢"分不开
+（本卷反复的那族：状态必须可见）。
+
+```
+took_ms=3
+status=ready epoch=0 nodes=5 rows=6
+meta: fixture=true hidden=0 dead=0 unbound=0 no_action=0 undeclared=0 (w=100 h=30)
+…
+UNREACHABLE 那一支也带 took_ms（失败也要报花了多久）
+```
+
+**判据**：`/state` 的首行必须是 `took_ms=<数字>`（不是就 panic 并打印全文）；`ms < 60_000` 作为量级粗检。
+
+**变异真跑**：不报 `took_ms` ⇒ 红。
+**变异没红（如实记）**：把 `as_millis()` 换成 `as_secs()` ⇒ **仍绿**——快的请求里 `0ms` 与 `0s`
+数值相同，量级检查区分不出单位。⇒ **具名局限**：`took_ms` 的**单位**只有量级粗检（>60s 才可疑），
+没有可红的单位判据；要真判单位，得造一个**确定慢**的假上游（属另一步，未做）。
