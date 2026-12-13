@@ -2864,3 +2864,25 @@ ui/tests/painters_do_not_read_the_clock.rs          tests=2   自证=有
 
 **口径提醒（写进表里，防止读成"全覆盖"）**：这张表只覆盖**结构判据**（读源码的那种）；
 `tools/*.js|py` 的门工具不在表内——它们各有 `--selftest` 或内置判据，属另一栏，**本表不替它们背书**。
+
+### I.61 `tools/*` 清点（44 个）+ 给唯一“无自测的 CI 硬门”补上自测（2026-12-13）
+
+**清点（一次性探针，生成式，不手写状态表）**：`tools/` 下 44 个条目；其中
+`--selftest` 只有 **3** 个（`gate_inventory_check.js` · `surface-count.js` · `version_matrix_check.js`）；
+“可红但无自测” 13 个；“CI/gates/登记三处都没提到” 10 个。
+
+**口径提醒（防止把表读成“13 个洞”）**：多数“可红无自测”的是**一次性探针/变异工具**
+（`cellrix_mutants.py` · `web_removal_probe.js` · `check_upstream.sh` …），它们**本来就该能红**，
+不是门；真值得补自测的是**挂着 CI 红门却没有自测**的那一类 —— 本轮只有**一个**：`warnings_gate.py`。
+
+**补了什么**：把分类抽成纯函数 `classify(stdout, root)`；加 `--selftest`（喂两行合成 `compiler-message`：
+一条本仓路径、一条 registry 路径），断言前者进“本仓”、后者只进“外部”；CI 步骤**先跑自测**再判。
+
+**变异真跑**
+- 不按路径过滤（外部警告算本仓）⇒ **RED**（本仓 2 / 外部 0）；
+- **去掉 `reason` 过滤** ⇒ **RED**（本仓 2 / 外部 1）——为此夹具里放了一条**人工构造**的
+  “非 compiler-message 却带 `message.level=warning`”的行（cargo 今天不这么发，但“别的 reason 也带 message”
+  正是该滤的；这条只测过滤器，不是预建机制）。
+
+**仍具名（不修）**：其余 12 个“可红无自测”里，`agui_conformance.js` / `l2_*` / `d1_d2_check.js` 等
+**未挂任何编排**，属“工具在、没人跑”——清理或接线要 owner 裁（②），本轮只登记。

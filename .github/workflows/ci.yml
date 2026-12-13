@@ -68,7 +68,10 @@ jobs:
         #   `cargo build` 的 stderr 里混着**依赖**与 build script 的警告——macOS 上一条都没有，
         #   Linux CI 上却是另一组依赖被编译 ⇒ 同一个 grep 两边结论不同，会把"环境差异"读成"代码退化"。
         #   只判**本工作区**的 compiler-message；依赖警告只报数。
-        run: python3 tools/warnings_gate.py --verbose
+        # 先跑**门自己的自测**（2026-12-13）：门自己烂了与"代码干净"在输出上同形。
+        run: |
+          python3 tools/warnings_gate.py --selftest || exit 1
+          python3 tools/warnings_gate.py --verbose
       - name: P0.5 · 双 renderer 一 core 一 hash（判红：grid diff 非空 / 注入时钟抓不到）
         run: cargo test -p cellrix-ui --lib grid -- --nocapture
       - name: P0.5 · &mut self 驻留（判红：同一 renderer 两次渲染网格不同）
