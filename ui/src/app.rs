@@ -520,27 +520,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
 }
 
 /// **按断点裁剪 manifest 的 grid**（附录 Q）：只去掉"该档不出现"的行，其它原样。
-fn adapt_manifest(
-    m: &cellrix_protocol::CapabilityManifest,
-    hidden: &[&str],
-) -> cellrix_protocol::CapabilityManifest {
-    let mut out = m.clone();
-    if hidden.is_empty() {
-        return out;
-    }
-    if let Some(h) = out.layout_hints.as_mut() {
-        if let Some(g) = h.grid.as_mut() {
-            g.rows.retain(|r| !hidden.contains(&r.id.as_str()));
-            // 嵌套列同样处理（sidebar 在 middle 的 columns 里）
-            for row in g.rows.iter_mut() {
-                row.columns.retain(|c| !hidden.contains(&c.id.as_str()));
-            }
-        }
-    }
-    out
-}
-
-    /// 侧栏会话条数（来自快照节点 `sessions` 的 `branches`；没有 ⇒ 0）。
+/// 侧栏会话条数（来自快照节点 `sessions` 的 `branches`；没有 ⇒ 0）。
     fn session_count(&self) -> usize {
         self.state
             .snapshot()
@@ -1462,7 +1442,7 @@ fn adapt_manifest(
                      * 不写第二套布局；被去掉的 zone 由状态栏报数（隐藏可数）。 */
                     self.renderer.session_sel = self.session_sel;
                     let hidden: &[&str] = &frame_hidden;
-                    let manifest = Self::adapt_manifest(&self.manifest, hidden);
+                    let manifest = crate::presentation::adapt_manifest(&self.manifest, hidden);
                     self.current_width = main_area.width;
                     self.current_height = main_area.height;
                     #[cfg(test)]

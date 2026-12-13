@@ -222,6 +222,32 @@ pub fn hidden_zones(bp: Breakpoint) -> &'static [&'static str] {
 /// **实际隐藏的 zone**（2026-12-10 · 附录 P 硬约束 ⑥「可取回」）：
 /// `force_all` = 用户显式要求"全都要" ⇒ **不隐藏任何区**（小屏也不隐藏）。
 /// 这是"隐藏必须可取回"的**可执行形态**：隐藏是默认决策，取回是显式动作。
+/// **按断点裁剪 manifest 的 grid**（2026-12-13 从 `app.rs` 搬来）：只去掉"该档不出现"的行，
+/// 其它原样；`columns`（如 `sidebar` 在 `middle` 里）同样处理。
+///
+/// 为什么搬家：这条规则过去只活在 **TUI 的绘制路径**里 ⇒ 别的消费者（例如只读面的 `meta:` 读数）
+/// 要么复制一份（第二实现），要么永远看不到断点效果。搬成 `presentation` 的纯函数后，
+/// **TUI 与只读面用同一份**。
+pub fn adapt_manifest(
+    m: &cellrix_protocol::CapabilityManifest,
+    hidden: &[&str],
+) -> cellrix_protocol::CapabilityManifest {
+    let mut out = m.clone();
+    if hidden.is_empty() {
+        return out;
+    }
+    if let Some(h) = out.layout_hints.as_mut() {
+        if let Some(g) = h.grid.as_mut() {
+            g.rows.retain(|r| !hidden.contains(&r.id.as_str()));
+            // 嵌套列同样处理（sidebar 在 middle 的 columns 里）
+            for row in g.rows.iter_mut() {
+                row.columns.retain(|c| !hidden.contains(&c.id.as_str()));
+            }
+        }
+    }
+    out
+}
+
 pub fn effective_hidden(bp: Breakpoint, force_all: bool) -> &'static [&'static str] {
     if force_all {
         &[]

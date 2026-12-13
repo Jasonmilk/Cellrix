@@ -286,6 +286,19 @@ fn the_viewport_is_a_parameter_and_is_reported_as_used() {
         state.contains("(w=40 h=12)"),
         "读数必须报出**实际用的**视口（不是写死的 100×30）：{state}"
     );
+    /* **视口真的驱动读数**（2026-12-13）：窄高把断点压到 Tiny（隐 sidebar+trajectory），
+     * 夹具里绑到这两个区的节点就变成"落空" ⇒ `unbound` 必须 > 0。
+     * 反样本：两个视口给出同一组数 ⇒ 说明断点裁剪没接进来（I.49 那一格就是这么发现数不随视口变的）。 */
+    let unbound_narrow = state
+        .lines()
+        .find_map(|l| l.split("unbound=").nth(1))
+        .and_then(|r| r.split_whitespace().next())
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or_else(|| panic!("读数里必须有 unbound=：{state}"));
+    assert!(
+        unbound_narrow > 0,
+        "窄视口必须让读数跟着变（断点裁剪进同一条路）：unbound={unbound_narrow}，全文：{state}"
+    );
     drop(child);
 
     let (child2, port2, _r2) = spawn_serve("127.0.0.1:0");
@@ -293,6 +306,10 @@ fn the_viewport_is_a_parameter_and_is_reported_as_used() {
     assert!(
         dflt.contains("(w=100 h=30)"),
         "默认值必须仍是 100×30（默认行为不变）：{dflt}"
+    );
+    assert!(
+        dflt.contains("unbound=0"),
+        "宽视口下夹具没有落空（与窄视口形成对照）：{dflt}"
     );
     drop(child2);
 }

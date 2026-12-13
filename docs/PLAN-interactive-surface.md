@@ -2645,3 +2645,27 @@ UNREACHABLE 那一支也带 took_ms（失败也要报花了多久）
 
 **纪律**（记进交接件时用）：**改公共签名后，`--test <单个目标>` 不足以证明"编得过"**——
 被跳过的还有 bin/lib 的单元测试；至少要加一次 `cargo test -p <crate> --bins`（或直接全量）。
+
+### I.50 断点裁剪搬进 `presentation`：TUI 与只读面**同一份**，三数终于随视口变（2026-12-13）
+
+I.49 量出"`hidden/dead/unbound` 与视口无关"，根因是**断点裁剪只活在 TUI 绘制路径**
+（`app.rs::adapt_manifest`）。本轮把它搬成 `presentation::adapt_manifest`（纯函数），TUI 与只读面共用：
+
+- `app.rs` 的调用点改成 `crate::presentation::adapt_manifest(...)`（**行为不变**）；
+- `serve` 的读数先按本视口 `breakpoint(...)`+`effective_hidden(...)` 裁剪 manifest，再算布局。
+
+**读数（同一夹具，两个视口）**
+
+```
+--width 40 --height 12   ⇒  meta: … hidden=0 dead=0 unbound=3 … (w=40 h=12)   ← Tiny 档隐 sidebar+trajectory
+默认 100×30              ⇒  meta: … hidden=0 dead=0 unbound=0 … (w=100 h=30)
+```
+
+**判据**（`serve_is_loopback_read_only.rs::the_viewport_is_a_parameter_and_is_reported_as_used`）
+- 窄视口 ⇒ `meta:` 报 `(w=40 h=12)` **且** `unbound > 0`（视口真的驱动读数）；
+- 宽视口 ⇒ 报 `(w=100 h=30)` **且** `unbound=0`（与窄视口形成对照）。
+
+变异真跑：`adapted = manifest.clone()`（不按视口裁剪）⇒ **红**（原文 `unbound=0`）。
+
+⇒ 至此 I.44 那条具名局限**收口**：不是"两个面可能算出不同值"，而是"曾经有一个面看不到断点效果"；
+现在两侧同一份函数、同一组数。

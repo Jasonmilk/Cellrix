@@ -58,10 +58,16 @@ fn readings_line(
         .get("fixture")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
+    /* **与 TUI 用同一份断点裁剪**（2026-12-13）：过去这里把**原始 manifest** 交给引擎
+     * ⇒ `hidden/unbound` 与视口无关（实测：40×12 与 100×30 逐项相同）。现在先按本视口的断点
+     * 把该档不出现的区去掉（`presentation::adapt_manifest`，与 TUI 绘制路径同一个函数）。 */
+    let bp = cellrix_ui::presentation::breakpoint(width, height);
+    let hidden = cellrix_ui::presentation::effective_hidden(bp, false);
+    let adapted = cellrix_ui::presentation::adapt_manifest(manifest, hidden);
     let mut engine = cellrix_layout::LayoutEngine::new();
     let req = cellrix_layout::LayoutRequest {
         snapshot: snap.clone(),
-        manifest: Some(manifest.clone()),
+        manifest: Some(adapted),
         terminal_width: width,
         terminal_height: height,
         zen_focus_node_id: None,
