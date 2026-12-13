@@ -60,11 +60,22 @@ fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// 把 `#[cfg(test)]` 之后的内容切掉：测里切字符串不面向用户。
+/// 取"生产部分"：在**行首**出现的第一个 `#[cfg(test)]` 处截断。
+///
+/// **2026-12-13 修的假绿**：原实现用 `text.find("#[cfg(test)]")`——只要标记**在注释或字符串里**
+/// 先出现一次（本仓实测有 2 个源文件如此：`protocol/src/intent.rs` 的 `//!` 说明、
+/// `transport/src/logging.rs` 的行注释），整份文件后面的**生产代码就被静默跳过**，
+/// 判据看起来在跑、其实没看那些行（"匹配不到东西 ⇒ 恒绿"）。
+/// 现在只认**行首**（允许前导空白）的那个标记。
 fn production_part(text: &str) -> &str {
-    match text.find("#[cfg(test)]") {
-        Some(i) => &text[..i],
-        None => text,
+    let mut offset = 0usize;
+    for line in text.split_inclusive('\n') {
+        if line.trim_start().starts_with("#[cfg(test)]") {
+            return text.get(..offset).unwrap_or(text);
+        }
+        offset += line.len();
     }
+    text
 }
 
 fn range_hits(text: &str) -> Vec<(usize, String)> {
@@ -133,4 +144,25 @@ fn the_range_checker_flags_what_it_claims_to_flag() {
     assert_eq!(range_hits("let a = &data[..];").len(), 1, "整段也算区间 ⇒ 由 ALLOWED 按文件豁免");
     assert_eq!(range_hits("let b = v[0];").len(), 0);
     assert_eq!(range_hits("// &s[..8] 只是注释").len(), 0);
+}
+
+/// **切分器自证**（2026-12-13）：只认**行首**的 `#[cfg(test)]`。
+/// 反样本：标记写在注释里时**不得**截断（否则整份文件的生产代码被静默跳过 ⇒ 假绿）。
+#[test]
+fn the_production_splitter_only_cuts_at_a_real_module_marker() {
+    let real = "fn prod() {}\n#[cfg(test)]\nmod tests { fn t() {} }\n";
+    assert_eq!(production_part(real), "fn prod() {}\n", "行首标记处应截断");
+
+    let indented = "fn prod() {}\n    #[cfg(test)]\n    mod tests {}\n";
+    assert_eq!(production_part(indented), "fn prod() {}\n", "带缩进的标记也算（模块里常见）");
+
+    let in_comment = "//! 说明：测试代码在 `#[cfg(test)]` 之后\nfn prod() { let x = &s[..8]; }\n";
+    assert_eq!(
+        production_part(in_comment),
+        in_comment,
+        "注释里出现的标记**不得**截断——否则后面的生产代码不再被检查（本轮实测有 2 个源文件踩这个）"
+    );
+
+    let none = "fn prod() {}\n";
+    assert_eq!(production_part(none), none, "没有标记 ⇒ 全文都是生产部分");
 }
