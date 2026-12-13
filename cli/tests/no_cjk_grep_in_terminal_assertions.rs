@@ -20,6 +20,24 @@ fn has_cjk(s: &str) -> bool {
     s.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c))
 }
 
+/// **纯检测器**（2026-12-13 抽出，便于自证）：某文件里哪些行出现了 `contains("…中文…")`。
+///
+/// 只认 `contains("` 后面那一段字面量——**断言失败时打印的消息不受限**（它们不是判据输入），
+/// 所以 `assert!(ok, "屏上：账本")` 不算命中；而 `assert!(bar.contains("账本"))` 算。
+fn cjk_search_lines(text: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let hit = line
+            .split("contains(\"")
+            .skip(1)
+            .any(|rest| rest.split('"').next().map(has_cjk).unwrap_or(false));
+        if hit {
+            out.push(i + 1);
+        }
+    }
+    out
+}
+
 #[test]
 fn terminal_assertions_do_not_search_for_chinese_in_raw_bytes() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
@@ -40,18 +58,29 @@ fn terminal_assertions_do_not_search_for_chinese_in_raw_bytes() {
         if !text.contains("spawn_isolated") && !text.contains("cellrix_transport::pty") {
             continue;
         }
-        for (i, line) in text.lines().enumerate() {
-            let hit = line
-                .split("contains(\"")
-                .skip(1)
-                .any(|rest| rest.split('"').next().map(has_cjk).unwrap_or(false));
-            if hit {
-                offenders.push(format!("{name}:{}", i + 1));
-            }
+        for line_no in cjk_search_lines(&text) {
+            offenders.push(format!("{name}:{line_no}"));
         }
     }
     assert!(
         offenders.is_empty(),
         "端到端判据里出现 CJK 搜索（字节流会被逐格光标移动切开）：{offenders:?}"
+    );
+}
+
+/// **反样本常驻**（2026-12-13）：检测器必须真的会响，也必须**不误伤**。
+/// 之前只有一条"扫全仓"的用例 ⇒ 判据自己烂了没人知道（清点表里它是唯一没有自证的一条）。
+#[test]
+fn the_cjk_detector_flags_searches_and_spares_messages() {
+    assert_eq!(cjk_search_lines("assert!(bar.contains(\"账本\"));"), vec![1], "中文搜索必须命中");
+    assert!(cjk_search_lines("assert!(out.contains(\"[src:live]\"));").is_empty(), "ASCII 标记不得命中");
+    assert!(
+        cjk_search_lines("assert!(ok, \"屏上为：账本\");").is_empty(),
+        "断言失败时打印的消息**不是判据输入**，不得命中（否则门会误伤、误伤就没人守）"
+    );
+    assert_eq!(
+        cjk_search_lines("let a = 1;\nassert!(x.contains(\"中文\"));"),
+        vec![2],
+        "行号必须如实（便于定位）"
     );
 }

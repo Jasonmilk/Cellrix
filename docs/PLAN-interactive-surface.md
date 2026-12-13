@@ -2839,3 +2839,28 @@ I.56 把三条判据的范围补上了，但它们仍是**手写清单**——�
 | `needs_lock(tests, writes_env)` | 1 条 ⇒ 不要求；≥2 条且改 env ⇒ 要求；不改 env ⇒ 不要求 | 单条也要锁 ⇒ **红** |
 
 ⇒ 三条变异各自只打一个部件，红的位置正好在对应自证上（不是"一起红、不知道哪坏了"）。
+
+### I.60 判据自证**清点表**：5 条结构判据，0 条缺自证（2026-12-13）
+
+三天里"判据自己烂了"踩过一串（恒红/假红/假指控/错位/空转/自指/覆盖洞）。收口时把它们压成**一张可复跑的表**：
+
+**生成方式**（一次性探针，不新增常驻仪器）：扫 `*/tests/*.rs`，取"读源码目录 + 对 offenders 断言"的文件；
+自证判据 = 有第二条用例且**调用纯检测器**或**名字里带 check/catches/splitter/detector**。
+
+```
+cli/tests/no_byte_slices_on_text.rs                 tests=3   自证=有
+cli/tests/no_cjk_grep_in_terminal_assertions.rs     tests=2   自证=有   ← 本轮补的
+cli/tests/no_vacuous_assertions.rs                  tests=2   自证=有
+transport/tests/env_mutating_tests_hold_a_lock.rs   tests=10  自证=有
+ui/tests/painters_do_not_read_the_clock.rs          tests=2   自证=有
+合计 5 条 · 无自证 0 条
+```
+
+**本轮补的那一条**：`no_cjk_grep_in_terminal_assertions` 原先**只有"扫全仓"一条用例**（判据自己烂了没人知道）。
+把行级检测抽成纯函数 `cjk_search_lines()`，配三向自证：
+中文搜索 ⇒ 命中；ASCII 标记 ⇒ **不**命中；**断言失败时打印的消息 ⇒ 不命中**（消息不是判据输入，误伤会让门没人守）。
+
+变异真跑：检测器**永不命中** ⇒ 红；**恒命中** ⇒ 红（且真判据也红：ASCII 标记被误伤）。
+
+**口径提醒（写进表里，防止读成"全覆盖"）**：这张表只覆盖**结构判据**（读源码的那种）；
+`tools/*.js|py` 的门工具不在表内——它们各有 `--selftest` 或内置判据，属另一栏，**本表不替它们背书**。
