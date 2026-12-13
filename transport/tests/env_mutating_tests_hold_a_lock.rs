@@ -111,6 +111,13 @@ fn test_bodies(src: &str) -> Vec<String> {
     out
 }
 
+/// **一条规则，两问**（2026-12-13 抽成纯函数便于自证）：
+/// 这个文件**需要**持锁吗？—— 只有"同二进制里有 ≥2 条用例"时，并行互改环境才可能发生。
+/// 单条用例的文件（如 `live-agent/tests/bridge_roundtrip.rs`）不要求锁。
+fn needs_lock(test_count: usize, writes_env: bool) -> bool {
+    writes_env && test_count >= 2
+}
+
 #[test]
 fn every_file_that_sets_process_env_holds_one_lock() {
     let root = repo_root();
@@ -171,7 +178,7 @@ fn every_file_that_sets_process_env_holds_one_lock() {
             }
             /* 只有**同二进制里有 ≥2 条用例**时才存在并行互改；单条用例的文件不要求锁。 */
             let test_count = code.matches("#[test]").count() + code.matches("#[tokio::test]").count();
-            if test_count < 2 {
+            if !needs_lock(test_count, true) {
                 continue;
             }
             let has_lock_decl = code.contains("Mutex::new(())");
@@ -195,4 +202,53 @@ fn every_file_that_sets_process_env_holds_one_lock() {
         "并行时互相改进程级 env 的用例必须持同一把锁：\n{}",
         problems.join("\n")
     );
+}
+
+/* ── **自证：切分器与阈值都真的会响**（2026-12-13） ──
+ *
+ * 三个部件各要一个"应该抓 / 应该不抓"的样本对，否则判据自己烂了没人知道：
+ *   ① `strip_comments`：注释里的 `std::env::set_var` 不算；
+ *   ② `test_bodies`：能把每条用例体切出来（用于"这条用例有没有持锁"）；
+ *   ③ `needs_lock`：单条用例的文件不要求锁（`bridge_roundtrip` 就是这种）。
+ */
+
+#[test]
+fn the_splitter_ignores_what_is_only_mentioned_in_comments() {
+    let line_comment = "// 这里提到 std::env::set_var 只是说明\nfn f() {}\n";
+    assert!(
+        !strip_comments(line_comment).contains("std::env::set_var"),
+        "行注释里的提及不得被当成\"用了它\""
+    );
+    let block_comment = "/* 说明：std::env::set_var 会让用例互相改环境 */\nfn f() {}\n";
+    assert!(
+        !strip_comments(block_comment).contains("std::env::set_var"),
+        "块注释同理（2026-12-13 实测就在这上面错过一次）"
+    );
+    let real = "fn f() { std::env::set_var(\"A\", \"1\"); }\n";
+    assert!(
+        strip_comments(real).contains("std::env::set_var"),
+        "真正的调用不得被吃掉"
+    );
+}
+
+#[test]
+fn the_body_splitter_finds_each_test_and_their_env_writes() {
+    let src = "\
+#[test]\nfn a() {\n    std::env::set_var(\"A\", \"1\");\n    let _g = LOCK.lock();\n}\n\
+#[test]\nfn b() {\n    std::env::set_var(\"A\", \"2\");\n}\n";
+    let bodies = test_bodies(src);
+    assert_eq!(bodies.len(), 2, "两条用例都要切出来：{bodies:?}");
+    assert!(bodies[0].contains(".lock()"), "第一条持锁了：{:?}", bodies[0]);
+    assert!(
+        !bodies[1].contains(".lock()"),
+        "第二条没持锁 —— 判据必须看得到这一点：{:?}",
+        bodies[1]
+    );
+}
+
+#[test]
+fn a_file_with_a_single_test_is_not_required_to_lock() {
+    assert!(!needs_lock(1, true), "单条用例没有并行同伴 ⇒ 不要求锁");
+    assert!(needs_lock(2, true), "≥2 条且改 env ⇒ 要求锁");
+    assert!(!needs_lock(2, false), "不改 env ⇒ 不要求锁（否则会逼人加无用的锁）");
 }
