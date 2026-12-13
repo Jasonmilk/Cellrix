@@ -3142,3 +3142,31 @@ Usage: cellrix-cli run --mode <MODE>
 
 **下一步（等 owner 一句"点亮"或"先看契约"）**：实现 `--serve-port` + `GET /chat`，然后按上表逐条点亮；
 点亮时每条都要配一次**变异真跑**（例如：面直接读 `SemanticSnapshot` 而不是 `chat_history` ⇒ C1 红）。
+
+### I.73 S1 补了"临时桥"判据 + S4 一页纸（**仍未点亮**）（2026-12-13）
+
+吸收 DS 的两条建议（补标注判据、列 S4 一页纸），**暂不点亮**：边界写着"新增监听面须 owner 签"，
+而 owner 的批准是"先写判据再裁"，不是"直接实现"。
+
+**① 临时桥判据** `cli/tests/s1_is_labelled_a_temporary_bridge.rs`（两段，缺一即红）
+1. S1 判据文件本身必须同时含「临时桥」与「S4」（意图与判据同址，不靠口头约定）；
+2. **任何 `cli/src` 下出现 `serve-port` 的文件**也必须带这两个词 ⇒ 实现落地那一刻自动被管，不靠人记得。
+
+判据自身也走了一次红→绿：先写判据 ⇒ S1 判据文件缺标记 ⇒ **红**；补上"地位：临时桥 / 长期方向 S4"段 ⇒ 绿。
+
+**变异真跑**
+- `cli/src` 放一个带 `serve-port` 却不带标记的文件 ⇒ **红**，点名 `cli/src/probe_face.rs`；
+- 把判据文件里的两个词**全部**替换掉 ⇒ **红**。
+  **自曝**：这条变异我第一次只改了标题两处，文件里另有 5 处 `S4` 仍在 ⇒ 判据绿。
+  **"变异没生效 ⇒ 假绿"今天第 6 次**；改成"统计出现次数后全部清掉"才真红。
+
+**② S4 一页纸** `docs/decisions/S4-conversation-into-protocol.md`（不改代码、不改协议）
+按实测写清四处改动面：
+- 协议字段：不放 `SemanticNode`（那是面板），新增顶层 `conversation: Vec<ChatEntry>`，`#[serde(default)]`；
+- anaphase 投影源：`ci144/mod.rs:239 project_snapshot()` + `projection_now()`（`mod.rs:398`）同步，
+  调用者 `main.rs:1203/1205`；**且要确认 `AgentSnapshot` 今天是否保留完整对话**（否则 S4 还要求 anaphase 保留对话）；
+- 版本协商：`SAP_VERSION`（`protocol/src/sap.rs:18`）是二进制分帧用，**与字段无关**；真正的版本锚是
+  anaphase 的 vendored pin 注释（`cellrix-protocol @ 21d13d4`）⇒ S4 必须升 pin，并补一条"新旧形状互读"判据；
+- 两面一致性：S1 的 C1 判据**跨阶段复用**（事实源从 `chat_history` 换成快照字段），这正是 S4 的好处。
+
+**还需 owner 两句**（写在那一页纸第 6 节）：① loopback 面是否算"开面"（豁免确认）；② 顺序 `先 S1 后 S4` 还是 `直接 S4`。
