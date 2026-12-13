@@ -2633,3 +2633,15 @@ UNREACHABLE 那一支也带 took_ms（失败也要报花了多久）
 
 **同样如实记**：把视口参数喂进 `state_body` 的两条变异都红在同一句上，所以本判据**只证"报的是实参数"**，
 **不能**证明"布局真的按该视口算"（那要靠上面的计数差异，而计数差异今天不存在）。
+
+#### I.49·附：一次"只跑了集成目标"漏掉的编译错（2026-12-13）
+
+改 `state_body` 签名后，我只跑了 `cargo test -p cellrix-cli --test serve_is_loopback_read_only`（集成目标）
+⇒ **bin 内的单元测试**（`serve.rs` 的 `mod tests`）没被编译，里面还有一个两参数的旧调用。
+推到 CI 前没发现，`cargo test --all-features` 一跑就 `E0061`。
+
+修：那一处补成 `state_body(&snap, &manifest, 100, 30)`；随后 `cargo test -p cellrix-cli --bins` 4 绿、
+全量 89 目标全绿。
+
+**纪律**（记进交接件时用）：**改公共签名后，`--test <单个目标>` 不足以证明"编得过"**——
+被跳过的还有 bin/lib 的单元测试；至少要加一次 `cargo test -p <crate> --bins`（或直接全量）。

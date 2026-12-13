@@ -319,7 +319,7 @@ mod tests {
             actions: vec![],
             layout_hints: None,
         };
-        let body = state_body(&snap, &manifest);
+        let body = state_body(&snap, &manifest, 100, 30);
         let rows = cellrix_ui::rows(&snap);
         assert!(
             body.contains(&rows.join("\n")),
