@@ -299,6 +299,12 @@ fn the_viewport_is_a_parameter_and_is_reported_as_used() {
         unbound_narrow > 0,
         "窄视口必须让读数跟着变（断点裁剪进同一条路）：unbound={unbound_narrow}，全文：{state}"
     );
+    /* **口径说明也要跟着视口变**（2026-12-13）：Tiny 档隐 `sidebar`+`trajectory` ⇒ `when_hidden=2`。
+     * 这条钉的是"这个数由视口算出来"，不是"函数原样回传参数"。 */
+    assert!(
+        state.contains("when_hidden=2"),
+        "窄视口的 when_hidden 必须由断点算出（Tiny ⇒ 2）：{state}"
+    );
     drop(child);
 
     let (child2, port2, _r2) = spawn_serve("127.0.0.1:0");
@@ -310,6 +316,10 @@ fn the_viewport_is_a_parameter_and_is_reported_as_used() {
     assert!(
         dflt.contains("unbound=0"),
         "宽视口下夹具没有落空（与窄视口形成对照）：{dflt}"
+    );
+    assert!(
+        dflt.contains("when_hidden=0"),
+        "宽视口不裁剪任何区（与窄视口形成对照）：{dflt}"
     );
     drop(child2);
 }

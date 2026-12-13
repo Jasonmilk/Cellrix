@@ -103,6 +103,8 @@ fn state_body(
     width: u16,
     height: u16,
 ) -> String {
+    let bp = cellrix_ui::presentation::breakpoint(width, height);
+    let when_hidden = cellrix_ui::presentation::effective_hidden(bp, false).len();
     let rows = cellrix_ui::rows(snap);
     let head = format!(
         "status={} epoch={} nodes={} rows={}\n",
@@ -112,10 +114,23 @@ fn state_body(
         rows.len()
     );
     format!(
-        "{head}{}{}",
+        "{head}{}{}{}",
         readings_line(snap, manifest, width, height),
+        projection_note(snap, when_hidden),
         rows.join("\n")
     )
+}
+
+/// **投影口径说明**（2026-12-13）：`/state` 的行来自 `cellrix_ui::rows()`——那是**核心投影**
+/// （"状态到底说了什么"），**不按显示策略过滤**；而 TUI 会按策略跳过**空节点**与**被 `when` 挡下的节点**。
+/// 两个面在这一点上本来就不同，所以这里把口径与**两个计数**写出来，免得读者以为"少了一个面板"。
+fn projection_note(snap: &SemanticSnapshot, when_hidden: usize) -> String {
+    let empty = snap
+        .semantic_tree()
+        .iter()
+        .filter(|n| cellrix_ui::widgets::is_empty_node(n))
+        .count();
+    format!("projection_note: 未过滤(empty={empty} when_hidden={when_hidden})\n")
 }
 
 /// **取一帧花的毫秒数**（2026-12-13）：`/state` 每次都要重连一次 agent，
@@ -345,5 +360,37 @@ mod tests {
     fn escaping_is_not_applied_to_the_state_text() {
         assert_eq!(esc_free("<a>&".into(), "text/plain; charset=utf-8"), "<a>&");
         assert_eq!(esc_free("<a>&".into(), "text/html; charset=utf-8"), "<a>&");
+    }
+}
+
+#[cfg(test)]
+mod projection_note_tests {
+    use super::projection_note;
+    use cellrix_protocol::{IntentApplier, NodeType};
+
+    /// **空节点会被 TUI 跳过，但仍在投影里** ⇒ 口径说明必须把这个数报出来（否则读者以为少了一个面板）。
+    #[test]
+    fn the_note_counts_empty_nodes_and_when_hidden_zones() {
+        let mut snap = IntentApplier::snapshot("ready");
+        IntentApplier::push_node(
+            &mut snap,
+            IntentApplier::node("panel", NodeType::TextPanel, "P", serde_json::json!({ "text": "x" })),
+        );
+        IntentApplier::push_node(
+            &mut snap,
+            IntentApplier::node("blank", NodeType::TextPanel, "B", serde_json::json!({ "text": "" })),
+        );
+        let note = projection_note(&snap, 2);
+        assert!(note.contains("empty=1"), "空节点必须被数出来：{note}");
+        assert!(note.contains("when_hidden=2"), "被 when 挡下的区数必须如实：{note}");
+        assert!(note.starts_with("projection_note:"), "要有一个可取的前缀：{note}");
+
+        /* 反向：没有空节点时不得报 1（防"恒报"）。 */
+        let mut clean = IntentApplier::snapshot("ready");
+        IntentApplier::push_node(
+            &mut clean,
+            IntentApplier::node("panel", NodeType::TextPanel, "P", serde_json::json!({ "text": "x" })),
+        );
+        assert!(projection_note(&clean, 0).contains("empty=0"));
     }
 }
