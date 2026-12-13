@@ -2906,3 +2906,24 @@ ui/tests/painters_do_not_read_the_clock.rs          tests=2   自证=有
 **变异真跑**：退回 `int(sys.argv[1])` ⇒ `rc=1` + `Traceback（1 处）`；恢复 ⇒ `rc=2` + 用法。
 
 **口径**：这里只判"跑起来是炸还是具名拒绝"。**是否该接线/删除**仍属 ②（owner）。
+
+### I.63 我怀疑的两个脚本**本来就有上限**——判据留下，怀疑撤回（2026-12-13）
+
+上一轮我说"下一格量 `accept_all.sh` / `run_one_cycle.sh` 的超时行为"。**实测（读 + 跑）**：
+
+| 项 | 实得 |
+|---|---|
+| `curl` 是否带超时 | `run_one_cycle.sh` 全带 `-m 2/3/10/40` |
+| 等服务起来 | `for i in $(seq 1 60)` + 超时**具名** `★ FAIL: anaphase 60s 内没起来`，并 `tail -3 svc.log` |
+| 子进程收尸 | `trap cleanup EXIT` + 按端口 `lsof -t -i :$port … kill`（B1-p 已踩过"杀子 shell 不杀真进程"） |
+| `accept_all.sh` | 无任何循环/无 `sleep`；缺夹具/缺 `agui` 都是 `UNMEASURABLE` 具名，不判红也不判绿 |
+
+⇒ **我的怀疑是推演，被实践推翻**。那就不"修"，改成**留判据防它长回来**：
+
+`cli/tests/scripts_wait_with_a_ceiling.rs`（新增）
+- 纯检测器①：`tools/*.sh` 里每条 `curl` 必须带 `-m` 或 `--max-time`；
+- 纯检测器②：不得出现 `while true` / `while :` / `until false`（与外部状态无关的无限循环）；
+- 自证：两向各三例（`-m` / `--max-time` / 注释不算；`seq 1 60` 不算无限）；
+- "一个脚本都没扫到 ⇒ 判据失效"（防空转）。
+
+**变异真跑**：真脚本里去掉一个 `-m` ⇒ **红** 并指到 `run_one_cycle.sh:68`；检测器永不命中 ⇒ **红**（自证）。
