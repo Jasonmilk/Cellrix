@@ -3020,3 +3020,34 @@ ui/tests/painters_do_not_read_the_clock.rs          tests=2   自证=有
 ⇒ 标为**未验证**，不据此改判据、不改测试。
 
 **留下的**：探针脚本 + 上表；**没留**半修（`p3_pty_contracts.rs` 已 `git checkout` 还原，插桩只在本地跑过）。
+
+### I.68 c1 flake 的机理：**spawn 器把环境的"忽略信号"带给了子进程**（2026-12-13 · 结案）
+
+上一格的探针说"空串是超时、不是 EOF"。顺着"信号到底发出去没有"查到根：
+
+**`forkpty` 只做 `setsid`/`login_tty`，不改信号处置** ⇒ 子进程继承父进程的 `SIG_IGN`。
+而 POSIX 规定：进入时**被忽略**的信号，在非交互 `sh` 里**忽略且不可 trap**。
+⇒ 只要环境把 SIGINT 设成忽略（`nohup` / `&` / `trap "" INT`），`c1` 的命令装了 trap 也永远不响。
+
+**确定性复现（这才是关键读数）**
+
+| 环境 | 修前 | 修后 |
+|---|---|---|
+| `bash -c 'trap "" INT; cargo test …p3_pty_contracts'` | **红**，5.11s，`""` | **绿** 0.78s |
+| 前台 | 绿 | 绿 |
+| `nohup cargo test --all-features`（本会话红过 4 次的那个环境） | 红 | **93 个目标全绿 / 0 FAILED** |
+
+⇒ 之前"同日 4 红 12 绿"**不是测试不稳**：红的那些跑都在后台（`nohup`/`&`），绿的那些在前台。
+**一条机理解释了两侧全部读数。**
+
+**修法**（生产代码，不是测试 hack）：`Pane::spawn` 的子进程在 `execvp` 前把
+`SIGINT/SIGQUIT/SIGTERM/SIGPIPE/SIGHUP` 复位成 `SIG_DFL`——与 `posix_spawn` 的
+`POSIX_SPAWN_SETSIGDEF` 同语义（只复位"被忽略的"）。
+
+**常驻判据**：`transport/tests/pty_child_resets_ignored_signals.rs`（单独二进制，避免改全局处置牵连别人）
+- 对照组：不改处置 ⇒ 必须绿（防止"测的是别的东西"）；
+- 正题：本进程 `SIGINT=SIG_IGN` ⇒ pane 里 `sh` 的 trap **仍要能跑**；跑完还原处置。
+
+**变异真跑**：移除复位 ⇒ 新判据 **红**（8.04s，`""`）**且** 忽略环境下的 `c1` 也红；恢复 ⇒ 双绿。
+
+**+c1 flake 结案**（本会话自登记项，非那五条既有红）：机理已识别、修法在产线、判据常驻。

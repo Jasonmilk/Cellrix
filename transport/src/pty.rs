@@ -45,8 +45,23 @@ impl Pane {
         match pid {
             -1 => Err(io::Error::last_os_error()),
             0 => {
-                // 子进程：exec；失败则立刻退出（不留僵尸 shell）
+                /* 子进程：**先把被忽略的信号恢复默认**，再 exec（2026-12-13）。
+                 *
+                 * 为什么：`forkpty` 只做 `setsid`/`login_tty`，**不改信号处置** ⇒ 子进程继承父进程
+                 * 的处置。若父进程（测试脚手架/被 `nohup`、`&`、`trap "" INT` 起的环境）把 SIGINT
+                 * 设成 `SIG_IGN`，那么非交互 `sh` **无法**再为它装 trap（POSIX：进入时被忽略的信号
+                 * 在非交互 shell 里忽略且不可 trap）⇒ 信号"发到了"也没有任何反应。
+                 *
+                 * 实测：`bash -c 'trap "" INT; cargo test -p cellrix-transport --test p3_pty_contracts'`
+                 * 稳定复现 `SIGINT must reach the command ... ""`（5.1s 超时）；前台跑则 6/6 绿。
+                 * 这正是本会话那条 flake 的机理——**不是测试不稳，是 spawn 器把环境的"忽略"带给了子进程**。
+                 *
+                 * 这也与 `posix_spawn` 的默认语义一致（`POSIX_SPAWN_SETSIGDEF` 只复位"被忽略的"）。
+                 */
                 unsafe {
+                    for sig in [libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGPIPE, libc::SIGHUP] {
+                        libc::signal(sig, libc::SIG_DFL);
+                    }
                     libc::execvp(ptrs[0], ptrs.as_ptr());
                     libc::_exit(127);
                 }
