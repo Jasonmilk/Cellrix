@@ -25,6 +25,20 @@ const ALLOWED: &[(&str, &str)] = &[
     ("ui/src/widgets/mod.rs", "本仓唯一的字符级工具就在这里（`bytes: Vec<char>`）"),
 ];
 
+/// **仓内所有带 `src/` 的目录**（2026-12-13）：判据的扫描范围**从真实目录推导**，不靠手写清单
+/// ——手写清单在加 crate 时必漏（本轮就漏过 `live-agent` 整整一个 crate）。
+fn source_crates(root: &std::path::Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(root)
+        .expect("read repo root")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && p.join("src").is_dir())
+        .filter_map(|p| p.file_name().and_then(|n| n.to_str()).map(str::to_string))
+        .collect();
+    out.sort();
+    out
+}
+
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
 }
@@ -83,8 +97,11 @@ fn range_hits(text: &str) -> Vec<(usize, String)> {
 fn no_byte_slices_on_text_in_production_code() {
     let root = repo_root();
     let mut files = Vec::new();
-    for sub in ["ui/src", "transport/src", "cli/src", "protocol/src", "layout/src", "mock-agent/src", "live-agent/src"] {
-        rs_files(&root.join(sub), &mut files);
+    /* **范围从真实目录推导**（2026-12-13）：手写 crate 清单在加 crate 时必漏（本轮漏过一整个 `live-agent`）。 */
+    let crates = source_crates(&root);
+    assert!(!crates.is_empty(), "推导出的 crate 清单为空 ⇒ 判据失效（不是在判「没有违规」）");
+    for c in &crates {
+        rs_files(&root.join(c).join("src"), &mut files);
     }
     assert!(!files.is_empty(), "扫描范围为空 ⇒ 判据失效");
 

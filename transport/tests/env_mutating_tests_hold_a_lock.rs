@@ -13,6 +13,20 @@
 
 use std::path::{Path, PathBuf};
 
+/// **仓内所有带 `src/` 的目录**（2026-12-13）：判据的扫描范围**从真实目录推导**，不靠手写清单
+/// ——手写清单在加 crate 时必漏（本轮就漏过 `live-agent` 整整一个 crate）。
+fn source_crates(root: &std::path::Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(root)
+        .expect("read repo root")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && p.join("src").is_dir())
+        .filter_map(|p| p.file_name().and_then(|n| n.to_str()).map(str::to_string))
+        .collect();
+    out.sort();
+    out
+}
+
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
 }
@@ -105,7 +119,9 @@ fn every_file_that_sets_process_env_holds_one_lock() {
      * 同样改进程级 env（实测：`ui/src/presentation.rs` 的 22 条用例里有两条 `set_var`）。
      * 注：本注释里不能出现"星号斜杠"那个组合——会把块注释提前结束（写这段时就踩了一次）。 */
     let mut candidates: Vec<PathBuf> = Vec::new();
-    for crate_dir in ["cli", "transport", "ui", "live-agent", "protocol", "layout"] {
+    let crates = source_crates(&root);
+    assert!(!crates.is_empty(), "推导出的 crate 清单为空 ⇒ 判据失效");
+    for crate_dir in crates.iter().map(|c| c.as_str()) {
         let tests = root.join(crate_dir).join("tests");
         if let Ok(entries) = std::fs::read_dir(&tests) {
             candidates.extend(entries.flatten().map(|e| e.path()));

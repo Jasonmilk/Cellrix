@@ -16,6 +16,20 @@ use std::path::{Path, PathBuf};
 /// 出口条件：不适用（只要它还靠字面匹配，就必须留在名单里）；它自己被反样本那条测试盯着。
 const EXEMPT: &[&str] = &["cli/tests/no_vacuous_assertions.rs"];
 
+/// **仓内所有带 `src/` 的目录**（2026-12-13）：判据的扫描范围**从真实目录推导**，不靠手写清单
+/// ——手写清单在加 crate 时必漏（本轮就漏过 `live-agent` 整整一个 crate）。
+fn source_crates(root: &std::path::Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(root)
+        .expect("read repo root")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && p.join("src").is_dir())
+        .filter_map(|p| p.file_name().and_then(|n| n.to_str()).map(str::to_string))
+        .collect();
+    out.sort();
+    out
+}
+
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -75,8 +89,11 @@ fn vacuous_hits(text: &str) -> Vec<(usize, String)> {
 fn no_vacuous_assertions_in_the_repository() {
     let root = repo_root();
     let mut files = Vec::new();
-    for sub in ["ui", "transport", "cli", "protocol", "layout", "mock-agent", "live-agent"] {
-        rs_files(&root.join(sub), &mut files);
+    /* 同上：范围从真实目录推导（2026-12-13）。 */
+    let crates = source_crates(&root);
+    assert!(!crates.is_empty(), "推导出的 crate 清单为空 ⇒ 判据失效");
+    for c in &crates {
+        rs_files(&root.join(c), &mut files);
     }
     assert!(!files.is_empty(), "扫描范围为空 ⇒ 判据失效");
 

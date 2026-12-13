@@ -2795,3 +2795,18 @@ projection_note: 未过滤(empty=0 when_hidden=2)     ← 40×12（Tiny 隐 side
 **又一个自指**：修完仍红，因为**我解释性注释里照抄了那个写法**（第 4 次）。注释改成描述性措辞后才绿。
 
 **结果**：三条判据范围补齐（`live-agent/src`、`live-agent`、`ui/src/grid.rs`），**90 目标全绿**、警告 0。
+
+### I.57 扫描范围**从目录推导**，不靠手写 crate 清单（2026-12-13）
+
+I.56 把三条判据的范围补上了，但它们仍是**手写清单**——加 crate 必漏（本轮已漏过整整一个 `live-agent`）。
+本轮把范围改成**从仓内真实目录推导**：凡是带 `src/` 的目录就是一个 crate，自动进扫描。
+
+改了三处：`no_byte_slices_on_text`、`no_vacuous_assertions`、`env_mutating_tests_hold_a_lock`。
+每处都加一条**自证**：`crates` 为空 ⇒ 红（"没扫到"不得读成"没违规"）。
+
+**变异真跑**
+- **新建一个 crate**（`probe-crate/src/lib.rs`，里面一处字节切片）⇒ 判据**自动扫到并红**（`probe-crate/src/lib.rs:2`）；删掉 ⇒ 绿；
+- 把推导清单强制清空 ⇒ 红且信息是「推导出的 crate 清单为空 ⇒ 判据失效」。
+
+**没改的一处（具名）**：`painters_do_not_read_the_clock` 仍是"只扫 ui 的绘制者"——它的范围是**语义子集**
+（"谁是 painter"），不是"哪些 crate"，所以推导不适用；`grid.rs` 已在 I.56 补进它的清单。
