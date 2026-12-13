@@ -2490,3 +2490,34 @@ CI 464 又红在 `transport/tests/p3_real_tui`：`真实 TUI 必须把文件内�
   （这条是我改完第一次跑时**新暴露**的：内容有了、退出超时）。
 
 本地连跑三遍 1.04–1.06s 稳定绿（原来固定 3 秒：慢机器上必假红，快机器上白等）。
+
+### I.44 一处**结构级腐烂**：`CellrixConfig` 零消费者，而 ADR 仍以它为配置契约（2026-12-12 · 只登记，属 ②）
+
+**读数（命令可复现）**
+
+```
+grep -rn "CellrixConfig\|UiConfig\|UiTheme" --include=*.rs . | grep -v "^./transport/src/config.rs"   ⇒ 0 行
+grep -c "assert" transport/src/config.rs                                                          ⇒ 71（全在自家测试块）
+grep -rn CELLRIX_UI_THEME --include=*.rs                                                          ⇒ 只在 config.rs 解析，**无消费者**
+```
+
+⇒ `transport/src/config.rs` 里的 **`CellrixConfig`，连同 `UiConfig`（theme / refresh_interval_ms / show_help /
+show_title / max_log_lines）与三个 env 旋钮（`CELLRIX_UI_THEME` / `_UI_REFRESH_MS` / `_METRICS_ENABLED`）**，
+在本工作区**没有任何代码读取**；本仓也没有 `config.toml` 可加载。
+
+**为什么我没有直接删**（这条不是"顺手"，是两条硬约束撞在一起）：
+
+1. **`ADR-0008:17` 仍写着**"配置结构体：`CellrixConfig`（日志 + 客户端 + UI + 监控配置）"——ADR 是**决策记录、不可改文本**
+   （纪律：不改 ADR 状态/正文）。删掉类型 ⇒ 那条 ADR 变成指向空气的指针（正是本卷一直在抓的"文档腐烂"）。
+2. 留着 ⇒ 一套**解析 + 校验 + 71 条断言**在守一个没人读的层（本卷口径："绿着守非生产对象，比不加更坏"）。
+
+**两条出路（都要动"共享产物/决策记录"，故属 ②，我不裁）**
+- **接线**：把 `CellrixConfig` 真正接给某个消费者（TUI 主题/刷新？那是设计决定，得 owner 定"哪个是消费者"）；
+- **删除 + ADR 追加订正**：删类型，并在 `ADR-0008` 上**追加**一节（append-only）说明"配置结构体已移除，原因与替代"。
+
+**复现**
+```
+cargo test -p cellrix-transport --lib config    # 17 条测试全绿——它们守的是"解析对不对"，不是"有人在用"
+```
+
+**边界**：本轮未改任何代码、未动 ADR、未销既存红；只把这条腐烂**具名**并给出两条路的代价。
