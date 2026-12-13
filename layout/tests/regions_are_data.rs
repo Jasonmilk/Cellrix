@@ -239,3 +239,108 @@ fn a_node_with_a_slot_binding_lands_in_that_region() {
         flat.active_node_per_slot
     );
 }
+
+/// **槽位声明与布局输出必须一一对上**（2026-12-13）：网格里声明的每个槽位 id 都要出现在
+/// `active_node_per_slot` 的键里；反过来，`active_node_per_slot` 的每个键也必须是声明过的槽位 id。
+///
+/// 两向各自独立，会红的情况：
+///   ① 声明 ⊆ 输出红：声明过的槽位在输出里**没有键** —— 即"这个区域声明了，却没有任何节点落进去"，
+///      槽位在读数里整个消失（区域在，只是没人），声明与生效不是同一批名字。
+///   ② 输出 ⊆ 声明红：输出里出现**没声明过的键** —— 即有节点被放进网格里不存在的槽位
+///      （绑定名对不上时静默回落到别的名字），区域与数据脱钩。
+///   两向同时红 = 声明与输出是两套名字。
+///
+/// **②在本引擎里是结构性保证，不是判据**（2026-12-13 复核实测）：`active_node_per_slot` 的键
+/// 从**同一份 grid** 推导出来，数据侧造不出"未声明的键"。所以 ② 只为将来换实现时留一条断言，
+/// **不要把它算成覆盖**。真有判据力的只有 ①（复核用两条语义变异确认：把一个节点解绑、或把它绑到
+/// 不存在的槽位 ⇒ ① 都红，② 都不红）。
+///
+/// 夹具自足：一张 3 行平铺网格（每行都是叶子槽位，不再用 `columns` 切分），3 个各带显式
+/// 绑定的节点，一个节点对一个槽位；不依赖别的用例、不依赖隐式启发式。
+#[test]
+fn every_declared_slot_is_keyed_in_the_output_and_nothing_else_is() {
+    use cellrix_protocol::{IntentApplier, NodeType};
+
+    let grid = GridDefinition {
+        rows: vec![
+            GridSlot { id: "sidebar".into(), constraint: SlotConstraint::Percentage(25.0), columns: Vec::new() },
+            GridSlot { id: "conversation".into(), constraint: SlotConstraint::Percentage(75.0), columns: Vec::new() },
+            GridSlot { id: "chat".into(), constraint: SlotConstraint::FixedLines(5), columns: Vec::new() },
+        ],
+    };
+    // "声明"只从数据里读出来，不另抄一份常量，否则这条判据会退化成自证。
+    // 被 `columns` 再切分的行是容器（引擎只给它的列发矩形），叶子才是槽位，所以只收叶子。
+    fn leaf_ids(rows: &[GridSlot], out: &mut Vec<String>) {
+        for r in rows {
+            if r.columns.is_empty() {
+                out.push(r.id.clone());
+            } else {
+                leaf_ids(&r.columns, out);
+            }
+        }
+    }
+    let mut declared: Vec<String> = Vec::new();
+    leaf_ids(&grid.rows, &mut declared);
+
+    let manifest = CapabilityManifest {
+        agent_name: "slot-coverage".into(),
+        version: "0".into(),
+        actions: vec![],
+        layout_hints: Some(LayoutHints {
+            preferred_panels: vec![],
+            grid: Some(grid),
+        }),
+    };
+
+    let mut snapshot = IntentApplier::snapshot("ready");
+    for (node_id, ty, slot_id) in [
+        ("tree", NodeType::StateTree, "sidebar"),
+        ("text", NodeType::TextPanel, "conversation"),
+        ("btn", NodeType::ActionButton, "chat"),
+    ] {
+        let mut n = IntentApplier::node(node_id, ty, node_id, serde_json::json!({"text": node_id}));
+        IntentApplier::set_slot_binding(&mut n, Some(slot_id.to_string()));
+        IntentApplier::push_node(&mut snapshot, n);
+    }
+
+    let mut engine = LayoutEngine::new();
+    let out = engine
+        .compute(&LayoutRequest {
+            snapshot,
+            manifest: Some(manifest),
+            terminal_width: 100,
+            terminal_height: 30,
+            zen_focus_node_id: None,
+            active_overrides: Default::default(),
+            config: LayoutConfig::default(),
+        })
+        .expect("显式网格 + 三个带绑定的节点必须算得出来");
+
+    let mut output_keys: Vec<&String> = out.active_node_per_slot.keys().collect();
+    output_keys.sort();
+
+    // ① 声明 ⊆ 输出
+    let mut missing: Vec<&String> = declared
+        .iter()
+        .filter(|id| !out.active_node_per_slot.contains_key(*id))
+        .collect();
+    missing.sort();
+    assert!(
+        missing.is_empty(),
+        "声明过却没有出现在布局输出键里的槽位（声明 ⊆ 输出）：{missing:?}；\
+         声明={declared:?}，输出键={output_keys:?}"
+    );
+
+    // ② 输出 ⊆ 声明
+    let mut stray: Vec<&String> = output_keys
+        .iter()
+        .copied()
+        .filter(|k| !declared.contains(*k))
+        .collect();
+    stray.sort();
+    assert!(
+        stray.is_empty(),
+        "布局输出里有键但网格没声明过的槽位（输出 ⊆ 声明）：{stray:?}；\
+         声明={declared:?}，输出键={output_keys:?}"
+    );
+}
