@@ -141,6 +141,9 @@ pub use tentacle_widget::{
 /// widget never touches AppState directly.
 pub struct ChatUiState<'a> {
     pub history: &'a [crate::app::state::ChatEntry],
+    /// **未投影标记**（2026-12-13 封后门）：投影里没有这类事实时，屏上要**具名**，
+    /// 不许画后门数据、也不许一片空白。每一项是一行纯 ASCII 标记（如 `[chat:unprojected]`）。
+    pub unprojected: &'a [&'a str],
     pub buffer: &'a str,
     pub last_response: Option<&'a str>,
     pub input_active: bool,

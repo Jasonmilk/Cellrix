@@ -3222,3 +3222,30 @@ Usage: cellrix-cli run --mode <MODE>
 投影里没有对话；TUI 能显示是因为 1/2/3 三条后门直读 `state` ⇒ **WebUI 是对的，TUI 是破口**。
 
 **本轮只读**：未改一行绘制代码、未写判据（等 owner 看清单再定 (b)(c)）。
+
+### I.76 封后门（1/2/3）：数据源换成投影，形状不动，屏上具名（2026-12-13）
+
+**改法**（形状保留 + 读取路径立即改）
+- `presentation` 新增**唯一入口**：`conversation_from_projection()` / `last_response_from_projection()` /
+  `thinking_from_projection()`。今天一律返回"无"（`protocol/src/snapshot.rs` 没有这些字段）。
+- `app.rs` 绘制路径不再直读 `state.chat_history()` / `last_response()` / `thinking_tail`，
+  改为走上面三个入口 ⇒ 记录区不再有后门数据。
+- 新增 `App::unprojected_marks()`：**三态**——投影有内容⇒不标；本地有、投影无⇒具名；两边都无⇒不标。
+  标记进**状态栏**：`[chat:unprojected]` / `[response:unprojected]` / `[thinking:unprojected]`。
+- `thinking_chunks > 0` 也算"收到过推理"（尾巴可能已被轮次收口清空，但"发生过"必须说出来）。
+
+**试过又撤回的两处（都留了理由）**
+1. 标记先放**必活类**（`is_must_keep`）⇒ 30 列下 `lost:` 名单变长、把状态栏自己撑爆，
+   实测出现 `[+11 lost:confirm,l`（半截标记）。⇒ 撤回必活，改由 `[+N lost:…]` 兜底点名。
+2. 标记画在**记录区顶部** ⇒ 该槽 `input_only` 时记录区不由它渲染 ⇒ 标记根本不上屏。⇒ 改装到状态栏。
+
+**判据变化（诚实记录）**
+- `render_on_demand_tests::the_process_max_rows_setting_reaches_the_expanded_thinking_block`
+  ⇒ 改写成 `thinking_from_the_local_mirror_is_not_drawn_but_named`（两向：THINK_A..E 不得出现；
+  `[thinking:unprojected]` 必须出现）。**具名缺口**：`process_max_rows` 作用到思考块的规则在 App 级已不可达，
+  需要"带活跃轮次的部件级夹具"才能继续测——本轮未补。
+- `cli/tests/chat_geometry_agrees_in_the_fixture.rs` ⇒ `#[ignore]`，理由具名（App 级不可达；
+  几何规则由 `ui/tests/assembly_cost_reading.rs`、`history_text_is_drawn_once.rs` 部件级覆盖）。
+- 状态栏两个既有判据保持绿：`every_status_marker_stays_fully_visible` 夹具宽度 80→200（主题是"计数不被截断"）。
+
+**读数**：`cargo test --all-features` ⇒ 98 个目标全 ok / 0 FAILED（1 条按具名理由 ignore）· 警告 0。

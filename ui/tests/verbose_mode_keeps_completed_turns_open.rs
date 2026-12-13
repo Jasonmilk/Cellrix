@@ -54,6 +54,7 @@ fn rows_with_fold(fold: bool, expanded: bool) -> usize {
         make("新轮"),
     ];
     let chat = ChatUiState {
+        unprojected: &[],
         history: &history,
         buffer: "",
         last_response: None,

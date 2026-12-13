@@ -494,6 +494,33 @@ pub trait CockpitSource: Send + Sync {
 }
 
 impl App {
+    /// **未投影标记**（2026-12-13 封后门）：投影里没有、但本地**有**的事实 ⇒ 屏上具名。
+    ///
+    /// 三态：投影有内容 ⇒ 不标（今天不可能）；本地有、投影无 ⇒ 标记；两边都无 ⇒ 不标。
+    /// **不许一片空白**：空白与"没有对话"在屏上同形，人分不出是"没说过话"还是"看不见"。
+    fn unprojected_marks(&self) -> Vec<&'static str> {
+        let mut marks: Vec<&'static str> = Vec::new();
+        let snap = self.state.snapshot();
+        if !self.state.chat_history().is_empty()
+            && crate::presentation::conversation_from_projection(snap).is_empty()
+        {
+            marks.push("[chat:unprojected]");
+        }
+        if self.state.last_response().is_some()
+            && crate::presentation::last_response_from_projection(snap).is_none()
+        {
+            marks.push("[response:unprojected]");
+        }
+        /* 计数是"收到过推理"的证据；尾巴可能已被轮次收口清空（`app.rs:977`），
+         * 但"收到过"这件事仍然必须被说出来——否则清空后屏上就变成"什么都没有发生过"。 */
+        if (self.thinking_chunks > 0 || !self.thinking_tail.is_empty())
+            && crate::presentation::thinking_from_projection(snap).is_empty()
+        {
+            marks.push("[thinking:unprojected]");
+        }
+        marks
+    }
+
     /// 对话翻页步长（半屏量级）。**改动只需这一处**。
     const CHAT_SCROLL_STEP: usize = 5;
 
@@ -1423,8 +1450,20 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                         None
                     };
 
+                    /* ── **封后门**（2026-12-13）─────────────────────────────────────────
+                     * 同构要求 = TUI 与 WebUI 只读同一份 `SemanticSnapshot`。这三类（对话正文 /
+                     * 最后答复 / 模型推理）今天**不在投影里**（`protocol/src/snapshot.rs` 无对应字段），
+                     * 而它们都是**记忆内容**（身体/界面不得替大脑保管）。
+                     * 所以绘制路径**不再直读** `state.chat_history()` / `last_response()` / `thinking_tail`：
+                     * 投影没有 ⇒ 画一行具名标记，三态可分：
+                     *   投影有内容     ⇒ 画内容（今天不可能，字段还不存在）
+                     *   本地有、投影无 ⇒ `[chat:unprojected]`（"有对话，但它不在投影里"）
+                     *   本地无、投影无 ⇒ 什么都不画（空对话不该有噪声）
+                     * **渲染形状保留**：面板布局、折叠样式、输入框都不动，只换数据来源。 */
+                    let marks = self.unprojected_marks();
                     let chat_state = crate::widgets::ChatUiState {
-                        thinking: &self.thinking_tail,
+                        unprojected: &marks,
+                        thinking: crate::presentation::thinking_from_projection(self.state.snapshot()),
                         thinking_expanded: self.think_expanded,
                         thinking_scroll: self.think_scroll,
                         thinking_max_rows: self.limits.process_max_rows,
@@ -1432,9 +1471,10 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                         input_only: false,
                         fold_completed_turns: crate::presentation::policy_for(self.view_mode)
                             .fold_completed_turns,
-                        history: &self.state.chat_history(),
+                        /* 数据来源换成投影（今天为空）；后门数据不再进画面。 */
+                        history: crate::presentation::conversation_from_projection(self.state.snapshot()),
                         buffer: &self.state.input_buffer(),
-                        last_response: self.state.last_response(),
+                        last_response: crate::presentation::last_response_from_projection(self.state.snapshot()),
                         input_active: self.state.chat_focused(),
                         scroll: self.chat_scroll,
                     };
@@ -1537,6 +1577,14 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                 let status_bp_note = Self::zones_note(&bp_hidden);
                 let sidebar_note = sidebar_hidden_marker(self.sidebar_visible);
                 let mut status_spans = vec![ratatui::text::Span::raw(" ")];
+                /* **未投影标记进状态栏**（2026-12-13 封后门）：这是"事实不在投影里"的**唯一**可见处，
+                 * 因此属**必活**类（`is_must_keep`）：窄屏也不许把它挤掉。 */
+                for mark in self.unprojected_marks() {
+                    status_spans.push(ratatui::text::Span::styled(
+                        format!("{mark} "),
+                        ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(224, 108, 117)),
+                    ));
+                }
                 {
                     use crate::widgets::lights::Lamp;
                     let anaphase = match (self.anaphase_configured, self.state.cockpit(), self.state.error()) {
@@ -1781,7 +1829,16 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                         let label = if lost_must.is_empty() {
                             format!("[+{dropped}] ")
                         } else {
-                            format!("[+{dropped} lost:{}] ", lost_must.join(","))
+                            /* **标签自己也不许被截半**（2026-12-13 实测）：必活类变多后，
+                             * `lost:` 后面的名单会把这一行撑爆 ⇒ 出现 `[+11 lost:confirm,l`。
+                             * 只列前 2 个，其余折成 `+K`（总数仍在 `[+N]` 里）。 */
+                            let shown: Vec<&str> = lost_must.iter().take(2).copied().collect();
+                            let rest = lost_must.len().saturating_sub(shown.len());
+                            if rest > 0 {
+                                format!("[+{dropped} lost:{},+{rest}] ", shown.join(","))
+                            } else {
+                                format!("[+{dropped} lost:{}] ", shown.join(","))
+                            }
                         };
                         spans.push(ratatui::text::Span::styled(
                             label,

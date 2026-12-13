@@ -62,6 +62,7 @@ fn per_frame_cost_at_several_history_sizes() {
             })
             .collect();
         let chat = ChatUiState {
+            unprojected: &[],
             history: &history,
             buffer: "",
             last_response: None,
@@ -114,6 +115,7 @@ fn per_frame_cost_at_several_history_sizes() {
             })
             .collect();
         let chat = ChatUiState {
+            unprojected: &[],
             history: &history,
             buffer: "",
             last_response: None,

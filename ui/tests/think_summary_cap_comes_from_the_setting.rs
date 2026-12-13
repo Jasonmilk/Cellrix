@@ -38,6 +38,7 @@ fn render_with_cap(summary_chars: u16) -> String {
         ChatEntry::new(ChatWho::Helix, "12:02", "答二"),
     ];
     let chat = ChatUiState {
+        unprojected: &[],
         history: &history,
         buffer: "",
         last_response: None,

@@ -805,6 +805,7 @@ mod tests {
         };
         let history = vec![crate::app::state::ChatEntry::new(crate::app::state::ChatWho::Driver, "12:00", "hi")];
         let chat_state = ChatUiState {
+                unprojected: &[],
                 thinking: "", thinking_expanded: false, thinking_scroll: 0, thinking_max_rows: 6, think_summary_chars: 96,
                 input_only: false,
         fold_completed_turns: true,
@@ -836,6 +837,7 @@ mod tests {
         fm.active_focus_id = Some("send_message".into());
 
         let chat = ChatUiState {
+            unprojected: &[],
             thinking: "",
             thinking_expanded: false,
             thinking_scroll: 0,
@@ -889,6 +891,7 @@ mod tests {
         let snapshot = tree();
         let fm = FocusManager::new();
         let chat = ChatUiState {
+            unprojected: &[],
             thinking: "",
             thinking_expanded: false,
             thinking_scroll: 0,

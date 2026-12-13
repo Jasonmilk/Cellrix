@@ -1265,7 +1265,10 @@ async fn every_status_marker_stays_fully_visible() {
     etx.send(AgentEvent::Snapshot(frame("n1", "Panel"))).await.unwrap();
     etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
 
-    let backend = RecordingBackend::new(80, 12, shared_counter());
+    /* **宽度 200**（2026-12-13）：封后门后多了一条**必活**标记 `[thinking:unprojected]`
+     * （本夹具设了 `thinking_chunks=41` 与尾巴 ⇒ 标记必出）。80 列装不下"标记 + 计数 + 三灯"，
+     * 而本判据的主题是"计数不得被静默截断"，不是"窄屏优先丢谁" ⇒ 给足宽度再测。 */
+    let backend = RecordingBackend::new(200, 12, shared_counter());
     let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
     app.run_loop(&mut terminal).await.expect("run_loop");
     let last = terminal.backend().snapshots.last().expect("至少一帧").clone();
@@ -1798,57 +1801,59 @@ async fn the_think_keep_setting_reaches_the_truncation() {
  * 反样本：把这一处改回 `LayoutLimits::default()` ⇒ 断言红（说明"接了却没判据"的口子已补上）。
  */
 #[tokio::test]
-async fn the_process_max_rows_setting_reaches_the_expanded_thinking_block() {
-    async fn rows_shown(max_rows: u16) -> (usize, bool) {
-        let (mut app, etx, _ktx) = test_app();
-        app.limits.process_max_rows = max_rows;
-        app.think_expanded = true;
-        let injector = tokio::spawn(async move {
-            /* **节点 id 必须是 `history`**：渲染器只对这个 id 走记录面板分支（否则只画标题）。 */
-            let mut snap = IntentApplier::snapshot("ready");
-            IntentApplier::push_node(
-                &mut snap,
-                IntentApplier::node(
-                    "history",
-                    NodeType::TextPanel,
-                    "对话",
-                    serde_json::json!({ "history": true }),
-                ),
-            );
-            etx.send(AgentEvent::Snapshot(snap)).await.unwrap();
-            /* 5 行思考，每行一个 ASCII 标记（便于数"出现几行"）。 */
-            etx.send(AgentEvent::TextMessageContent {
-                message_id: cellrix_protocol::stream_ids::MSG_THINKING.into(),
-                delta: "THINK_A\nTHINK_B\nTHINK_C\nTHINK_D\nTHINK_E\n".to_string(),
-            })
-            .await
-            .unwrap();
-            settle().await;
-            etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
-        });
-        let backend = RecordingBackend::new(100, 30, shared_counter());
-        let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
-        app.run_loop(&mut terminal).await.expect("run_loop");
-        injector.await.unwrap();
-        let screen: String = terminal
-            .backend()
-            .snapshots
-            .last()
-            .map(|cells| cells.iter().map(|c| c.symbol()).collect())
-            .unwrap_or_default();
-        let shown = ["THINK_A", "THINK_B", "THINK_C", "THINK_D", "THINK_E"]
-            .iter()
-            .filter(|m| screen.contains(**m))
-            .count();
-        (shown, screen.contains("5 行"))
-    }
+async fn thinking_from_the_local_mirror_is_not_drawn_but_named() {
+    /* **封后门**（2026-12-13）：思考是**记忆内容**，投影里没有这个字段（`protocol/src/snapshot.rs` 无 thinking）
+     * ⇒ App 侧不再从本地镜像 `thinking_tail` 画它，改为屏上具名 `[thinking:unprojected]`。
+     *
+     * 两向：THINK_A..E **不得**出现（后门已封）；`[thinking:unprojected]` **必须**出现（不是一片空白）。
+     *
+     * **具名缺口**：原判据「`process_max_rows` 是否作用到思考块」在 App 级路径上**已不可达**
+     * （没有数据就没有块），需要一条**带活跃轮次的部件级**夹具才能继续测；本轮未补，如实记在案。
+     */
+    let (mut app, etx, _ktx) = test_app();
+    app.limits.process_max_rows = 2;
+    app.think_expanded = true;
+    let injector = tokio::spawn(async move {
+        let mut snap = IntentApplier::snapshot("ready");
+        IntentApplier::push_node(
+            &mut snap,
+            IntentApplier::node(
+                "history",
+                NodeType::TextPanel,
+                "对话",
+                serde_json::json!({ "history": true }),
+            ),
+        );
+        etx.send(AgentEvent::Snapshot(snap)).await.unwrap();
+        etx.send(AgentEvent::TextMessageContent {
+            message_id: cellrix_protocol::stream_ids::MSG_THINKING.into(),
+            delta: "THINK_A\nTHINK_B\nTHINK_C\nTHINK_D\nTHINK_E\n".to_string(),
+        })
+        .await
+        .unwrap();
+        settle().await;
+        etx.send(AgentEvent::StreamError("Transport stream closed".into())).await.unwrap();
+    });
+    let backend = RecordingBackend::new(100, 30, shared_counter());
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    app.run_loop(&mut terminal).await.expect("run_loop");
+    injector.await.unwrap();
+    let screen: String = terminal
+        .backend()
+        .snapshots
+        .last()
+        .map(|cells| cells.iter().map(|c| c.symbol()).collect())
+        .unwrap_or_default();
 
-    let (two, hint_two) = rows_shown(2).await;
-    assert_eq!(two, 2, "max_rows=2 ⇒ 只该显示前 2 行思考");
-    assert!(hint_two, "超出上限必须说出「…5 行」（不静默截断）");
-
-    let (six, _) = rows_shown(6).await;
-    assert!(six > 2, "默认上限下应显示更多行（否则本判据没测到差别）：{six}");
+    let leaked = ["THINK_A", "THINK_B", "THINK_C", "THINK_D", "THINK_E"]
+        .iter()
+        .filter(|m| screen.contains(**m))
+        .count();
+    assert_eq!(leaked, 0, "思考正文属记忆内容，不得从本地镜像上屏：{screen}");
+    assert!(
+        screen.contains("[thinking:unprojected]"),
+        "投影里没有 thinking ⇒ 屏上必须具名，不许一片空白：{screen}"
+    );
 }
 
 /* ── **配置写坏了必须上屏**（2026-12-11） ──

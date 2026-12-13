@@ -16,6 +16,7 @@ fn a_long_reasoning_block_stays_capped_and_the_input_stays_visible() {
     e.push_reasoning(&long);
     let history = vec![e];
     let chat = ChatUiState {
+        unprojected: &[],
         history: &history, buffer: "", last_response: None, input_active: false, scroll: 0,
         thinking: "", thinking_expanded: true, thinking_scroll: 0, thinking_max_rows: 6, think_summary_chars: 96,
         input_only: false, fold_completed_turns: true,

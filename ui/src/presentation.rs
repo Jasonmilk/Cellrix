@@ -406,7 +406,19 @@ pub fn must_keep_family(text: &str) -> Option<&'static str> {
 
 pub fn is_must_keep(text: &str) -> bool {
     let t = text.trim_start();
-    ["[src:", "[layout:", "[when:", "[confirm:", "[frame:", "[cfg:", "[action:"]
+    [
+        "[src:",
+        "[layout:",
+        "[when:",
+        "[confirm:",
+        "[frame:",
+        "[cfg:",
+        "[action:",
+        /* **未投影标记不是必活类**（2026-12-13 实测后修正）：把它们列进必活，会让
+         * `lost:` 名单变长、把状态栏自己撑爆（实测 `[+11 lost:confirm,l`）。
+         * 它们的可见性由 `[+N lost:…]` 兜底（丢了几类、丢的哪一类都会被点名），
+         * 于是"窄屏优先丢谁"的既有次序不动。 */
+    ]
         .iter()
         .any(|p| t.starts_with(p))
 }
@@ -771,4 +783,34 @@ mod lost_must_tests {
             assert_eq!(must_keep_family(sample), want, "{sample}");
         }
     }
+}
+
+/* ── **投影是唯一事实源**（2026-12-13 封后门） ────────────────────────────────────
+ *
+ * 这三个函数是"从投影取事实"的**唯一入口**。绘制路径只许走它们，不许直读 `AppState` 的
+ * `chat_history` / `last_response` / `thinking_tail`——那三个字段是**本地镜像**，
+ * 而镜像一旦被画到屏上，TUI 与 WebUI 就不再同源（WebUI 只读投影 ⇒ 它什么都看不到）。
+ *
+ * 今天 `cellrix_protocol::SemanticSnapshot` 里**没有** conversation / thinking / response 字段
+ * （`grep -i "chat\|thinking\|response" protocol/src/snapshot.rs` 零命中），
+ * 所以这三个函数一律返回"无" —— 这是**已知且有意**的状态，不是 bug：
+ * 对话要回到屏上，得先让它成为协议事实（记忆层 / CI-144 供给），由 owner 裁。
+ *
+ * 为什么写成函数而不是直接传 `&[]`：将来协议加了字段，只改这里一处；
+ * 且判据能盯住"绘制路径有没有绕过这个入口"。
+ */
+pub fn conversation_from_projection(
+    _snap: Option<&cellrix_protocol::SemanticSnapshot>,
+) -> &'static [crate::app::state::ChatEntry] {
+    &[]
+}
+
+pub fn last_response_from_projection(
+    _snap: Option<&cellrix_protocol::SemanticSnapshot>,
+) -> Option<&'static str> {
+    None
+}
+
+pub fn thinking_from_projection(_snap: Option<&cellrix_protocol::SemanticSnapshot>) -> &'static str {
+    ""
 }
