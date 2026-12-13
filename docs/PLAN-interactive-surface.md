@@ -3170,3 +3170,31 @@ Usage: cellrix-cli run --mode <MODE>
 - 两面一致性：S1 的 C1 判据**跨阶段复用**（事实源从 `chat_history` 换成快照字段），这正是 S4 的好处。
 
 **还需 owner 两句**（写在那一页纸第 6 节）：① loopback 面是否算"开面"（豁免确认）；② 顺序 `先 S1 后 S4` 还是 `直接 S4`。
+
+### I.74 记忆层实测：「对话」今天**没有实体**；身体却**在临时保管**对话（2026-12-13）
+
+按 owner 的定位（anaphase = 身体，只留行动日志；对话 = 记忆，归 helix-mind）去查了两处**代码**（不是文档）：
+
+| 问题 | 实测 | 证据位置 |
+|---|---|---|
+| 记忆层有「对话」实体吗？ | **没有会话边界**：有 `NodeType::L0..L3` 与 `struct Node`，但 `session_id`/`conversation_id`/`dialogue_id` 在 core/api/storage **零命中**；也没有"对话写入 L3"的路径（写 L3 的全是 sunset/digest/hibernate 归档方） | `helix-mind/crates/helix-mind-core/src/graph.rs:11`、`:163`；`storage/src/engine.rs:411`（只有 `get_nodes_by_type`） |
+| 身体保留对话正文吗？ | **保留了**：会话事件流有消息级事件 `UserMessage`（人的原话，脱敏写）、`Attempt`（模型输出，脱敏）、`AssistantReply`（该周期最终答复） | `anaphase-helix/src/session_events/types_and_stream.rs:16-52` |
+
+⇒ **冲突**：定位说"身体不是记忆"，实测是"身体正在临时保管对话"。这决定了 S4 的两条路（见 `docs/decisions/S4-conversation-into-protocol.md` 第 2 节重写）：
+- **S4a**：投影源 = 身体的消息级事件。快，但把冲突**固化**（协议层桥，与 S1 同类）；
+- **S4b**：记忆层先长出会话实体（+ 谁写记忆），投影源改为记忆层。正途，跨两仓。
+
+**新增判据** `cli/tests/s1_removal_loses_no_conversation.rs`（`#[ignore]`，跨仓测量）
+三态：记忆层有会话实体 ⇒ 绿（正途）；**只有身体在保管 ⇒ 红**（放错层，不是"丢"）；两边都没有 ⇒ 红（真丢）。
+兄弟仓不在场（CI 单仓）⇒ 打印 `UNMEASURABLE` 后跳过——**不得读成绿，也不得读成红**。
+
+现状：**红**，消息为"长期对话事实源只在身体里 ⇒ 不合法（身体≠记忆）"。
+
+**变异真跑**
+- 给记忆层 `Node` 临时加 `session_id` ⇒ 判据**绿**并打印"由记忆层投影（正途）"；还原 ⇒ 红。
+- **自曝（今天第 7 次"变异/量具"出错）**：该判据第一版把"文件里出现 conversation 这个词"当证据，
+  `anaphase/src/main.rs` 的**注释**里恰好有 conversation 与 persists ⇒ **假绿**。
+  改成"去注释 + 只看消息级事件类型 + 递归子目录"后才真红。旧版还漏了递归（事件类型在 `src/session_events/` 子目录）。
+
+**生命周期写死**（DS-3 吸收）：S1 判据文件里写明「仅在验证期间有效 · **拆除条件 = S4 或记忆层能提供对话事实源** · 拆除后两面由同一快照渲染」。
+判据同步加严：`临时桥` + `S4` + `拆除` **三个词缺一即红**（没有退出条件的临时等于永久）。

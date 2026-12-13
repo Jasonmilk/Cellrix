@@ -5,7 +5,7 @@
 //! 下一轮会有人把它当结构基础继续叠，届时"临时桥"变成承重墙。
 //!
 //! 判据（两段，缺一即红）：
-//! 1. **判据文件本身**必须写明"临时桥"与"S4"（意图声明与判据同址，不靠口头约定）；
+//! 1. **判据文件本身**必须写明"临时桥"、"S4"、以及**"拆除"条件**（意图声明与判据同址，不靠口头约定）；
 //! 2. **任何实现了这扇面的源文件**（`cli/src` 下出现 `serve-port` 的文件）也必须同时带这两个词。
 //!    实现落地那一刻，这条会自动开始管它——不需要有人记得去补。
 //!
@@ -15,7 +15,9 @@ use std::path::Path;
 
 /// 纯检测器：一段源码是否**缺**临时桥标记。返回 true = 缺（应报）。
 fn missing_bridge_label(src: &str) -> bool {
-    !(src.contains("临时桥") && src.contains("S4"))
+    /* 三个词缺一即报：`临时桥`（身份）+ `S4`（长期方向）+ `拆除`（退出条件）。
+     * 只写"临时"不够——没有退出条件的临时，等于永久。 */
+    !(src.contains("临时桥") && src.contains("S4") && src.contains("拆除"))
 }
 
 fn rs_files_under(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
@@ -73,7 +75,11 @@ fn the_bridge_label_detector_speaks_both_ways() {
     assert!(missing_bridge_label("// 临时桥"), "只写临时桥、没写 S4 ⇒ 仍报缺");
     assert!(missing_bridge_label("// 长期方向 S4"), "只写 S4、没写临时桥 ⇒ 仍报缺");
     assert!(
-        !missing_bridge_label("// 临时桥：长期方向 S4"),
-        "两个词都在 ⇒ 不报缺"
+        missing_bridge_label("// 临时桥：长期方向 S4"),
+        "没有「拆除」⇒ 仍报缺（没有退出条件的临时等于永久）"
+    );
+    assert!(
+        !missing_bridge_label("// 临时桥：长期方向 S4；满足条件即拆除"),
+        "三个词都在 ⇒ 不报缺"
     );
 }

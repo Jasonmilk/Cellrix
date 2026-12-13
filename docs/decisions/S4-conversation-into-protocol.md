@@ -22,12 +22,32 @@
 - 两面兼容：`#[serde(default)]` ⇒ 老快照缺字段时为空，不报错。
 - **代价**：`cellrix-protocol` 与 anaphase 的 vendored 副本**必须同时改**，且要更新 `@ <rev>` 注释所指的 pin。
 
-## 2. anaphase 投影源（改哪儿、改多少）
+## 2. 投影源：**不是编排层**（2026-12-13 实测修订）
 
-- `project_snapshot()` 内新增一段：从 `AgentSnapshot` 里已有的对话/轮次字段映射成 `conversation`。
-  **风险**：`AgentSnapshot` 今天是否保留完整对话？若没有，S4 还要求 anaphase 侧**保留**对话（存储面变大、生命周期变长）。
-- `projection_now()` 同步（否则面板/信封再次漂移——`ci144/mod.rs:245` 那条注释说明这个坑已经踩过一次）。
-- 行预算：anaphase 已有"行预算 FAIL 清单 ⊆ 已登记"的门，新增字段要过这道预算。
+**定位（owner 明确）**：anaphase 是**身体**（行动日志/执行状态/错误/会话元数据），**不是记忆**；
+对话是记忆，归 helix-mind 的记忆层。⇒ S4 的 `conversation` 投影源**不应**是 anaphase 的 `chat_history`。
+
+**两条实测（决定 S4 走哪条路）**
+
+| 问题 | 实测 | 位置 |
+|---|---|---|
+| 记忆层今天有「对话」实体吗？ | **没有会话边界**：有 `NodeType::L3` 与 `Node`，但 `session_id`/`conversation_id` 在 core/api/storage **零命中**；也没有"对话正文写入 L3"的路径（写 L3 的全是 sunset/digest/hibernate 这些归档方） | `helix-mind/crates/helix-mind-core/src/graph.rs:11`（`enum NodeType`）`:163`（`struct Node`）；`storage/src/engine.rs:411`（只有 `get_nodes_by_type`） |
+| 身体今天保留对话正文吗？ | **保留了**（与"身体≠记忆"冲突）：会话事件流里有**消息级**事件 `UserMessage`（人的原话，写入时脱敏）、`Attempt`（模型输出，脱敏）、`AssistantReply`（该周期最终答复） | `anaphase-helix/src/session_events/types_and_stream.rs:16-52` |
+
+⇒ **身体已经在临时保管对话**。所以 S4 有两条路，**代价与合法性不同**：
+
+- **S4a（快、但不合法）**：协议加字段，投影源 = anaphase 会话事件里的消息级事件。
+  代价小（改 `project_snapshot()` 一处 + `projection_now()` 同步），但**把记忆职责留在身体里**，
+  与定位冲突 ⇒ 必须写成"临时保管 + 迁移条件"，与 S1 同样是桥，只是桥搬到协议层。
+- **S4b（正途、要跨两仓）**：记忆层先长出「对话」实体（L3 + 会话边界字段 + 写入路径 + 按会话聚合接口），
+  S4 的投影源改为记忆层；anaphase 只保留行动日志。
+  代价：helix-mind 侧新增实体与写入方 + Cellrix 侧协议字段 + 兼容判据；**且要先答"谁写记忆"**（今天没有写入方）。
+
+**投影点的具体改动（两条路都要改这两处）**
+- `anaphase-helix/src/ci144/mod.rs:239 project_snapshot()`：新增 `conversation` 映射；
+- 同文件 `:398 projection_now()` 同步（否则面板与信封再次漂移——`:245` 的注释说明这坑踩过一次）；
+- 调用者 `anaphase-helix/src/main.rs:1203/1205`；
+- 行预算：anaphase 有"行预算 FAIL 清单 ⊆ 已登记"的门，新增字段要过这道预算。
 
 ## 3. 版本协商（升不升、怎么兼容）
 
@@ -47,10 +67,13 @@
 |---|---|---|---|---|
 | S1 临时桥 | `cli/src` 一个面 + 复用 `serve` 测试写法 | 新增 1 扇 loopback 面（**待人类确认豁免**） | 3 条（已落地，红） | ❌ 桥 |
 | S3 IPC 桥 | `run` 里一段 IPC + `serve` 侧客户端 | 新增 IPC 面（比 TCP 弱） | 3 + 2 条（契约/断连） | 半 |
-| S4 进协议 | 协议字段 + anaphase 投影 + vendored pin + 兼容判据 | 动 **两道明令禁改**（协议文本 / anaphase 投影源） | 3 + 2~3 条（兼容、seq、缺字段） | ✅ |
+| S4a 进协议（投影自身体） | 协议字段 + `project_snapshot()` + vendored pin | 动两道禁改；且**违反"身体≠记忆"** | 3 + 2~3 条 | 半（协议层桥） |
+| S4b 进协议（投影自记忆层） | 记忆层实体+写入方 + 协议字段 + 投影 + pin | 动两道禁改 + 跨两仓 | 3 + 4~5 条（会话实体、谁写、兼容、seq、缺字段） | ✅ |
 
 ## 6. 需要人类裁的两件事
 
 1. **S1 的 loopback 面是否算"开面"**：本面只在本机、只读、不新增对外路由、不改变"Cellrix 对外 HTTP 面 = 0"的语义；
    但边界写着"新增监听面须 owner 签"。**未签之前不点亮。**
 2. **顺序**：`先 S1 后 S4`（先看见界面，S4 等第二个消费者出现）还是 `直接 S4`（一次到位，但跨两仓 + 两道禁改门）。
+3. **S4 走 a 还是 b**：S4a 快但把记忆留在身体里（与定位冲突）；S4b 正途但要先答"谁写记忆"。
+   ⚠️ 今天的实测是：**身体已经在临时保管对话**（消息级事件），所以"走 a"不是零成本——它把冲突固化。
