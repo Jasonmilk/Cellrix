@@ -2687,3 +2687,27 @@ projection_note: 未过滤(empty=0 when_hidden=2)     ← 40×12（Tiny 隐 side
 
 变异真跑：不数空节点 ⇒ 纯函数红；`when_hidden` 恒 0 ⇒ **端到端红**（原文：`窄视口的 when_hidden 必须由断点算出`）。
 ⇒ 第一条变异只红在纯函数上，第二条必须靠端到端才抓得住 —— **函数对≠接线对**，这条已具名。
+
+### I.52 「显示策略」清单：哪条在共享层、哪条只在 TUI（2026-12-13 · 读数，不改行为）
+
+本卷反复问"两个面是否同源"。这里把**显示策略**逐条落到坐标上，看谁是单源、谁只在某一张面里：
+
+| # | 策略 | 唯一落点 | 谁在用 | 会不会两面分叉 |
+|---|---|---|---|---|
+| 1 | 空的不画 | `ui/src/widgets/mod.rs:273` `is_empty_node` | TUI 绘制；`/state` 只**计数**（`projection_note`） | 不分叉（`rows()` 是核心投影，按定义**不过滤**） |
+| 2 | `when` 条件 | `layout/src/conditions.rs:14` `holds` | 布局引擎（TUI 与 `serve` 都过引擎） | 不分叉（同一函数） |
+| 3 | 断点裁剪 | `ui/src/presentation.rs:213/251/231` `hidden_zones`/`effective_hidden`/`adapt_manifest` | TUI 绘制 + `serve` 读数（2026-12-13 搬家后**同一份**） | 不分叉 |
+| 4 | 模式档位 | `ui/src/presentation.rs:46` `policy_for` | TUI（`fold_completed_turns`） | 目前只在 TUI 用；`/state` 不涉及**记录** |
+| 5 | 相邻同文去重 | `ui/src/widgets/input_box.rs:150` `dedup_by` | **仅 TUI** | 见下注 |
+| 6 | 错误行走次级槽 | `ui/src/app/state.rs:277` `is_error` + 绘制分支 | **仅 TUI** | 见下注 |
+| 7 | `needs_input` 只画输入行 | `ui/src/renderer.rs:384` `input_only: true` | **仅 TUI** | 见下注 |
+| 8 | 记录区 tail 窗口（滚动/虚拟化） | `ui/src/widgets/input_box.rs:149` `take(second)` | **仅 TUI** | 见下注 |
+
+**注（5–8 为什么不算"分叉"）**：这四条作用于**对话记录**（`AppState.chat_history`），而**记录不在投影里**
+（真链 `history` 节点只有 `{"history": true}` 标记）⇒ 目前**没有第二张面渲染记录**，自然谈不上分叉。
+它们会在**将来真的出现"第二个渲染记录的面"**时成为分叉点——那正是 S1/S3/S4 那个 ② 问题。
+
+**结论（读数，不是规范）**：策略 1–3 已在共享层且**单源**；4 只在 TUI 用、5–8 只对记录生效；
+**今天没有"同一策略两处实现"**。将来若开记录面，**必须复用 5–8 或明确声明差异**，否则就是第二实现。
+
+**复现**：按上表坐标 `grep -n`；`/state` 的 `projection_note:` 行给出 `empty=` 与 `when_hidden=` 两个计数（策略 1 与 3 在另一侧的可见形态）。
