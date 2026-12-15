@@ -3341,3 +3341,21 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 | K13 的装配层诊断计数 | 同一装配层（`accept()`/`rejections()`）⇒ **随 web/ 一起没了** ⇒ 无对象可改 |
 ⇒ **本轮授权在这两个条目上无对象可做**（不是"做了"，也不是"销红"）：**K11/K13 的登记行不改、不销**；
 仅记录"消费者已删除"这一事实（`725c66f` 可复现：`git show --stat 725c66f | grep web/`）。
+
+### I.82 WebUI 不是同构：**它只有文本行，没有 TUI 的帧**（owner 验收打回 · 2026-12-16）
+
+**owner 实测判词**：「TUI 起码有个形状；WebUI 连个形状都没有；感觉和 TUI 的关系不是碳硅同构」。
+**根因（实测）**：`cli/src/serve.rs` 的 `/state` 用的是 `cellrix_ui::rows(snap)`（**核心投影的行文本**，每节点一行 `label | body`），
+页面是 `<pre>` 直接贴这段文本 ⇒ **没有布局、没有面板、没有颜色/边框/状态栏** —— 那不是 TUI 的第二绘制者，是投影的 `cat`。
+而 TUI 走的是 `Renderer::render(frame, …)`（`ui/src/renderer.rs:153`，ratatui 组件树 + 布局 + 主题）。
+
+**路线（判据先行，一步步来；不改"只读、只回环"边界）**
+| 步 | 内容 | 判据（能红） |
+|---|---|---|
+| **W1** | **同帧判据**：给 ui 一个无头入口 `render_frame(snapshot, manifest, w, h)`，用 `ratatui::TestBackend` + **同一个 `Renderer::render`** 画出 TUI 那一帧 | 与 TUI 实拍帧**逐格相同**（字符 + 前景色）；变异：把 serve 换回 `rows()` 文本 ⇒ 红 |
+| **W2** | `serve` 增 `GET /frame`（HTML 网格：等宽、逐格 `span` 带前景色；`/` 改用它；`/state` 保留为纯文本投影以便对账） | `/frame` 的字符网格 == `render_frame` 的 `Grid`；`/state` 仍逐字 == `rows()`（既有判据不破） |
+| **W3** | 状态栏也进帧（must-keep 标记、`[cfg:`、`[+N lost:…]`、`[chat:unprojected]` 等），与 TUI 一致 | 窄屏下与 TUI 状态栏同字 |
+| **W4** | 只读边界不变：无 POST、无写操作；`Host` 钉住、只回环（既有 7 条判据继续绿） | 既有判据逐条不破 |
+
+**不做（这回不做，别把它当同构）**：不把 DSH 的布局/文案照搬（类似不照抄）；不做假数据填版式；
+**对话区**仍等 `conversation` 字段进投影后才能有内容（现在是 `[chat:unprojected]`）。
