@@ -226,11 +226,13 @@ button{{background:#132030;color:var(--dim);border:1px solid var(--line);border-
 </style>
 <header><span class=badge>Cellrix · 只读界面（半成品）</span> · 每 {refresh_ms}ms 重取 · 数据面 <code>/api/state</code></header>
 <main><div id=tl class=tl>…</div><div id=proc></div></main>
-<footer><input id=inp disabled placeholder="输入框只读：动作面未开（POST /api/action 待口径）"><button disabled>发送</button></footer>
+<footer><input id=inp placeholder="输入框只读：动作面未开（POST /api/action 待口径）" readonly><button>发送</button><span id=note style="color:var(--dim);font-size:12px"></span></footer>
 <script>
+let lastKey='', openSet=new Set();
 async function tick(){{
  try{{
-  const r=await fetch('/api/state',{{cache:'no-store'}}); const v=await r.json();
+  const r=await fetch('/api/state',{{cache:'no-store'}}); const raw=await r.text();
+  if(raw===lastKey) return; lastKey=raw; const v=JSON.parse(raw);
   const tl=document.getElementById('tl');
   if(!v.messages||v.messages.unprojected){{
     tl.innerHTML='<b>[chat:unprojected]</b> 对话未进入投影（协议还没有 conversation 字段）——记录区不画本地镜像。';
@@ -242,11 +244,16 @@ async function tick(){{
     const body=n.content&&n.content.tags?n.content.tags.map(t=>t.label+' '+t.state+(t.meta?' '+t.meta:'')+' ['+t.source+']').join('<br>')
       :escapeHtml((n.content&&(n.content.text||JSON.stringify(n.content)))||'');
     const head=n.label;
-    return '<details class=row><summary>'+escapeHtml(head)+'</summary><div>'+body+'</div></details>';
+    const op=openSet.has(head)?' open':'';
+    return '<details class=row data-k="'+escapeHtml(head)+'"'+op+'><summary>'+escapeHtml(head)+'</summary><div>'+body+'</div></details>';
   }}).join('');
+  document.querySelectorAll('details[data-k]').forEach(d=>d.addEventListener('toggle',()=>{{const k=d.getAttribute('data-k'); if(d.open) openSet.add(k); else openSet.delete(k);}}));
  }}catch(e){{document.getElementById('tl').innerHTML='<span class=warn>取不到：'+escapeHtml(String(e))+'</span>';}}
 }}
 function escapeHtml(s){{return String(s).replace(/[&<>]/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;'}})[c]);}}
+const note=document.getElementById('note');
+document.getElementById('inp').addEventListener('click',()=>{{if(note) note.textContent='输入框只读：动作面未开（POST /api/action 待口径）';}});
+document.querySelector('button').addEventListener('click',()=>{{if(note) note.textContent='发送按钮只读：动作面未开（POST /api/action 待口径）';}});
 tick(); setInterval(tick,{refresh_ms});
 </script>"#)
 }
