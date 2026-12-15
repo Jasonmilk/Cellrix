@@ -3249,3 +3249,36 @@ Usage: cellrix-cli run --mode <MODE>
 - 状态栏两个既有判据保持绿：`every_status_marker_stays_fully_visible` 夹具宽度 80→200（主题是"计数不被截断"）。
 
 **读数**：`cargo test --all-features` ⇒ 98 个目标全 ok / 0 FAILED（1 条按具名理由 ignore）· 警告 0。
+
+### I.77 收口完成：封完 5 条后门 + 同构判据 + CI-144 提议一页纸（2026-12-13）
+
+**收口清单状态**
+
+| # | 项 | 状态 |
+|---|---|---|
+| 1 | 封 1/2/3（chat_history / last_response / thinking_tail） | ✅ I.76 |
+| 2 | 封 4/5（prove_track / error） | ✅ 本轮 |
+| 3 | 同构判据常驻（部件层禁直读 + app.rs 棘轮 + 五路入口前提） | ✅ 本轮（4 条） |
+| 4 | CI-144 `conversation` 字段提议一页纸 | ✅ 本轮 |
+| 5 | S1 暂停 + 拆除条件写死 | ✅ I.73 |
+| 6 | 交接与读数收口 | ✅ 本条 + HANDOFF |
+
+**封 4/5**：`presentation::prove_track_from_projection()` / `error_from_projection()`（今天返回"无"），
+绘制路径改走它们；新增 `[prove:unprojected]` / `[error:unprojected]`。形状一行未动。
+
+**同构判据** `cli/tests/isomorphism_no_fact_reads_in_the_paint_layer.rs`
+- 部件层（`ui/src/widgets` 下全部）不得直读 5 类事实字段；
+- **app.rs 棘轮**（更新+绘制合体，不能一刀切）：直读行数不得增长，基线
+  `chat_history:4 / last_response:2 / prove_track:6 / error:2 / thinking_tail:7`；
+- 正向：五路 `*_from_projection(` 必须都在；
+- 检测器两向自证。变异：绘制处加一行直读 ⇒ 红（`5 > 4`）；部件里出现直读 ⇒ 红并点名行号。
+
+**CI-144 提议** `docs/decisions/S1-CI144-conversation-field-proposal.md`
+：`conversation: Option<Vec<ChatEntry>>`（`seq/role/text`，`serde(default)`）· 不升 `SAP_VERSION`
+（分帧用；版本锚是 anaphase vendored pin `@ 21d13d4`，加字段要同时升）· 两面判据**已在等**
+· **写方 = 记忆层**（身体侧三件记忆内容须先处置）· Cellrix 接入代价 = 改一个函数。
+
+**已知具名缺口（不阻塞 Helix-Mind）**：App 级几何读数（`chat_geometry_agrees_in_the_fixture` 已 ignore）、
+`process_max_rows` 作用到思考块的规则（需带活跃轮次的部件级夹具）。
+
+**读数**：`cargo test --all-features` ⇒ 99 目标全 ok / 0 FAILED · CI 502 绿 · 警告 0。
