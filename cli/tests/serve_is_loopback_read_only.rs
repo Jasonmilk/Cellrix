@@ -36,7 +36,10 @@ fn spawn_serve(bind: &str) -> (KillOnDrop, u16, String) {
 /// 前几次被 kill 的测试运行会留下 `cellrix-cli serve` **孤儿**（ppid == 1；`KillOnDrop` 只在正常 drop 跑）。
 /// 只杀**孤儿** ⇒ 不碰本次运行里并行测试自己的 children。零产品行为改动。
 fn reap_orphan_serve() {
-    let Ok(out) = Command::new("pgrep").args(["-f", "cellrix-cli serve"]).output() else { return };
+    /* **匹配范围收窄**（2026-12-16 · YB）：只认**本仓产物**的绝对路径 + ` serve`，
+     * 不做全局按名匹配（避免跨会话/跨工作树误杀）；`ppid == 1` 过滤保留（不碰本次并行测试的 children）。 */
+    let pat = format!("{} serve", env!("CARGO_BIN_EXE_cellrix-cli"));
+    let Ok(out) = Command::new("pgrep").args(["-f", &pat]).output() else { return };
     for pid in String::from_utf8_lossy(&out.stdout).split_whitespace() {
         let ppid = Command::new("ps").args(["-o", "ppid=", "-p", pid]).output().ok()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
@@ -338,4 +341,41 @@ fn the_viewport_is_a_parameter_and_is_reported_as_used() {
         "宽视口不裁剪任何区（与窄视口形成对照）：{dflt}"
     );
     drop(child2);
+}
+
+/// **清残留前置本身有判据**（2026-12-16 · YB：绿侧不算已证）：
+/// 造一个**孤儿** serve 子进程（ppid == 1）⇒ `reap_orphan_serve()` 必须把它清掉。
+/// **Mutation**: 把 `reap_orphan_serve` 里的 `kill` 那行注释掉 ⇒ 本判据红（孤儿仍在）。
+#[test]
+fn the_reaper_clears_orphan_serve_children() {
+    let bin = env!("CARGO_BIN_EXE_cellrix-cli");
+    // 让 sh 立刻退出 ⇒ 子进程被 reparent 成 ppid=1 的孤儿
+    let _ = Command::new("/bin/sh")
+        .args(["-c", &format!("{bin} serve --mode stdio --exec /bin/false --bind 127.0.0.1:0 >/dev/null 2>&1 &")])
+        .status();
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    let orphans = || -> Vec<String> {
+        let pat = format!("{} serve", env!("CARGO_BIN_EXE_cellrix-cli"));
+        let out = Command::new("pgrep").args(["-f", &pat]).output().expect("pgrep");
+        String::from_utf8_lossy(&out.stdout).split_whitespace().filter(|pid| {
+            let ppid = Command::new("ps").args(["-o", "ppid=", "-p", pid]).output().ok()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+            ppid == "1"
+        }).map(|s| s.to_string()).collect()
+    };
+    /* 并行测试里刚造的孤儿可能被别的用例的 reap 先行清掉 ⇒ 最多补造 3 次（不是放水：见下 assert）。 */
+    let mut before = orphans();
+    for _ in 0..3 {
+        if !before.is_empty() { break; }
+        let _ = Command::new("/bin/sh")
+            .args(["-c", &format!("{bin} serve --mode stdio --exec /bin/false --bind 127.0.0.1:0 >/dev/null 2>&1 &")])
+            .status();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        before = orphans();
+    }
+    assert!(!before.is_empty(), "前置没造出孤儿（本判据就测不到东西）");
+    reap_orphan_serve();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let after = orphans();
+    assert!(after.is_empty(), "reap 之后仍有孤儿：{after:?}（before={before:?}）");
 }
