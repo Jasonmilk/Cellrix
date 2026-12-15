@@ -207,20 +207,48 @@ fn api_state(
 }
 
 fn page(refresh_ms: u64) -> String {
-    /* **W2**（2026-12-16）：页面不再是 `/state` 文本的 `<pre>`，而是**TUI 的那一帧**（`/frame`）。
-     * `/state` 仍保留（纯文本投影，对账用：逐字 == `cellrix_ui::rows()`）。 */
-    format!(
-        "<!doctype html><meta charset=utf-8><title>Cellrix · 只读界面（半成品）</title>\
-<style>html,body{{margin:0;background:#0b0f14}}iframe{{border:0;width:100vw;height:100vh;display:block}}\
-#s{{position:fixed;right:8px;top:6px;font:11px ui-monospace,monospace;color:#8ef0a8}}</style>\
-<div id=s>Cellrix · 只读界面（半成品）· 每 {refresh_ms}ms 重取 · 帧来自 /frame</div>\
-<iframe id=f src=\"/frame\"></iframe>\
-<script>function fit(){{{{
-var c=Math.max(40,Math.min(240,Math.floor(window.innerWidth/8.4)));
-var r=Math.max(10,Math.min(80,Math.floor(window.innerHeight/17)));
-document.getElementById('f').src='/frame?w='+c+'&h='+r;}}}}
-fit();window.addEventListener('resize',fit);setInterval(fit,{refresh_ms});</script>"
-    )
+    /* **原生 Web 前端骨架**（2026-12-16 · I.84）：时间轴（对话未进投影时明说）+ 过程行（可折叠/展开）+ 状态行
+     * + 输入框（只读态：动作面未开）。数据全来自 `/api/state`；不前端自算、不模拟 TUI 字符帧。 */
+    format!(r#"<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Cellrix · 只读界面（半成品）</title>
+<style>
+:root{{--bg:#0b0f14;--fg:#cfe3ff;--dim:#7c8aa0;--line:#1f2a37;--ok:#8ef0a8;--bad:#e06c75}}
+body{{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,Segoe UI,Roboto,"Helvetica Neue",sans-serif;display:flex;flex-direction:column;height:100vh}}
+header{{padding:8px 14px;border-bottom:1px solid var(--line);color:var(--dim);font-size:12px}}
+main{{flex:1;overflow:auto;padding:14px;max-width:920px;width:100%;margin:0 auto;box-sizing:border-box}}
+.row{{border:1px solid var(--line);border-radius:6px;margin:8px 0;padding:6px 10px;background:#0e141c}}
+summary{{cursor:pointer;color:var(--dim);font-size:12px}}
+.badge{{color:var(--ok)}} .warn{{color:var(--bad)}}
+.tl{{border:1px dashed var(--line);border-radius:6px;padding:12px;color:var(--dim)}}
+footer{{border-top:1px solid var(--line);padding:10px 14px;display:flex;gap:8px;max-width:920px;width:100%;margin:0 auto;box-sizing:border-box}}
+input{{flex:1;background:#0e141c;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:inherit}}
+button{{background:#132030;color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:8px 14px}}
+</style>
+<header><span class=badge>Cellrix · 只读界面（半成品）</span> · 每 {refresh_ms}ms 重取 · 数据面 <code>/api/state</code></header>
+<main><div id=tl class=tl>…</div><div id=proc></div></main>
+<footer><input id=inp disabled placeholder="输入框只读：动作面未开（POST /api/action 待口径）"><button disabled>发送</button></footer>
+<script>
+async function tick(){{
+ try{{
+  const r=await fetch('/api/state',{{cache:'no-store'}}); const v=await r.json();
+  const tl=document.getElementById('tl');
+  if(!v.messages||v.messages.unprojected){{
+    tl.innerHTML='<b>[chat:unprojected]</b> 对话未进入投影（协议还没有 conversation 字段）——记录区不画本地镜像。';
+  }}else{{
+    tl.innerHTML=v.messages.items.map(m=>'<div class=row>'+escapeHtml(m.text)+'</div>').join('');
+  }}
+  const proc=v.nodes.filter(n=>n.id!=='button_1'&&n.type!=='ActionButton');
+  document.getElementById('proc').innerHTML=proc.map(n=>{{
+    const body=n.content&&n.content.tags?n.content.tags.map(t=>t.label+' '+t.state+(t.meta?' '+t.meta:'')+' ['+t.source+']').join('<br>')
+      :escapeHtml((n.content&&(n.content.text||JSON.stringify(n.content)))||'');
+    const head=n.label;
+    return '<details class=row><summary>'+escapeHtml(head)+'</summary><div>'+body+'</div></details>';
+  }}).join('');
+ }}catch(e){{document.getElementById('tl').innerHTML='<span class=warn>取不到：'+escapeHtml(String(e))+'</span>';}}
+}}
+function escapeHtml(s){{return String(s).replace(/[&<>]/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;'}})[c]);}}
+tick(); setInterval(tick,{refresh_ms});
+</script>"#)
 }
 
 async fn handle(

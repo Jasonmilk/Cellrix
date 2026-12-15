@@ -140,8 +140,11 @@ fn the_state_route_serves_the_same_rows_as_the_grid_and_nothing_else() {
     let page = get(port, "/");
     assert!(page.starts_with("HTTP/1.1 200"), "页面必须 200：{}", &page[..60.min(page.len())]);
     assert!(page.contains("只读界面（半成品）"), "页面要自报性质（半成品、只读）");
-    /* W2 之后：页面嵌 `/frame`（TUI 那一帧），不再直接贴 `/state` 文本；`/state` 仍留作对账。 */
-    assert!(page.contains("/frame"), "页面必须嵌 /frame（帧），不在前端重算投影");
+    /* I.84 之后：页面是**原生 Web 前端骨架**（时间轴 + 过程行 + 输入框），数据面 = `/api/state`；
+     * 不再嵌 `/frame`（字符帧降级为"终端模式"）。 */
+    assert!(page.contains("/api/state"), "页面必须从 /api/state 取结构化事实");
+    assert!(page.contains("chat:unprojected"), "对话为空时必须明说未投影（不伪造对话）");
+    assert!(!page.contains("<iframe"), "页面不得再嵌字符帧（那是模拟 TUI）");
 
     let state = get(port, "/state");
     /* **新鲜度可观测**（2026-12-13）：没有这个数，"页面卡"与"上游慢"分不开。 */
