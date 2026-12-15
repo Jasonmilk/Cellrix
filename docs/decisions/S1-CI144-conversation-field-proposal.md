@@ -41,12 +41,18 @@ pub struct ChatEntry {
   3. 缺字段（老上游）⇒ 显示 `[chat:unprojected]`，不空白、不编造（`isomorphism_no_fact_reads_in_the_paint_layer` 已守）。
 - `seq` 单调一致：两面按 `seq` 排序后逐条相同；不满足 ⇒ 红。
 
-## 4. 谁写（这一条是前提，不是实现细节）
+## 4. 谁写（前提，不是实现细节）——**且不约束 Helix-Mind 的内部形状**
 
-- 按 owner 定位：对话是**记忆**，写方只能是 Helix-Mind 记忆层（经 CI-144 到快照）。
+- 按 owner 定位：对话是**记忆**，写方只能是记忆层（经 CI-144 到快照）。
+- **Cellrix 不要求 Helix-Mind 保留任何现有结构**（它即将大改）：本提议只定义**协议这一层的字段与语义**，
+  记忆层内部怎么组织、有没有会话实体、谁来写，全部由 Helix-Mind 侧自行决定。
 - anaphase 今天**在写**记忆内容（`UserMessage` / `Attempt` / `AssistantReply`，
-  `anaphase-helix/src/session_events/types_and_stream.rs:16-52`）——这是**红线违规**，需先处置（删或停写）。
-- 处置方式（删字段/停写/只留元数据）由 owner 定；Cellrix 侧不依赖其形状。
+  `anaphase-helix/src/session_events/types_and_stream.rs:16-52`）——红线，需处置（删/停写/只留元数据）；
+  处置方式由 owner 定，**Cellrix 不依赖其形状**。
+- **加字段的连带改动（实测）**：`SemanticSnapshot` 有个构造函数在 `protocol/src/snapshot.rs:99`
+  （`Self { epoch_time, status, … }`），加字段必须同时给它一个初值（`conversation: None`），
+  否则整仓编译不过（我用变异验证过：只加字段 ⇒ `E0063 missing field`）。
+  同理 anaphase 的 vendored 副本也要同步（并升 `@ <rev>` pin）。
 
 ## 5. Cellrix 侧的接入代价（估算）
 
