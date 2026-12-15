@@ -3372,3 +3372,29 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 |---|---|---|
 | **互动**（鼠标点击/输入框无反应） | **未做** | WebUI 现在是**只读**（无 POST）⇒ 点击要能落到动作 = 需要一条**受控写路径**（属 ②：鉴权口径 + 允许的动作白名单）——先做**只读侧的动作面**：把 `[action:N has-id]` 按钮渲染出可点区域 + 客户端只发 `GET /action?id=…`（仍是只读？不行，动作=写）⇒ 要 owner 裁"WebUI 允许写动作"的边界 |
 | **自适应屏幕**（画面没随窗口变） | **未做** | serve 的 `--width/--height` 是固定参数；要做 **viewport → 布局**：页面报 `window.innerWidth/innerHeight`，`/frame?w=&h=` 走 `presentation::adapt_manifest` 断点裁剪（同 TUI 的断点语义）⇒ 小屏也能看。判据：改 w/h ⇒ 断点裁剪生效（与 TUI 同一函数） |
+
+### I.84 路线改向：**薄层服务面 → 原生 Web 聊天前端**（2026-12-16 · 撤回 `/frame` 为主题）
+
+**判词（owner）**：WebUI 要的是 **Web 原生的对话体验**（像 DSH：时间轴 / 过程行挂消息 / 输入贴底 / 流式 / 可交互），
+**不是把 TUI 的字符帧搬进浏览器**。`/frame`（逐格 span 的 HTML 网格）＝**模拟 TUI** ⇒ **降级**：只留在"终端模式"，
+**不作 WebUI 主线**。TUI 的岗位：**特殊环境（无浏览器/SSH）+ 给 Agent 看（人和模型指着同一格）**。
+
+**信息结构（与 TUI 同源，不另算一份）**：一条时间轴 + 三层
+| 层 | 内容 | 来源（同一份事实） |
+|---|---|---|
+| 主体 | 对话时间轴（流式逐段） | 投影里的对话（**今天空**：`[chat:unprojected]`，除非 `conversation` 进协议） |
+| 附属 | 过程：思考/工具/命令（折叠 1 行/条，展开限高+内滚） | 现有 `blocks` 语义（`thinking_tail`/工具 tags/轨迹）——**今天的真实数据在 `ui` 侧** |
+| 状态 | 读数（三灯 / 来源 / 计数 / 传感器 / must-keep 标记） | `/state` 已有口径 |
+
+**薄层服务面（新主线，两步）**
+1. **数据面**：`GET /api/state`（JSON，结构化）——`{status, messages[], process{thinking,tools,trace}, actions[], meta}`；
+   **判据**：每个字段都能追溯回同源投影（不前端自算）；`messages` 空时必须给出 `unprojected:true`（**不伪造对话**）；
+2. **动作面**：**受控写路径**（仅在 owner 给口径后做）：`POST /api/action {id, payload}`，
+   只允许 **manifest 里已声明**的 `action_id`（同构三层那条判据），凭据/口令按 owner 口径。
+
+**前端（原生 Web，不照抄）**：时间轴为主滚动区；过程行挂在消息里（折叠摘要取"最新完成段落首行"+ 用时；展开限高内滚）；
+输入框贴底同宽；流式逐段（SSE 或轮询增量）；**展示策略表**四档（`compact/standard/detailed/verbose`，渲染器只读字段）；
+配色/排版用我们自己的词表与样式——**借形状，不借名号文案**。
+
+**前置（硬）**：对话正文进投影 = `SemanticSnapshot.conversation`（未定）⇒ **主体层今天只能是空的 + `[chat:unprojected]`**；
+过程层/状态层今天有真实数据，可先做（"没对话也能看过程"）。
