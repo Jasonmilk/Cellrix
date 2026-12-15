@@ -37,6 +37,52 @@ pub use energy::EnergyMode;
 // Re-export FocusManager from layout so UI can use it
 pub use cellrix_layout::FocusManager;
 
+/// **无头画一帧**（W1 · 2026-12-16 · 为 WebUI 同构）：与 TUI **同一个** `Renderer::render`、同一个布局/主题，
+/// 画进 `ratatui::TestBackend`，返回 `(字符, 前景色 rgb)` 网格。WebUI 的 `/frame` 直接消费它 ⇒
+/// 「一个核心、两个绘制者」不再是口号：TUI 与 WebUI 的每一格（字符 + 颜色）逐格相同。
+pub fn render_frame(
+    snap: &cellrix_protocol::SemanticSnapshot,
+    manifest: Option<&cellrix_protocol::CapabilityManifest>,
+    w: u16,
+    h: u16,
+) -> Vec<Vec<(char, (u8, u8, u8))>> {
+    let backend = ratatui::backend::TestBackend::new(w, h);
+    let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+    let focus = FocusManager::default();
+    let mut r = Renderer::new();
+    terminal
+        .draw(|f| {
+            let _ = r.render(f, snap, manifest, (w, h), &focus, Default::default(), None, None, false, None);
+        })
+        .expect("draw");
+    let buf = terminal.backend().buffer();
+    let width = buf.area.width as usize;
+    (0..buf.area.height as usize)
+        .map(|y| {
+            (0..width)
+                .map(|x| {
+                    let c = &buf.content()[y * width + x];
+                    let fg = match c.style().fg {
+                        Some(ratatui::style::Color::Rgb(r, g, b)) => (r, g, b),
+                        Some(ratatui::style::Color::Reset) | None => (207, 227, 255),
+                        Some(ratatui::style::Color::Gray) => (160, 160, 160),
+                        Some(ratatui::style::Color::DarkGray) => (100, 100, 100),
+                        Some(ratatui::style::Color::Red) => (224, 108, 117),
+                        Some(ratatui::style::Color::Green) => (152, 195, 121),
+                        Some(ratatui::style::Color::Yellow) => (229, 192, 123),
+                        Some(ratatui::style::Color::Blue) => (97, 175, 239),
+                        Some(ratatui::style::Color::Cyan) => (86, 182, 194),
+                        Some(ratatui::style::Color::Magenta) => (198, 120, 221),
+                        Some(ratatui::style::Color::White) => (255, 255, 255),
+                        _ => (207, 227, 255),
+                    };
+                    (c.symbol().chars().next().unwrap_or(' '), fg)
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// Common UI error type.
 #[derive(Debug, Error)]
 pub enum UiError {

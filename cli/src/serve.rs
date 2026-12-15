@@ -139,20 +139,35 @@ fn took_ms_line(took: std::time::Duration) -> String {
     format!("took_ms={}\n", took.as_millis())
 }
 
+/// **一帧 → HTML 网格**（W2 · 2026-12-16）：逐格 `span`（字符 + 前景色），等宽字体，
+/// 空格不动笔墨（用 `&nbsp;` 保持列宽）。`/` 页面嵌入它并按 `refresh_ms` 重取 `/frame`。
+fn frame_html(frame: &[Vec<(char, (u8, u8, u8))>], refresh_ms: u64) -> String {
+    let mut out = String::from("<!doctype html><meta charset=utf-8><title>Cellrix · 帧</title><style>body{background:#0b0f14;margin:0;padding:12px}pre{font:14px/1.2 ui-monospace,Menlo,monospace;margin:0}</style><pre id=g>");
+    for row in frame {
+        for (ch, (r, g, b)) in row {
+            if *ch == ' ' {
+                out.push(' ');
+            } else {
+                let esc = match ch { '<' => "&lt;".to_string(), '>' => "&gt;".to_string(), '&' => "&amp;".to_string(), c => c.to_string() };
+                out.push_str(&format!("<span style=\"color:#{r:02x}{g:02x}{b:02x}\">{esc}</span>"));
+            }
+        }
+        out.push('\n');
+    }
+    out.push_str(&format!("</pre><script>setTimeout(()=>location.reload(),{refresh_ms})</script>"));
+    out
+}
+
 fn page(refresh_ms: u64) -> String {
+    /* **W2**（2026-12-16）：页面不再是 `/state` 文本的 `<pre>`，而是**TUI 的那一帧**（`/frame`）。
+     * `/state` 仍保留（纯文本投影，对账用：逐字 == `cellrix_ui::rows()`）。 */
     format!(
-        "<!doctype html><meta charset=utf-8><title>Cellrix · 只读 · 半成品</title>\
-<style>body{{background:#0b0f14;color:#cfe3ff;font:12px/1.35 ui-monospace,Menlo,monospace;margin:0;padding:16px}}\
-h1{{font-size:13px;color:#7fd3ff;margin:0 0 6px}}#n{{color:#8ef0a8}}pre{{margin:0;white-space:pre}}\
-.bad{{color:#e06c75}}</style>\
-<h1>Cellrix · 只读界面（半成品）· 每 {refresh_ms}ms 重取</h1>\
-<div id=s>…</div><pre id=g></pre>\
-<script>\
-async function tick(){{try{{const r=await fetch('/state',{{cache:'no-store'}});const t=await r.text();\
-document.getElementById('g').textContent=t;document.getElementById('s').textContent='ok · '+new Date().toLocaleTimeString();\
-document.getElementById('s').className='';}}catch(e){{\
-document.getElementById('s').textContent='取不到：'+e;document.getElementById('s').className='bad';}}}}\
-tick();setInterval(tick,{refresh_ms});</script>"
+        "<!doctype html><meta charset=utf-8><title>Cellrix · 只读界面</title>\
+<style>html,body{{margin:0;background:#0b0f14}}iframe{{border:0;width:100vw;height:100vh;display:block}}\
+#s{{position:fixed;right:8px;top:6px;font:11px ui-monospace,monospace;color:#8ef0a8}}</style>\
+<div id=s>每 {refresh_ms}ms 重取</div>\
+<iframe id=f src=\"/frame\"></iframe>\
+<script>setInterval(()=>{{document.getElementById('f').src='/frame?t='+Date.now();}},{refresh_ms});</script>"
     )
 }
 
@@ -235,6 +250,22 @@ async fn handle(
                     took_ms_line(t0.elapsed())
                 ),
             ),
+            }
+        }
+        "/frame" => {
+            /* **W1/W2**（2026-12-16）：**TUI 的同一帧**（无头直调 `cellrix_ui::render_frame`：同 Renderer、同布局、同主题）
+             * 渲染成 HTML 网格（逐格 span 带前景色）。不再是 `rows()` 文本的 cat。 */
+            match snapshot_once(&ctx.mode, ctx.exec.clone(), ctx.socket.clone()).await {
+                Ok((snap, manifest)) => (
+                    "200 OK",
+                    "text/html; charset=utf-8",
+                    frame_html(&cellrix_ui::render_frame(&snap, Some(&manifest), ctx.width, ctx.height), ctx.refresh_ms),
+                ),
+                Err(e) => (
+                    "200 OK",
+                    "text/plain; charset=utf-8",
+                    format!("UNREACHABLE: {e}\n（agent 未连上时不显示伪造帧）"),
+                ),
             }
         }
         _ => ("404 Not Found", "text/plain; charset=utf-8", "只有 / 与 /state\n".to_string()),

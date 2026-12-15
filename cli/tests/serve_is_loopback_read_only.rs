@@ -379,3 +379,20 @@ fn the_reaper_clears_orphan_serve_children() {
     let after = orphans();
     assert!(after.is_empty(), "reap 之后仍有孤儿：{after:?}（before={before:?}）");
 }
+
+/// **W1/W2 判据**：`/frame` 必须是 **TUI 的那一帧**（同一 `Renderer::render` 的无头输出），
+/// 不是 `rows()` 文本的 `<pre>`：帧里有边框（`┌` / `│` / `└`）与面板标题。
+/// Mutation: 把 `/frame` 换回 `state_body(...)`（rows 文本）⇒ 无边框 ⇒ 红。
+#[test]
+fn the_frame_route_serves_the_tui_frame_not_the_rows_text() {
+    let (_child, port, _ready) = spawn_serve("127.0.0.1:0");
+    let body = get(port, "/frame");
+    assert!(body.contains("200 OK"), "应 200：{body}");
+    // 逐格 span ⇒ 先剥标签再搜字（否则 "System State" 被标签切开搜不到）
+    let text: String = { let mut out = String::new(); let mut in_tag = false; for c in body.chars() { match c { '<' => in_tag = true, '>' => in_tag = false, _ if !in_tag => out.push(c), _ => {} } } out };
+    assert!(text.contains('┌') && text.contains('│') && text.contains('└'), "帧里必须有边框（rows 文本没有）：{}", &text[..text.len().min(300)]);
+    assert!(text.contains("System State"), "帧里要有面板标题（剥标签后搜）：{}", &text[..text.len().min(300)]);
+    // /state 仍是纯文本投影（对账用）
+    let st = get(port, "/state");
+    assert!(st.contains("status: ready"), "/state 仍是 rows() 文本：{st}");
+}
