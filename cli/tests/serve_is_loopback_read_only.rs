@@ -418,3 +418,65 @@ fn api_state_is_structured_and_names_the_unprojected_conversation() {
         assert_eq!(a["declared"], serde_json::json!(!id.is_empty()), "declared 要与 manifest 一致：{a}");
     }
 }
+
+fn post_json(port: u16, path: &str, body: &str) -> (String, String) {
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    let req = format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    use std::io::Write;
+    s.write_all(req.as_bytes()).expect("write");
+    let mut out = String::new();
+    use std::io::Read;
+    s.read_to_string(&mut out).expect("read");
+    let head = out.lines().next().unwrap_or("").to_string();
+    let body = out.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
+    (head, body)
+}
+
+/// **批 3 判据 A**：`POST /api/action` 的**白名单**来自 `CapabilityManifest.actions` ——
+/// 未声明的 `action_id` 必须 **403 具名**（且**不得**有任何转发副作用）。
+/// /// Mutation: 去掉 `!manifest.actions.iter().any(...)` 判断（恒放行）⇒ 此判据必须转红。
+#[test]
+fn undeclared_action_is_refused_by_name() {
+    let (_child, port, _ready) = spawn_serve("127.0.0.1:0");
+    let (head, body) = post_json(port, "/api/action", r#"{"action_id":"nope_not_declared","parameters":{}}"#);
+    assert!(head.contains("403"), "未声明 action 必须 403：{head}");
+    let v: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+    assert_eq!(v["error"], serde_json::json!("undeclared_action"), "{v}");
+    assert_eq!(v["action_id"], serde_json::json!("nope_not_declared"), "{v}");
+}
+
+/// **批 3 判据 B**：**已声明** action（`send_message`）⇒ 转发到既有动作桥，**agent 侧真收到并回话**——
+/// 判的是 agent 自己给的 `ActionResponse`（外部读数），**不是 HTTP 200**。
+/// `MOCK_EMIT=action` 让夹具改用动作响应（默认走事件流时会回具名的 Failure）。
+/// /// Mutation: 把 `let (_manifest, _stream) = t.connect()` 改回 `let _ = t.connect()`（stream 被立即丢弃）
+/// ⇒ 响应变成 `send_failed`，此判据必须转红。
+#[test]
+fn declared_action_reaches_the_agent_and_honours_its_reply() {
+    reap_orphan_serve();
+    let bin = env!("CARGO_BIN_EXE_cellrix-cli");
+    let agent = common::fresh_binary("mock-agent");
+    let mut child = KillOnDrop(Command::new(bin)
+        .args(["serve", "--mode", "stdio", "--exec", agent.to_string_lossy().as_ref(), "--bind", "127.0.0.1:0", "--refresh-ms", "500"])
+        .env("MOCK_EMIT", "action")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn serve"));
+    let mut line = String::new();
+    let mut out = BufReader::new(child.0.stdout.take().expect("stdout"));
+    out.read_line(&mut line).expect("read ready line");
+    let port: u16 = line
+        .rsplit_once(':')
+        .and_then(|(_, rest)| rest.split('/').next())
+        .and_then(|p| p.parse().ok())
+        .unwrap_or_else(|| panic!("就绪行里没有端口：{line}"));
+    let (head, body) = post_json(port, "/api/action", r#"{"action_id":"send_message","parameters":{"text":"hi"}}"#);
+    assert!(head.contains("200"), "{head}");
+    let v: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+    assert_eq!(v["ok"], serde_json::json!(true), "已声明 action 应转发成功：{v}");
+    let resp = v["response"].as_str().unwrap_or("");
+    assert!(resp.contains("Success"), "agent 侧必须真收到并回 Success（不是 HTTP 200 自证）：{v}");
+}

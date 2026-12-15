@@ -356,7 +356,9 @@ async fn handle(
                             };
                             let res = async {
                                 let mut t = crate::create_transport(ctx.mode.clone(), ctx.exec.clone(), ctx.socket.clone(), crate::UdsRole::Client).await.map_err(|e| e.to_string())?;
-                                let _ = t.connect().await.map_err(|e| e.to_string())?;
+                                /* 必须把 connect 的 stream 留住：`let _ =` 会**立即丢掉**它（读端被关 ⇒ 子进程 EPIPE 退出），
+                                 * 紧接着的 `send_action` 就只能看到 `stream ended before response`。 */
+                                let (_manifest, _stream) = t.connect().await.map_err(|e| e.to_string())?;
                                 t.send_action(req_action).await.map_err(|e| e.to_string())
                             }.await;
                             match res {
