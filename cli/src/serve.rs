@@ -226,7 +226,7 @@ button{{background:#132030;color:var(--dim);border:1px solid var(--line);border-
 </style>
 <header><span class=badge>Cellrix · 只读界面（半成品）</span> · 每 {refresh_ms}ms 重取 · 数据面 <code>/api/state</code></header>
 <main><div id=tl class=tl>…</div><div id=proc></div></main>
-<footer><input id=inp placeholder="输入框只读：动作面未开（POST /api/action 待口径）" readonly><button>发送</button><span id=note style="color:var(--dim);font-size:12px"></span></footer>
+<footer><input id=inp placeholder="发消息（走既有动作桥 send_message）"><button id=send>发送</button><span id=note style="color:var(--dim);font-size:12px"></span></footer>
 <script>
 let lastKey='', openSet=new Set();
 async function tick(){{
@@ -252,8 +252,14 @@ async function tick(){{
 }}
 function escapeHtml(s){{return String(s).replace(/[&<>]/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;'}})[c]);}}
 const note=document.getElementById('note');
-document.getElementById('inp').addEventListener('click',()=>{{if(note) note.textContent='输入框只读：动作面未开（POST /api/action 待口径）';}});
-document.querySelector('button').addEventListener('click',()=>{{if(note) note.textContent='发送按钮只读：动作面未开（POST /api/action 待口径）';}});
+async function sendAction(){{
+ const el=document.getElementById('inp'); const text=el.value.trim(); if(!text) return;
+ const r=await fetch('/api/action',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{action_id:'send_message',parameters:{{text}}}})}});
+ const j=await r.json(); if(note) note.textContent=j.ok?('已发出：'+j.action_id):('未发出：'+(j.error||'?'));
+ if(j.ok) el.value='';
+}}
+document.getElementById('send').addEventListener('click',sendAction);
+document.getElementById('inp').addEventListener('keydown',e=>{{if(e.key==='Enter') sendAction();}});
 tick(); setInterval(tick,{refresh_ms});
 </script>"#)
 }
@@ -325,6 +331,54 @@ async fn handle(
                 if k == "h" { vh = n.clamp(10, 80); }
             }
         }
+    }
+    /* **批 3**（2026-12-16）：`POST /api/action` = **既有动作桥的转发**（同 `cellrix-cli action`：
+     * `create_transport` → `connect` → `send_action(ActionRequest{action_id, parameters, view_hash})`）。
+     * 白名单 = `CapabilityManifest.actions`；未声明/无/坏 id ⇒ **403 具名**。只回环 + Host 钉住（上面已校）。 */
+    let method = req.lines().next().unwrap_or("").split_whitespace().next().unwrap_or("");
+    if method == "POST" && path.split('?').next().unwrap_or("/") == "/api/action" {
+        let body_txt = req.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
+        let parsed: Option<serde_json::Value> = serde_json::from_str(&body_txt).ok();
+        let reply = match parsed {
+            None => ("400 Bad Request", serde_json::json!({"ok": false, "error": "bad_json"})),
+            Some(v) => {
+                let aid = v.get("action_id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                match snapshot_once(&ctx.mode, ctx.exec.clone(), ctx.socket.clone()).await {
+                    Err(e) => ("200 OK", serde_json::json!({"ok": false, "error": "unreachable", "detail": e.to_string()})),
+                    Ok((_snap, manifest)) => {
+                        if aid.is_empty() || !manifest.actions.iter().any(|a| a.id == aid) {
+                            ("403 Forbidden", serde_json::json!({"ok": false, "error": "undeclared_action", "action_id": aid}))
+                        } else {
+                            let req_action = cellrix_protocol::ActionRequest {
+                                action_id: aid.clone(),
+                                parameters: v.get("parameters").cloned().unwrap_or(serde_json::json!({})),
+                                view_hash: None,
+                            };
+                            let res = async {
+                                let mut t = crate::create_transport(ctx.mode.clone(), ctx.exec.clone(), ctx.socket.clone(), crate::UdsRole::Client).await.map_err(|e| e.to_string())?;
+                                let _ = t.connect().await.map_err(|e| e.to_string())?;
+                                t.send_action(req_action).await.map_err(|e| e.to_string())
+                            }.await;
+                            match res {
+                                Ok(resp) => ("200 OK", serde_json::json!({"ok": true, "action_id": aid, "response": format!("{resp:?}")})),
+                                Err(e) => ("200 OK", serde_json::json!({"ok": false, "error": "send_failed", "detail": e})),
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        let (status, v) = reply;
+        let body = v.to_string();
+        let ctype = "application/json; charset=utf-8";
+        let resp = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = sock.write_all(resp.as_bytes()).await;
+        let _ = sock.flush().await;
+        let _ = sock.shutdown().await;
+        return;
     }
     let (status, ctype, body) = match path.split('?').next().unwrap_or("/") {
         "/" => ("200 OK", "text/html; charset=utf-8", page(ctx.refresh_ms)),
