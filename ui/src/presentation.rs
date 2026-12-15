@@ -814,3 +814,24 @@ pub fn last_response_from_projection(
 pub fn thinking_from_projection(_snap: Option<&cellrix_protocol::SemanticSnapshot>) -> &'static str {
     ""
 }
+
+/* ── **行动日志侧的两个入口**（2026-12-13 · 封后门 4/5） ─────────────────────────
+ *
+ * 内容性质是"身体做了什么"（行动日志，**不是**记忆），所以不踩红线；
+ * 但同构要求不变：TUI 与 WebUI 只读同一份 `SemanticSnapshot`。
+ * 今天快照里没有 `prove_track` / `error` 字段 ⇒ 这两个入口返回"无"，
+ * 屏上以 `[prove:unprojected]` / `[error:unprojected]` 具名（与 chat 三态同规矩）。
+ */
+pub fn prove_track_from_projection(
+    _snap: Option<&cellrix_protocol::SemanticSnapshot>,
+) -> &'static crate::widgets::prove_track::ProveTrackViewState {
+    static EMPTY: std::sync::OnceLock<crate::widgets::prove_track::ProveTrackViewState> =
+        std::sync::OnceLock::new();
+    EMPTY.get_or_init(Default::default)
+}
+
+pub fn error_from_projection(
+    _snap: Option<&cellrix_protocol::SemanticSnapshot>,
+) -> Option<&'static str> {
+    None
+}

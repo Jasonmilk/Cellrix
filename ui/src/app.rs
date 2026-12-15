@@ -513,6 +513,14 @@ impl App {
         }
         /* 计数是"收到过推理"的证据；尾巴可能已被轮次收口清空（`app.rs:977`），
          * 但"收到过"这件事仍然必须被说出来——否则清空后屏上就变成"什么都没有发生过"。 */
+        if !self.state.prove_track().entries.is_empty()
+            && crate::presentation::prove_track_from_projection(snap).entries.is_empty()
+        {
+            marks.push("[prove:unprojected]");
+        }
+        if self.state.error().is_some() && crate::presentation::error_from_projection(snap).is_none() {
+            marks.push("[error:unprojected]");
+        }
         if (self.thinking_chunks > 0 || !self.thinking_tail.is_empty())
             && crate::presentation::thinking_from_projection(snap).is_empty()
         {
@@ -1436,7 +1444,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                     // The audit imprint panel owns the whole main area (its
                     // own grid by proportion); the snapshot-driven renderer
                     // is bypassed. Status bar + chat box still render below.
-                    crate::widgets::prove_track::render_prove_track(&self.state.prove_track(), self.prove_track_rx.is_some(), main_area, f.buffer_mut());
+                    crate::widgets::prove_track::render_prove_track(crate::presentation::prove_track_from_projection(self.state.snapshot()), self.prove_track_rx.is_some(), main_area, f.buffer_mut());
                 } else if let Some(snap) = &self.state.snapshot() {
                     /* 每帧一次差分：只为回答"变了没有"。**不触发额外渲染**，
                      * 差值只进状态栏（0/0 ⇒ 不出现）。 */
@@ -1561,7 +1569,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                         },
                         Err(e) => crate::app::writers::set_error(&mut self.state, Some(format!("Layout render error: {}", e))),
                     }
-                } else if let Some(err) = self.state.error() {
+                } else if let Some(err) = crate::presentation::error_from_projection(self.state.snapshot()) {
                     let block = ratatui::widgets::Block::default()
                         .borders(ratatui::widgets::Borders::ALL)
                         .title("Error");
@@ -1587,7 +1595,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                 }
                 {
                     use crate::widgets::lights::Lamp;
-                    let anaphase = match (self.anaphase_configured, self.state.cockpit(), self.state.error()) {
+                    let anaphase = match (self.anaphase_configured, self.state.cockpit(), crate::presentation::error_from_projection(self.state.snapshot())) {
                         (false, _, _) => Lamp::Off,
                         (true, Some(_), _) => Lamp::Ok,
                         (true, None, Some(_)) => Lamp::Fail,
