@@ -167,7 +167,11 @@ fn page(refresh_ms: u64) -> String {
 #s{{position:fixed;right:8px;top:6px;font:11px ui-monospace,monospace;color:#8ef0a8}}</style>\
 <div id=s>Cellrix · 只读界面（半成品）· 每 {refresh_ms}ms 重取 · 帧来自 /frame</div>\
 <iframe id=f src=\"/frame\"></iframe>\
-<script>setInterval(()=>{{document.getElementById('f').src='/frame?t='+Date.now();}},{refresh_ms});</script>"
+<script>function fit(){{{{
+var c=Math.max(40,Math.min(240,Math.floor(window.innerWidth/8.4)));
+var r=Math.max(10,Math.min(80,Math.floor(window.innerHeight/17)));
+document.getElementById('f').src='/frame?w='+c+'&h='+r;}}}}
+fit();window.addEventListener('resize',fit);setInterval(fit,{refresh_ms});</script>"
     )
 }
 
@@ -227,6 +231,18 @@ async fn handle(
         return;
     }
     let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+    /* **自适应视口**（2026-12-16）：`/frame?w=<cols>&h=<rows>` 由页面按窗口尺寸报上来；夹到安全范围。 */
+    let (mut vw, mut vh) = (ctx.width, ctx.height);
+    if let Some(q) = path.split('?').nth(1) {
+        for kv in q.split('&') {
+            let mut it = kv.splitn(2, '=');
+            let (k, v) = (it.next().unwrap_or(""), it.next().unwrap_or(""));
+            if let Ok(n) = v.parse::<u16>() {
+                if k == "w" { vw = n.clamp(40, 240); }
+                if k == "h" { vh = n.clamp(10, 80); }
+            }
+        }
+    }
     let (status, ctype, body) = match path.split('?').next().unwrap_or("/") {
         "/" => ("200 OK", "text/html; charset=utf-8", page(ctx.refresh_ms)),
         "/state" => {
@@ -259,7 +275,7 @@ async fn handle(
                 Ok((snap, manifest)) => (
                     "200 OK",
                     "text/html; charset=utf-8",
-                    frame_html(&cellrix_ui::render_frame(&snap, Some(&manifest), ctx.width, ctx.height), ctx.refresh_ms),
+                    frame_html(&cellrix_ui::render_frame(&snap, Some(&manifest), vw, vh), ctx.refresh_ms),
                 ),
                 Err(e) => (
                     "200 OK",

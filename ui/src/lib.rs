@@ -62,6 +62,12 @@ pub fn render_frame(
      * · 高度要**先扣掉状态栏那一行**（TUI 传的是 main_area，不是全屏）；
      * · 必须传 `chat_state`（对话/输入面板靠它），否则那几个面板不画。 */
     let main_h = h.saturating_sub(1);
+    /* **断点裁剪与 TUI 同源**（2026-12-16 · 自适应）：用 `presentation::breakpoint` + `effective_hidden`
+     * 算出本尺寸该隐藏的区，再 `adapt_manifest` —— 与 `App` 的 draw 用同一个函数，不另算一份。 */
+    let bp = crate::presentation::breakpoint(w, main_h);
+    let hidden: Vec<&'static str> = crate::presentation::effective_hidden(bp, false).to_vec();
+    let adapted: Option<cellrix_protocol::CapabilityManifest> = manifest.map(|m| crate::presentation::adapt_manifest(m, &hidden));
+    let manifest = adapted.as_ref().or(manifest);
     let empty: Vec<app::state::ChatEntry> = Vec::new();
     let marks: Vec<&'static str> = Vec::new();
     let chat = widget_chat(&empty, &marks);
