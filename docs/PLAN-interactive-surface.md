@@ -3359,3 +3359,16 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 
 **不做（这回不做，别把它当同构）**：不把 DSH 的布局/文案照搬（类似不照抄）；不做假数据填版式；
 **对话区**仍等 `conversation` 字段进投影后才能有内容（现在是 `[chat:unprojected]`）。
+
+### I.83 W1/W2 修正 + owner 补两条要求（2026-12-16）
+
+**我自查后的修正（上一版只画 2 个面板 + 底部截断）**：`render_frame` 对齐 TUI 调用层——
+高度先扣掉图例行（TUI 传 main_area），并且 **传 `chat_state`**（对话/输入面板靠它）⇒ 现在**五个面板全齐** + 图例行，实测剥标签后：
+`┌ System State ┐┌ [ 对话 ] ┐`、`┌ [ Send ] ┐`、`┌ 工具 ┐┌ Trajectory · 已折叠 ┐`，31 行、不截断。
+判据：`serve_is_loopback_read_only` **9 passed**（页面改嵌 `/frame`，旧断言「只拉 /state」按 W2 改写）。
+
+**owner 补充两条要求（登记，未做）**
+| 项 | 状态 | 方向 |
+|---|---|---|
+| **互动**（鼠标点击/输入框无反应） | **未做** | WebUI 现在是**只读**（无 POST）⇒ 点击要能落到动作 = 需要一条**受控写路径**（属 ②：鉴权口径 + 允许的动作白名单）——先做**只读侧的动作面**：把 `[action:N has-id]` 按钮渲染出可点区域 + 客户端只发 `GET /action?id=…`（仍是只读？不行，动作=写）⇒ 要 owner 裁"WebUI 允许写动作"的边界 |
+| **自适应屏幕**（画面没随窗口变） | **未做** | serve 的 `--width/--height` 是固定参数；要做 **viewport → 布局**：页面报 `window.innerWidth/innerHeight`，`/frame?w=&h=` 走 `presentation::adapt_manifest` 断点裁剪（同 TUI 的断点语义）⇒ 小屏也能看。判据：改 w/h ⇒ 断点裁剪生效（与 TUI 同一函数） |
