@@ -397,3 +397,21 @@ fn the_frame_route_serves_the_tui_frame_not_the_rows_text() {
     let st = get(port, "/state");
     assert!(st.contains("status: ready"), "/state 仍是 rows() 文本：{st}");
 }
+
+/// **数据面判据**（2026-12-16 · I.84）：`/api/state` 是**结构化事实**（JSON），不是字符帧也不是行文本：
+/// ① 有 `nodes[]`（每项带 id/label/type/content）；② 对话为空时**必须** `messages.unprojected == true`（不伪造）；
+/// ③ 每个 action 的 `declared` 必须与 manifest 一致（同构三层那条：未声明的要能看出来）。
+#[test]
+fn api_state_is_structured_and_names_the_unprojected_conversation() {
+    let (_child, port, _ready) = spawn_serve("127.0.0.1:0");
+    let body = get(port, "/api/state");
+    let json_part = body.split("\r\n\r\n").nth(1).unwrap_or(&body);
+    let v: serde_json::Value = serde_json::from_str(json_part.trim()).expect("必须是 JSON");
+    assert!(v["nodes"].as_array().map(|a| a.len() >= 3).unwrap_or(false), "要有 nodes[]：{v}");
+    assert_eq!(v["messages"]["unprojected"], serde_json::json!(true), "对话为空必须具名 unprojected=true");
+    assert!(v["messages"]["items"].as_array().expect("items").is_empty());
+    for a in v["actions"].as_array().expect("actions") {
+        let id = a["action_id"].as_str().unwrap_or("");
+        assert_eq!(a["declared"], serde_json::json!(!id.is_empty()), "declared 要与 manifest 一致：{a}");
+    }
+}

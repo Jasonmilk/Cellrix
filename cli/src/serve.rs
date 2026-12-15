@@ -158,6 +158,54 @@ fn frame_html(frame: &[Vec<(char, (u8, u8, u8))>], refresh_ms: u64) -> String {
     out
 }
 
+/// **数据面（薄层）**：从同源投影产出的结构化事实。
+fn api_state(
+    snap: &cellrix_protocol::SemanticSnapshot,
+    manifest: &cellrix_protocol::CapabilityManifest,
+    w: u16,
+    h: u16,
+    took: std::time::Duration,
+) -> String {
+    use cellrix_protocol::NodeType;
+    let nodes: Vec<serde_json::Value> = snap
+        .semantic_tree()
+        .iter()
+        .map(|n| {
+            serde_json::json!({
+                "id": n.id(),
+                "label": n.label(),
+                "type": format!("{:?}", n.node_type()),
+                "focused": n.focused(),
+                "content": n.content(),
+            })
+        })
+        .collect();
+    let actions: Vec<serde_json::Value> = snap
+        .semantic_tree()
+        .iter()
+        .filter(|n| matches!(n.node_type(), NodeType::ActionButton))
+        .map(|n| {
+            let id = n.content().get("action_id").and_then(|v| v.as_str()).unwrap_or("");
+            serde_json::json!({
+                "node_id": n.id(), "label": n.label(), "action_id": id,
+                "declared": !id.is_empty() && manifest.actions.iter().any(|a| a.id == id),
+                "needs_input": n.content().get("needs_input").and_then(|v| v.as_bool()).unwrap_or(false),
+            })
+        })
+        .collect();
+    let conv = cellrix_ui::presentation::conversation_from_projection(Some(snap));
+    let messages: Vec<serde_json::Value> = conv.iter().map(|e| serde_json::json!({"text": e.text()})).collect();
+    serde_json::json!({
+        "took_ms": took.as_millis() as u64,
+        "status": snap.status(),
+        "messages": { "items": messages, "unprojected": messages.is_empty() },
+        "nodes": nodes,
+        "actions": actions,
+        "meta": { "w": w, "h": h, "nodes": snap.semantic_tree().len() },
+    })
+    .to_string()
+}
+
 fn page(refresh_ms: u64) -> String {
     /* **W2**（2026-12-16）：页面不再是 `/state` 文本的 `<pre>`，而是**TUI 的那一帧**（`/frame`）。
      * `/state` 仍保留（纯文本投影，对账用：逐字 == `cellrix_ui::rows()`）。 */
@@ -266,6 +314,22 @@ async fn handle(
                     took_ms_line(t0.elapsed())
                 ),
             ),
+            }
+        }
+        "/api/state" => {
+            /* **数据面（薄层）**（2026-12-16 · I.84）：**结构化**事实，不是字符帧也不是行文本。
+             * 每个字段可追溯回同源投影（`SemanticSnapshot`）；对话为空时**必须**带 `unprojected: true`（不伪造）。 */
+            match snapshot_once(&ctx.mode, ctx.exec.clone(), ctx.socket.clone()).await {
+                Ok((snap, manifest)) => {
+                    let t0 = std::time::Instant::now();
+                    let v = api_state(&snap, &manifest, ctx.width, ctx.height, t0.elapsed());
+                    ("200 OK", "application/json; charset=utf-8", v)
+                }
+                Err(e) => (
+                    "200 OK",
+                    "application/json; charset=utf-8",
+                    serde_json::json!({"unreachable": e.to_string(), "messages": {"items": [], "unprojected": true}}).to_string(),
+                ),
             }
         }
         "/frame" => {
