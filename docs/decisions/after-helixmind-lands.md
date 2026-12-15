@@ -1,0 +1,58 @@
+# Helix-Mind 落地之后：Cellrix 侧待办清单（防腐笔记 · 2026-12-13）
+
+> 用途：Helix-Mind 把对话做成**协议事实**之后，Cellrix 这边要做什么——按顺序、带文件:行，
+> 免得下一次重新量一遍。**现在不要做**（字段还没有），本文只是待办凭据。
+>
+> 触发条件：`protocol/src/snapshot.rs` 的 `SemanticSnapshot` 里出现 `conversation` 字段。
+> 怎么知道它出现了：`cargo test -p cellrix-cli --test s1_removal_loses_no_conversation -- --ignored`
+> 由红转绿即触发（现在是红的）。
+
+## 0. 落地时协议侧要一起改的三处（谁加字段谁负责）
+
+| # | 位置 | 改什么 | 为什么 |
+|---|---|---|---|
+| 0.1 | `protocol/src/snapshot.rs:7` | 加 `conversation: Option<Vec<ChatEntry>>` + `#[serde(default)]` | 事实要有地方放 |
+| 0.2 | `protocol/src/snapshot.rs:99` | 构造函数 `Self { … }` 补 `conversation: None` | 少一个字段直接 `E0063`（实测） |
+| 0.3 | `anaphase-helix/src/ci144/mod.rs:3-20` | vendored 副本同步 + 升 `@ <rev>` pin 注释 | 注释与代码形状不许各说各的 |
+
+**不升 `SAP_VERSION`**（`protocol/src/sap.rs:18`，二进制分帧用，与字段无关）。
+
+## 1. Cellrix 侧接入（唯一入口，一处改动）
+
+| # | 文件 | 改什么 |
+|---|---|---|
+| 1.1 | `ui/src/presentation.rs::conversation_from_projection()` | 从恒返回 `&[]` 改为映射 `snap.conversation` → `&[ChatEntry]`（`seq/role/text` 对齐本地 `ChatEntry`） |
+| 1.2 | 同文件 `last_response_from_projection()` / `thinking_from_projection()` / `prove_track_from_projection()` / `error_from_projection()` | 协议里有哪个字段就接哪个；**没有的保持返回"无"**（红线：thinking 属记忆，不该由身体传） |
+| 1.3 | `ui/src/app.rs::unprojected_marks()` | 字段到位后对应标记自动消失（三态本就按投影判定，不用手改）——但要**跑一遍确认** |
+
+## 2. 判据翻面（红的转绿，ignore 的解除）
+
+| # | 判据 | 现在 | 落地后 |
+|---|---|---|---|
+| 2.1 | `cli/tests/s1_removal_loses_no_conversation.rs` | 红（`--ignored`） | **绿** ⇒ 拆 S1 的前提成立 |
+| 2.2 | `cli/tests/chat_reaches_the_browser_face.rs` C1/C3 | 红（`--ignored`） | 若仍走 S1 面 ⇒ 绿；若已拆 S1 ⇒ 改写为「`/state` 与 TUI 同源」 |
+| 2.3 | `ui/src/app/render_on_demand_tests.rs::thinking_from_the_local_mirror_is_not_drawn_but_named` | 绿（靠"投影无字段"） | 若 thinking 仍不进协议 ⇒ **不变**；若进 ⇒ 改判据 |
+| 2.4 | `cli/tests/chat_geometry_agrees_in_the_fixture.rs` | `#[ignore]`（App 级不可达） | 解除 ignore（记录区重新有消息可量） |
+| 2.5 | `process_max_rows` 思考块上限 | **具名缺口**（App 级不可达，缺部件级夹具） | 补一条"带活跃轮次"的部件级夹具 |
+
+## 3. 拆 S1（临时桥）的顺序
+
+1. 先让 2.1 绿；
+2. 删 `--serve-port` 面与 `cli/src/serve.rs` 里的对话分支（面本身若还要给 WebUI 用就保留，只删对话取自本地的部分）；
+3. 删 `cli/tests/chat_reaches_the_browser_face.rs` 或按 2.2 改写；
+4. 更新 `cli/tests/s1_is_labelled_a_temporary_bridge.rs`（临时桥不存在了 ⇒ 那条判据本身也该删）。
+
+## 4. 同构棘轮要跟着降（**别忘了**）
+
+`cli/tests/isomorphism_no_fact_reads_in_the_paint_layer.rs` 的 `APP_BASELINE`
+（`chat_history:4 / last_response:2 / prove_track:6 / error:2 / thinking_tail:7`）——
+每删掉一条本地镜像直读，**基线要同步降**，否则判据红（棘轮只降不升）。
+落地后应删的镜像：`state.chat_history`、`state.last_response`、`thinking_tail` 的**绘制相关**用途；
+若 `thinking` 不进协议，`thinking_tail` 的采集本身也该停（红线：界面不替大脑保管推理）。
+
+## 5. 别做的事（写下来防手滑）
+
+- 不要为了"让 TUI 里对话还在"去恢复任何直读镜像（那就是把后门装回去）；
+- 不要 `grep` Helix-Mind 内部形状来做判据（它要大改，Cellrix 只认协议字段）；
+- 不要升 `SAP_VERSION` 来"表示有新字段"（那是分帧版本，不是字段版本）；
+- 不要把 `[chat:unprojected]` 改成空白（三态里的"未投影"必须具名，否则与"没说过话"同形）。
