@@ -3282,3 +3282,20 @@ Usage: cellrix-cli run --mode <MODE>
 `process_max_rows` 作用到思考块的规则（需带活跃轮次的部件级夹具）。
 
 **读数**：`cargo test --all-features` ⇒ 99 目标全 ok / 0 FAILED · CI 502 绿 · 警告 0。
+
+### I.78 批 1 第 2 件：App 级几何缺口的**只读测量**（2026-12-15）
+
+**测量**（只读、命令与读数都记）：
+```
+cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignored
+```
+⇒ 结果：**0 AGREE**，4 帧 `[chat-geom] verdict=SKIP reason=no_messages_in_this_draw idxs=[]`（12.04s）⇒ 测试 panic「本次未执行」。
+
+**缺的是什么（现在有实测，不再是断言）**：记录面板**画了**，但 `ChatUiState.history` 空 —— 因为封后门后它来自
+`presentation::conversation_from_projection(snapshot)`，而 `SemanticSnapshot` **没有 conversation 字段**。
+⇒ **App 级几何读数要恢复，前提就是"对话成为协议事实"**（与 S1/S4 同一个触发点；`after-helixmind-lands.md` 那条清单未触发）。
+
+**处理**：**维持 `#[ignore]`**（原因已在测试注释里具名）；**不新建夹具**（没有可喂的事实源之前造夹具＝徒劳）；
+几何规则本身仍由**部件级**判据覆盖：`ui/tests/assembly_cost_reading.rs` · `ui/tests/history_text_is_drawn_once.rs` ·
+（本轮新增）`ui/tests/thinking_max_rows_is_a_widget_rule.rs`。
+**未改行为、未改历史数据行、未合并批 1 与批 3**。
