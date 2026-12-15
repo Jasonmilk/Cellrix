@@ -3328,3 +3328,16 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 - **App 级几何**维持 `#[ignore]`：具名理由 = 缺 `SemanticSnapshot.conversation`（记录面板画了但 `history` 空）；
   `0 AGREE / 4 SKIP` 只是读数；复现：`cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignored`；
   不静默解除、不改历史数据行。
+
+### I.81 K11 / K13 授权项：**消费者已不存在**（只读测量 · 2026-12-16）
+
+授权：K11 补 metering 事件入词表（含 K13 丢弃诊断计数）。**先量对象还在不在**：
+| 事实 | 读数 |
+|---|---|
+| K11 的装配层消费者 | `Cellrix/web/assets/event_family.js` · `prove_track.data.js` ⇒ **`web/` 已于 `725c66f`（t4：web/ 真删）整目录删除** ⇒ **消费者不存在** |
+| K11 的守卫测试 | `Cellrix/web/tests/wordlist_parity_test.js`（ADR-0026 那句"由它守着"）⇒ 同上，**已不存在** |
+| 代码词表 | `anaphase-helix/src/session_events/types_and_stream.rs:82` 有 `EventType::Usage => "assistant/usage"` ⇒ **已在词表** |
+| 文档词表 | `anaphase-helix/docs/decisions/ADR-0026-session-event-stream.md:44` 已列 `assistant/usage`，标「词表 1.1.0（2026-09-15）起」 ⇒ **文本也不落后** |
+| K13 的装配层诊断计数 | 同一装配层（`accept()`/`rejections()`）⇒ **随 web/ 一起没了** ⇒ 无对象可改 |
+⇒ **本轮授权在这两个条目上无对象可做**（不是"做了"，也不是"销红"）：**K11/K13 的登记行不改、不销**；
+仅记录"消费者已删除"这一事实（`725c66f` 可复现：`git show --stat 725c66f | grep web/`）。
