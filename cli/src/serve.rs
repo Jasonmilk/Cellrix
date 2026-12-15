@@ -162,10 +162,10 @@ fn page(refresh_ms: u64) -> String {
     /* **W2**（2026-12-16）：页面不再是 `/state` 文本的 `<pre>`，而是**TUI 的那一帧**（`/frame`）。
      * `/state` 仍保留（纯文本投影，对账用：逐字 == `cellrix_ui::rows()`）。 */
     format!(
-        "<!doctype html><meta charset=utf-8><title>Cellrix · 只读界面</title>\
+        "<!doctype html><meta charset=utf-8><title>Cellrix · 只读界面（半成品）</title>\
 <style>html,body{{margin:0;background:#0b0f14}}iframe{{border:0;width:100vw;height:100vh;display:block}}\
 #s{{position:fixed;right:8px;top:6px;font:11px ui-monospace,monospace;color:#8ef0a8}}</style>\
-<div id=s>每 {refresh_ms}ms 重取</div>\
+<div id=s>Cellrix · 只读界面（半成品）· 每 {refresh_ms}ms 重取 · 帧来自 /frame</div>\
 <iframe id=f src=\"/frame\"></iframe>\
 <script>setInterval(()=>{{document.getElementById('f').src='/frame?t='+Date.now();}},{refresh_ms});</script>"
     )
