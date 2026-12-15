@@ -210,7 +210,7 @@ fn page(refresh_ms: u64) -> String {
     /* **原生 Web 前端骨架**（2026-12-16 · I.84）：时间轴（对话未进投影时明说）+ 过程行（可折叠/展开）+ 状态行
      * + 输入框（只读态：动作面未开）。数据全来自 `/api/state`；不前端自算、不模拟 TUI 字符帧。 */
     format!(r#"<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Cellrix · 只读界面（半成品）</title>
+<title>Cellrix · 界面（半成品）</title>
 <style>
 :root{{--bg:#0b0f14;--fg:#cfe3ff;--dim:#7c8aa0;--line:#1f2a37;--ok:#8ef0a8;--bad:#e06c75}}
 body{{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,Segoe UI,Roboto,"Helvetica Neue",sans-serif;display:flex;flex-direction:column;height:100vh}}
@@ -224,7 +224,7 @@ footer{{border-top:1px solid var(--line);padding:10px 14px;display:flex;gap:8px;
 input{{flex:1;background:#0e141c;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:inherit}}
 button{{background:#132030;color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:8px 14px}}
 </style>
-<header><span class=badge>Cellrix · 只读界面（半成品）</span> · 每 {refresh_ms}ms 重取 · 数据面 <code>/api/state</code></header>
+<header><span class=badge>Cellrix · 界面（半成品）</span> · 只读投影 + 既有动作桥（仅 manifest 已声明动作） · 每 {refresh_ms}ms 重取 · 数据面 <code>/api/state</code> · 动作面 <code>POST /api/action</code></header>
 <main><div id=tl class=tl>…</div><div id=proc></div></main>
 <footer><input id=inp placeholder="发消息（走既有动作桥 send_message）"><button id=send>发送</button><span id=note style="color:var(--dim);font-size:12px"></span></footer>
 <script>
@@ -508,7 +508,7 @@ pub async fn serve(
         Err(e) => anyhow::bail!("绑不上 {bind}：{e}（地址要写 host:port，例如 127.0.0.1:50062）"),
     };
     let addr = listener.local_addr()?;
-    println!("[serve] 只读界面（半成品）已在 http://{addr}/ · 只绑回环 · 无鉴权 · 无写操作 · 每 {refresh_ms}ms 重取");
+    println!("[serve] 界面（半成品）已在 http://{addr}/ · 只绑回环 · 无鉴权 · 读=/api/state · 动作=/api/action（仅 manifest 已声明） · 每 {refresh_ms}ms 重取");
     let ctx = Arc::new(Ctx { mode, exec, socket, refresh_ms, width, height });
     loop {
         let (sock, _peer) = listener.accept().await?;

@@ -139,7 +139,11 @@ fn the_state_route_serves_the_same_rows_as_the_grid_and_nothing_else() {
 
     let page = get(port, "/");
     assert!(page.starts_with("HTTP/1.1 200"), "页面必须 200：{}", &page[..60.min(page.len())]);
-    assert!(page.contains("只读界面（半成品）"), "页面要自报性质（半成品、只读）");
+    assert!(page.contains("界面（半成品）"), "页面要自报性质（半成品）");
+    /* 批 3：自报从「只读界面」演化成「只读投影 + 既有动作桥」；输入框可编辑（不再是 readonly）。 */
+    assert!(page.contains("既有动作桥"), "自报要写明动作桥（白名单=manifest 已声明）");
+    assert!(page.contains("/api/action"), "页面要有动作面");
+    assert!(!page.contains("readonly"), "输入框必须可编辑（批 3）");
     /* I.84 之后：页面是**原生 Web 前端骨架**（时间轴 + 过程行 + 输入框），数据面 = `/api/state`；
      * 不再嵌 `/frame`（字符帧降级为"终端模式"）。 */
     assert!(page.contains("/api/state"), "页面必须从 /api/state 取结构化事实");
@@ -266,7 +270,7 @@ fn a_zero_refresh_interval_is_clamped_and_named() {
             break;
         }
         lines.push_str(&l);
-        if l.starts_with("[serve] 只读界面") {
+        if l.starts_with("[serve] 界面") {
             break;
         }
     }
