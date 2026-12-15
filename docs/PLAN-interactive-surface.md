@@ -3299,3 +3299,12 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 几何规则本身仍由**部件级**判据覆盖：`ui/tests/assembly_cost_reading.rs` · `ui/tests/history_text_is_drawn_once.rs` ·
 （本轮新增）`ui/tests/thinking_max_rows_is_a_widget_rule.rs`。
 **未改行为、未改历史数据行、未合并批 1 与批 3**。
+
+### I.79 批 1 收尾：全量自证 + 两处实况（2026-12-16）
+
+**读数**：`cargo test --all-features` ⇒ **100 个目标 ok / 0 FAILED**（99 → 100，多了本轮新增的 `thinking_max_rows_is_a_widget_rule`）。
+
+**批次自证途中撞见两件事（都只登记，不推机理）**
+1. **`pty_child_resets_ignored_signals` 在满载并行时偶发空串**（单独跑 1/1 绿）⇒ 加了「换 pane 重试一次」并在第一次失败时 `eprintln`（与 c1 同一族：**空串 = 没读到帧 ≠ 信号没到**）。提交 `eaebc80`。
+2. **`a_non_loopback_bind_is_refused` 卡住 >60s**，直到手动 `pkill -f "cellrix-cli serve"`（当时有 9+ 个**前几次被 kill 的测试运行留下的 `cellrix-cli serve` 子进程**）后才继续 ⇒ 卡住的直接相关性**已观测**，机理**未识别**；
+   教训：**杀测试运行不会杀它的子进程**（`KillOnDrop` 只在正常 drop 时跑）⇒ 下一次满载自证前先清残留 `cellrix-cli serve`，并考虑给 serve 测试加"按端口/名字清残留"的前置。
