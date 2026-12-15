@@ -40,6 +40,14 @@ pub use cellrix_layout::FocusManager;
 /// **无头画一帧**（W1 · 2026-12-16 · 为 WebUI 同构）：与 TUI **同一个** `Renderer::render`、同一个布局/主题，
 /// 画进 `ratatui::TestBackend`，返回 `(字符, 前景色 rgb)` 网格。WebUI 的 `/frame` 直接消费它 ⇒
 /// 「一个核心、两个绘制者」不再是口号：TUI 与 WebUI 的每一格（字符 + 颜色）逐格相同。
+fn widget_chat<'a>(history: &'a [app::state::ChatEntry], marks: &'a [&'a str]) -> widgets::ChatUiState<'a> {
+    widgets::ChatUiState {
+        history, unprojected: marks, buffer: "", last_response: None, input_active: false, scroll: 0,
+        thinking: "", thinking_expanded: false, thinking_scroll: 0, thinking_max_rows: 6, think_summary_chars: 96,
+        input_only: false, fold_completed_turns: true,
+    }
+}
+
 pub fn render_frame(
     snap: &cellrix_protocol::SemanticSnapshot,
     manifest: Option<&cellrix_protocol::CapabilityManifest>,
@@ -50,9 +58,16 @@ pub fn render_frame(
     let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
     let focus = FocusManager::default();
     let mut r = Renderer::new();
+    /* **对齐 TUI 的调用层**（2026-12-16 修：上一版只画了 2 个面板 + 底部截断）：
+     * · 高度要**先扣掉状态栏那一行**（TUI 传的是 main_area，不是全屏）；
+     * · 必须传 `chat_state`（对话/输入面板靠它），否则那几个面板不画。 */
+    let main_h = h.saturating_sub(1);
+    let empty: Vec<app::state::ChatEntry> = Vec::new();
+    let marks: Vec<&'static str> = Vec::new();
+    let chat = widget_chat(&empty, &marks);
     terminal
         .draw(|f| {
-            let _ = r.render(f, snap, manifest, (w, h), &focus, Default::default(), None, None, false, None);
+            let _ = r.render(f, snap, manifest, (w, main_h), &focus, Default::default(), None, None, false, Some(&chat));
         })
         .expect("draw");
     let buf = terminal.backend().buffer();
