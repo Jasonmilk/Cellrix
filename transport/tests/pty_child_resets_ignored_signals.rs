@@ -39,14 +39,20 @@ fn read_until(pane: &mut Pane, needle: &str, limit: Duration) -> String {
 }
 
 fn run_once() -> String {
-    let argv: Vec<String> = vec!["/bin/sh".into(), "-c".into(), CMD.into()];
-    let mut pane = Pane::spawn(&argv, 80, 24).expect("forkpty");
-    let ready = read_until(&mut pane, "READY", Duration::from_secs(10));
-    assert!(ready.contains("READY"), "命令没报就绪: {ready:?}");
-    pane.signal(libc::SIGINT).expect("signal to group");
-    let out = read_until(&mut pane, "GOT_INT", Duration::from_secs(8));
-    let _ = pane.signal(libc::SIGKILL);
-    out
+    /* 负载下重试一次（2026-12-15 实测：满载并行时偶发空串，单独跑 1/1 绿）——「没读到帧」不等于「信号没到」。 */
+    let mut last = String::new();
+    for attempt in 1..=2 {
+        let argv: Vec<String> = vec!["/bin/sh".into(), "-c".into(), CMD.into()];
+        let mut pane = Pane::spawn(&argv, 80, 24).expect("forkpty");
+        let ready = read_until(&mut pane, "READY", Duration::from_secs(10));
+        assert!(ready.contains("READY"), "命令没报就绪: {ready:?}");
+        pane.signal(libc::SIGINT).expect("signal to group");
+        last = read_until(&mut pane, "GOT_INT", Duration::from_secs(8));
+        let _ = pane.signal(libc::SIGKILL);
+        if last.contains("GOT_INT") { return last; }
+        eprintln!("[sigreset] attempt {attempt} 空串（输出 {last:?}）⇒ 换 pane 重试");
+    }
+    last
 }
 
 #[test]
