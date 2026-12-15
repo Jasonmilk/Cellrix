@@ -3308,3 +3308,23 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 1. **`pty_child_resets_ignored_signals` 在满载并行时偶发空串**（单独跑 1/1 绿）⇒ 加了「换 pane 重试一次」并在第一次失败时 `eprintln`（与 c1 同一族：**空串 = 没读到帧 ≠ 信号没到**）。提交 `eaebc80`。
 2. **`a_non_loopback_bind_is_refused` 卡住 >60s**，直到手动 `pkill -f "cellrix-cli serve"`（当时有 9+ 个**前几次被 kill 的测试运行留下的 `cellrix-cli serve` 子进程**）后才继续 ⇒ 卡住的直接相关性**已观测**，机理**未识别**；
    教训：**杀测试运行不会杀它的子进程**（`KillOnDrop` 只在正常 drop 时跑）⇒ 下一次满载自证前先清残留 `cellrix-cli serve`，并考虑给 serve 测试加"按端口/名字清残留"的前置。
+
+### I.80 批 2 起手 + 三条口径更正（2026-12-16）
+
+**① 批 2 起手（注释/清理，零产品行为风险）**：`cli/tests/serve_is_loopback_read_only.rs` 加 **`reap_orphan_serve()` 前置**
+—— `pgrep -f "cellrix-cli serve"` → `ps -o ppid=` → **只杀 `ppid == 1` 的孤儿**（不碰本次运行里并行测试自己的 children），
+在每次 `spawn_serve_with` 开头调用。提交见下。⇒ 满载自证**不再依赖手动 `pkill`**。
+
+**② 重试量具补自证（变异真跑）**：把 `transport/src/pty.rs` 的子进程信号复位**删掉**跑
+`pty_child_resets_ignored_signals` ⇒ 两次 attempt 都空串（`[sigreset] attempt 1/2 空串`）且**终判红** ⇒
+「换 pane 重试一次」不是静音仪器；读法「空串 = 没读到帧 ≠ 信号没到」保留、不推机理。恢复 ⇒ 绿。
+
+**③ 口径更正（append，不重写）**
+- 全量自证读数写：**「100 目标 ok（前置：清理残留 serve 子进程后）」**——不冒充满载稳定绿；
+  `100` 是**测试目标数**，不读成判据绿数；`cargo test` 绿 与 **`--strict` 红（3 字段缺退休日期）** 分列报；
+- 之前写「未改行为」应为「**未改产品行为**」（`eaebc80` 动的是测试实现，不是产品）；
+- **K15/K14 = DSH 对话界面地基、自治可直接开工**（不是 helix-mind 侧栏）；**M5 摘面 = 执行序 ∥ 可并行**；
+  **G5 (c)** 另起只读一轮，**(a)** 才属链-6 七要素 + 人类签。上一轮我写的「下一格可选」框法**撤回**。
+- **App 级几何**维持 `#[ignore]`：具名理由 = 缺 `SemanticSnapshot.conversation`（记录面板画了但 `history` 空）；
+  `0 AGREE / 4 SKIP` 只是读数；复现：`cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignored`；
+  不静默解除、不改历史数据行。

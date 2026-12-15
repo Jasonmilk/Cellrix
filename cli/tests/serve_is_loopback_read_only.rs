@@ -32,7 +32,23 @@ fn spawn_serve(bind: &str) -> (KillOnDrop, u16, String) {
     spawn_serve_with(bind, &[])
 }
 
+/// **清残留前置**（2026-12-16 · 批 2 · I.79 的观察落成前置）：
+/// 前几次被 kill 的测试运行会留下 `cellrix-cli serve` **孤儿**（ppid == 1；`KillOnDrop` 只在正常 drop 跑）。
+/// 只杀**孤儿** ⇒ 不碰本次运行里并行测试自己的 children。零产品行为改动。
+fn reap_orphan_serve() {
+    let Ok(out) = Command::new("pgrep").args(["-f", "cellrix-cli serve"]).output() else { return };
+    for pid in String::from_utf8_lossy(&out.stdout).split_whitespace() {
+        let ppid = Command::new("ps").args(["-o", "ppid=", "-p", pid]).output().ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+        if ppid == "1" {
+            let _ = Command::new("kill").args(["-9", pid]).status();
+            eprintln!("[reap] 清掉孤儿 serve 子进程 pid={pid}");
+        }
+    }
+}
+
 fn spawn_serve_with(bind: &str, extra: &[&str]) -> (KillOnDrop, u16, String) {
+    reap_orphan_serve();
     let bin = env!("CARGO_BIN_EXE_cellrix-cli");
     /* **必须用 `fresh_binary`**（2026-12-12 第四次踩）：`cargo test -p cellrix-cli` 不重建 `mock-agent`，
      * 于是改完夹具跑测试用的还是旧二进制 —— 我的"夹具不自报身份"变异因此报绿。 */
