@@ -3398,3 +3398,37 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 
 **前置（硬）**：对话正文进投影 = `SemanticSnapshot.conversation`（未定）⇒ **主体层今天只能是空的 + `[chat:unprojected]`**；
 过程层/状态层今天有真实数据，可先做（"没对话也能看过程"）。
+
+### I.85 链-6 例外审批提案：**serve face 动作转发（POST /api/action）** —— 批 3 · 待 owner 签
+
+**先撤回我上一轮的越位**：我曾写「动作面不需要新批 / 按既有桥接上即可 / 下轮直接做」。**撤回**。
+**分轴登记（两轴不得揉成一句）**：
+- 轴 A = **CLI 既有动作桥**（`cellrix-cli action` · `connect` + `send_action` · `stdio` 写 agent stdin）—— 既有、不在此次范围；
+- 轴 B = **`serve` 这个 HTTP face 的路由集** —— 受**禁令 2** 约束（新增 route 须登记制 + 人类确认）⇒ **加 `POST /api/action` = 新 route + 改判据形态 ⇒ 批 3 + 链-6 例外审批七要素 + owner 签**。
+- 「同一条 send_action」「不扩大攻击面」**只作补偿控制材料，不作登记门豁免**。
+
+**三项直核坐标（只登记，不动实现）**
+| 项 | 坐标 |
+|---|---|
+| 路由集现状 | `cli/src/serve.rs` 的 match 只有 `/`、`/state`、`/api/state`、`/frame`，其余 `_ => 404` |
+| 明禁写入口的判据 | `cli/tests/serve_is_loopback_read_only.rs` 的 `the_state_route_serves_the_same_rows_as_the_grid_and_nothing_else`（断言页面只读、无写） |
+| 「只读界面（半成品）」自报 | `serve.rs` 的 page/snapshot 文案 + 同一测试的断言 ⇒ **同源具名边界；`readonly` 不是实现缺陷** |
+
+**例外审批七要素（覆盖：禁令 2「可消费/展示既有已登记面，禁新端口/route/代理/常驻进程」）**
+| 要素 | 内容 |
+|---|---|
+| 触发条件 | 用户要 WebUI 能**发消息/批准动作**（DSH 式交互）；观测到「点击有反应但输入不可用」 |
+| 人类确认 | owner 已授权「serve face 动作转发走链-6 例外审批」（本轮）；**签七要素后**才动实现 |
+| 补偿控制 | 只回环 + `Host` 钉住（既有）；**白名单 = `CapabilityManifest.actions`**（未声明 ⇒ **403 具名**）；复用 `protocol/src/action.rs` 的 **`ActionRequest{action_id, parameters, view_hash}`**（不自造 `{id,payload}`）；`SecurityClass::Critical` 须 HITL/lease 口径；不新造鉴权/限流机制 |
+| 替代策略 | 不做动作转发时：只读动作预览（已做，零写） |
+| 上下文参数 | 当前 manifest 只有 `send_message`（declared）；`view_hash` 取自投影 |
+| 人类签署者 | owner |
+| 日落日期 | 待 owner 给（未给前不生效） |
+| 回退条件 | 出现越权动作/未声明 action 被执行 ⇒ **自动回退**到只读面（禁 POST）；一处硬前提失败即回退 |
+| 不对称性 | 收窄（关掉 POST）可自动执行；扩大（新增 action 面）必须人工批准 |
+| 风险接受 | owner |
+
+**签后（批 3）才做的实现与判据（先红后绿）**
+- 契约测试（会红）→ 实现 → 变异：`POST` 已声明 action ⇒ **agent 侧真收到（事件流/回执）**——须**外部读数**，不得用 HTTP 200 自证；未声明 ⇒ 403；无/坏 action_id ⇒ 403；每日志/自报「只读」断言**一并列入本次审批范围内的改写**（不静默改、不与批 2 合并）；
+- 页面：输入框可打字、回车/「发送」即发（UI 侧读数）；
+- 每条判据带 `/// Mutation:`。
