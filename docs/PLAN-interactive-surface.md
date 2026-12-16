@@ -3522,3 +3522,5 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 - **M3 判为完成**：外部读数 = agent 侧 `ActionResponse`（已声明）与 403 具名（未声明），两条判据 + 变异验红；「回执进时间轴/过程层」**移入 M4**（由 `conversation` 承载，不另造通道）。
 - 夹具：默认 `Failure("本夹具走事件流…动作定稿未接线")` 具名保留；成功路径判据用 `MOCK_EMIT=action`。
 - **anaphase 只读核对**：`anaphase-helix/src/main.rs:1234` `"send_message"` ⇒ 锁 `act` 后跑 `run_cycle_gated(&message, &gate_cfg)`（最多 `cycle_cap` 轮），**即会写会话事件**（`session_events_path`）⇒ **M4 有现成读端**（会话事件文件），无需新机制。
+
+**M5 · 在案只读核对（2026-12-16）**：`anaphase-helix` HEAD `2e6969b`；`src/session_events/query_tests.rs:584-585` `k15_a_route_groups_periods_by_conversation` 已带 `#[test]`（A-route 判据可跑，非恒忽略）；`k15_target_one_episode_lands_in_one_file` 在本仓 `src/` 下未命中（在别处/待定位）。K16(M3/M4) 提议已出（I.88），翻执行态仍排最后一格。K15 带 ADR-0041 (Proposed) 限定、不当稳定身份锚、不冒充已解；K11/K13 只登记不销。
