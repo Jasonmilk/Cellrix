@@ -3598,3 +3598,7 @@ ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，
 - `registry.rs:387` 属单测 `api_key_roundtrip_and_never_in_declaration`（`:379`），测的是 `RegistryStore::api_key`（`:216`）读密钥 = **感知侧**，不是转发面；
 - `docs/decisions/ADR-0105-interoception-not-debt.md`（Accepted，2026-10-09 人类定位更正）：FlowModus 是内感受器/生存账本，**不是待清理负债**；摘「手」不摘「感知」；被摘的是 **grpc 转发面 + 转发面上的 `store.api_key` 归零**（不是全仓字面 grep = 0）；内核五层应强化。
 - ⇒ 判据「全仓 `store.api_key` 调用点 = 0」**改写为「转发面（`grpc_cmd.rs` 路径）上的 api_key 取值归零」**；感知侧（registry/单测）保留。
+
+**K16 硬前置 ① 已有判据覆盖（2026-12-16 · Tuck rs 只读核）**：`crates/tuck-gateway/tests/security_gate_test.rs:77 installed_gate_names_its_verdict_even_in_observe_mode` · `:152 every_verdict_leaves_a_row_in_the_audit_chain` ⇒ 观察模式具名 + 每次判定审计链留行已由测试覆盖；② 可回退 = `access_observe_only`（配置切，无 env 通道）。**K16 仍未翻（排最后、观察模式）**。
+**FlowModus 摘「手」**：`f61c514`（`cmd_grpc` 具名退场 + `FLOWMODUS_GRPC_LEGACY=1` 可回退）· 判据 `the_forwarding_face_does_not_read_supplier_keys` 1 passed · 变异（退场前加 `.api_key(`）FAILED 已回滚。
+**运行契约（吸收 YB，长期有效）**：默认动作 = 继续；每格收口（commit + 实跑读数）后按既有执行序自动起下一件；只在四类真阻塞停（触发未到 / 人类签署硬前提 / 缺外部读数权限 / 判据红且修法改形态或行为），停时写：阻塞类型 + 解除条件 + 并行只读旁路。
