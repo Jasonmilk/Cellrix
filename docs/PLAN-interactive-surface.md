@@ -3506,3 +3506,8 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 - **M4 · 对话正文**：等 `SemanticSnapshot.conversation`（S1/S4 冻结；按 `docs/decisions/after-helixmind-lands.md` 触发检查表）。
 - **M5 · 在案 ②**：K15/K14 只读定位记录；K16(M3/M4) 提议已出，翻执行态排最后一格（两硬前置）。
 **规则**：一个里程碑完成才报下一个；方向问题先查 `docs/VISION.md`，不为可自决项打断 owner；只有 phyt-DNA 要求停才停。
+
+**M1 · 服务面收口 ✅（2026-12-16）**
+- 复核：默认并行全量 `cargo test --all-features` = 100 `test result` 行 / 0 failed / 0 FAILED / 无残留（`de1642f` 记录）；
+- 页面侧读数：判据断言页面含 `界面（半成品）` / `既有动作桥` / `/api/action`、**不含 `readonly`**（输入框可编辑）、`chat:unprojected`、无 `<iframe>`；`serve_is_loopback_read_only` 12 passed；
+- 动作面判据两条 + 变异验红（未声明⇒403 / 已声明⇒agent 回执）。
