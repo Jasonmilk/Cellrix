@@ -256,8 +256,9 @@ function escapeHtml(s){{return String(s).replace(/[&<>]/g,c=>({{'&':'&amp;','<':
 const note=document.getElementById('note');
 async function sendAction(){{
  const el=document.getElementById('inp'); const text=el.value.trim(); if(!text) return;
+ if(note) note.textContent='将发送：action_id=send_message · parameters={text} · 白名单=manifest 已声明';
  const r=await fetch('/api/action',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{action_id:'send_message',parameters:{{text}}}})}});
- const j=await r.json(); if(note) note.textContent=j.ok?('已发出：'+j.action_id):('未发出：'+(j.error||'?'));
+ const j=await r.json(); if(note) note.textContent=(j.ok?('已发出：'+j.action_id):('未发出：'+(j.error||'?')))+(j.response?(' · agent 回执已收到'):'');
  if(j.ok) el.value='';
 }}
 document.getElementById('send').addEventListener('click',sendAction);
