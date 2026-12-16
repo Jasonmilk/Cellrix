@@ -3592,3 +3592,9 @@ ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，
 - 全仓 grep `store.api_key`（不含 target）= **1 处**，且是测试：`flowmodus-rs/src/registry.rs:387`（`assert_eq!(store.api_key(Tier::Paid, "deepseek")…`）。
 - 生产路径的 api_key 取值：`flowmodus-rs/src/grpc_cmd.rs:291` `.api_key(tier, &c.supplier_id)`（非 `store.api_key` 字面）。
 - ⇒ 摘面判据「`store.api_key` 调用点 = 0」当前**未满足**（1 处测试）；且需先定生产取值点（`:291`）算不算“调用点”。本轮只读盘点，未改实现。
+
+**FlowModus 摘面 · 口径消歧（2026-12-16，吸收 YB + 现场直核）**
+- `grpc_cmd.rs:289-291` 就是 `self.store.api_key(tier, &c.supplier_id)`（跨三行，字面 grep 才漏）⇒ 「手」的坐标齐，**无待定口径**；
+- `registry.rs:387` 属单测 `api_key_roundtrip_and_never_in_declaration`（`:379`），测的是 `RegistryStore::api_key`（`:216`）读密钥 = **感知侧**，不是转发面；
+- `docs/decisions/ADR-0105-interoception-not-debt.md`（Accepted，2026-10-09 人类定位更正）：FlowModus 是内感受器/生存账本，**不是待清理负债**；摘「手」不摘「感知」；被摘的是 **grpc 转发面 + 转发面上的 `store.api_key` 归零**（不是全仓字面 grep = 0）；内核五层应强化。
+- ⇒ 判据「全仓 `store.api_key` 调用点 = 0」**改写为「转发面（`grpc_cmd.rs` 路径）上的 api_key 取值归零」**；感知侧（registry/单测）保留。
