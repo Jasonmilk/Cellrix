@@ -225,7 +225,7 @@ input{{flex:1;background:#0e141c;color:var(--fg);border:1px solid var(--line);bo
 button{{background:#132030;color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:8px 14px}}
 </style>
 <header><span class=badge>Cellrix · 界面（半成品）</span> · 只读投影 + 既有动作桥（仅 manifest 已声明动作） · 每 {refresh_ms}ms 重取 · 数据面 <code>/api/state</code> · 动作面 <code>POST /api/action</code></header>
-<main><div id=tl class=tl>…</div><div id=proc></div></main>
+<main><div id=st style="color:var(--dim);font-size:12px;margin-bottom:8px">…</div><div id=tl class=tl>…</div><div id=proc></div></main>
 <footer><input id=inp placeholder="发消息（走既有动作桥 send_message）"><button id=send>发送</button><span id=note style="color:var(--dim);font-size:12px"></span></footer>
 <script>
 let lastKey='', openSet=new Set();
@@ -233,6 +233,7 @@ async function tick(){{
  try{{
   const r=await fetch('/api/state',{{cache:'no-store'}}); const raw=await r.text();
   if(raw===lastKey) return; lastKey=raw; const v=JSON.parse(raw);
+  document.getElementById('st').textContent='状态: '+v.status+' · 节点 '+v.nodes.length+' · 动作 '+v.actions.length+' · 用时 '+v.took_ms+'ms';
   const tl=document.getElementById('tl');
   if(!v.messages||v.messages.unprojected){{
     tl.innerHTML='<b>[chat:unprojected]</b> 对话未进入投影（协议还没有 conversation 字段）——记录区不画本地镜像。';
