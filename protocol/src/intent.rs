@@ -14,7 +14,7 @@
 //!
 //! ⚠️ 编译期保证不依赖覆盖率：字段私有 + 只有本模块能构造，**第二个写入者写不出来**。
 
-use crate::{NodeType, SemanticNode, SemanticSnapshot};
+use crate::{ConversationView, NodeType, SemanticNode, SemanticSnapshot};
 use serde::Deserialize;
 
 /// 写入者：无状态，只提供"能写"的入口。所有状态变更的代码位置都收敛在这个文件。
@@ -87,6 +87,8 @@ pub(crate) struct SnapshotWire {
     pub(crate) pfp: Option<[u8; 4]>,
     #[serde(default)]
     pub(crate) sap: Option<[u8; 28]>,
+    #[serde(default)]
+    pub(crate) conversation: Option<ConversationView>,
 }
 
 #[derive(Deserialize)]

@@ -1,6 +1,54 @@
 use serde::{Deserialize, Serialize};
 use crate::LayoutHints;
 
+/// One projected conversation entry. The writer is the memory layer (Helix-Mind);
+/// the body (anaphase) may only carry it unchanged. `seq` is the stable anchor
+/// across the projection and the event log; timestamps stay out of the projection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatEntry {
+    seq: u64,
+    role: ChatRole,
+    text: String,
+}
+
+impl ChatEntry {
+    pub fn seq(&self) -> u64 { self.seq }
+    pub fn role(&self) -> ChatRole { self.role }
+    pub fn text(&self) -> &str { &self.text }
+}
+
+/// Roles a projected conversation entry may carry. Unknown values must degrade,
+/// never break deserialization (old/new producers can overlap during rollout).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatRole {
+    Driver,
+    Helix,
+    System,
+    #[serde(other)]
+    Unknown,
+}
+
+/// A bounded, watermark-carrying view of one conversation. `entries` is the
+/// requested tail window; `as_of_seq` is the last event reflected; `has_more`
+/// says older entries exist outside the window (fetch them on demand, never
+/// copy the whole history into every snapshot).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationView {
+    #[serde(default)]
+    entries: Vec<ChatEntry>,
+    #[serde(default)]
+    as_of_seq: u64,
+    #[serde(default)]
+    has_more: bool,
+}
+
+impl ConversationView {
+    pub fn entries(&self) -> &[ChatEntry] { &self.entries }
+    pub fn as_of_seq(&self) -> u64 { self.as_of_seq }
+    pub fn has_more(&self) -> bool { self.has_more }
+}
+
 /// Agent 的状态投影（CAP协议 snapshot端点）
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(from = "crate::intent::SnapshotWire")]
@@ -27,6 +75,10 @@ pub struct SemanticSnapshot {
     /// 向后兼容：旧快照不包含此字段，反序列化时为 None。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sap: Option<[u8; 28]>,
+    /// Bounded conversation projection from the memory layer (optional for
+    /// old producers; absence is rendered as `[chat:unprojected]`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    conversation: Option<ConversationView>,
 }
 
 /// 语义树中的单个节点
@@ -91,9 +143,10 @@ impl SemanticSnapshot {
     pub fn layout_overrides(&self) -> Option<&LayoutHints> { self.layout_overrides.as_ref() }
     pub fn pfp(&self) -> Option<&[u8; 4]> { self.pfp.as_ref() }
     pub fn sap(&self) -> Option<&[u8; 28]> { self.sap.as_ref() }
+    pub fn conversation(&self) -> Option<&ConversationView> { self.conversation.as_ref() }
     pub(crate) fn from_parts(epoch_time: u64, status: String, semantic_tree: Vec<SemanticNode>,
                              active_focus: Option<String>, layout_overrides: Option<LayoutHints>) -> Self {
-        Self { epoch_time, status, metrics: serde_json::Value::Null, semantic_tree, active_focus, layout_overrides, pfp: None, sap: None }
+        Self { epoch_time, status, metrics: serde_json::Value::Null, semantic_tree, active_focus, layout_overrides, pfp: None, sap: None, conversation: None }
     }
     pub(crate) fn set_semantic_tree_inner(&mut self, v: Vec<SemanticNode>) { self.semantic_tree = v; }
     pub(crate) fn set_metrics(&mut self, v: serde_json::Value) { self.metrics = v; }
@@ -111,6 +164,7 @@ impl SemanticSnapshot {
             layout_overrides: None,
             pfp: None,
             sap: None,
+            conversation: None,
         }
     }
 
@@ -279,6 +333,60 @@ mod tests {
         let json = serde_json::to_string(&snap).unwrap();
         assert!(!json.contains("\"pfp\""));
         assert!(!json.contains("\"sap\""));
+        assert!(!json.contains("\"conversation\""));
+    }
+
+    #[test]
+    fn conversation_projection_survives_the_wire() {
+        let wire = serde_json::json!({
+            "epoch_time": 7,
+            "status": "active",
+            "conversation": {
+                "entries": [
+                    {"seq": 1, "role": "driver", "text": "hi"},
+                    {"seq": 2, "role": "helix", "text": "hello"},
+                    {"seq": 3, "role": "system", "text": "note"}
+                ],
+                "as_of_seq": 3,
+                "has_more": true
+            }
+        });
+        let snap: SemanticSnapshot = serde_json::from_value(wire).unwrap();
+        let c = snap.conversation().expect("conversation should be present");
+        assert_eq!(c.as_of_seq(), 3);
+        assert!(c.has_more());
+        assert_eq!(c.entries().len(), 3);
+        assert_eq!(c.entries()[0].seq(), 1);
+        assert_eq!(c.entries()[0].role(), ChatRole::Driver);
+        assert_eq!(c.entries()[1].role(), ChatRole::Helix);
+        assert_eq!(c.entries()[2].role(), ChatRole::System);
+        assert_eq!(c.entries()[1].text(), "hello");
+
+        let back = serde_json::to_value(&snap).unwrap();
+        assert_eq!(back["conversation"]["entries"][1]["seq"], 2);
+        assert_eq!(back["conversation"]["as_of_seq"], 3);
+        assert_eq!(back["conversation"]["has_more"], true);
+    }
+
+    #[test]
+    fn conversation_absence_is_not_an_error_and_unknown_roles_degrade() {
+        let old: SemanticSnapshot = serde_json::from_value(serde_json::json!({
+            "status": "active"
+        }))
+        .unwrap();
+        assert!(old.conversation().is_none());
+
+        let unknown: SemanticSnapshot = serde_json::from_value(serde_json::json!({
+            "status": "active",
+            "conversation": {
+                "entries": [{"seq": 0, "role": "something_new", "text": "x"}],
+                "as_of_seq": 0,
+                "has_more": false
+            }
+        }))
+        .unwrap();
+        let c = unknown.conversation().unwrap();
+        assert_eq!(c.entries()[0].role(), ChatRole::Unknown);
     }
 }
 
@@ -289,6 +397,7 @@ impl From<crate::intent::SnapshotWire> for SemanticSnapshot {
         snap.set_metrics(w.metrics);
         snap.pfp = w.pfp;
         snap.sap = w.sap;
+        snap.conversation = w.conversation;
         snap
     }
 }
