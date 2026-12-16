@@ -3626,3 +3626,6 @@ ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，
   `assembly_cost_reading` → **0 passed / 0 failed / 1 ignored**（其唯一测试 `per_frame_cost_at_several_history_sizes` 是 reading 非判据，`#[ignore]`，`assembly_cost_reading.rs:29`）；
   `history_text_is_drawn_once` → **2 passed / 0 failed**。
 - ⇒ 覆盖说法**一半为虚**：`assembly_cost_reading` 不是判据（自述「reading, not a gate」）⇒ 几何覆盖实际只由 `history_text_is_drawn_once` 的 2 条扛着；ignore 理由里把它列为「几何覆盖」是**名实不符**。**不动在案红、不改 ignore 文本**，仅留档；建议（下轮）把 ignore 理由改为只引 `history_text_is_drawn_once`，并核该 2 条是否真覆盖几何断点。
+
+**只读续核（2026-12-16）**：`ui/tests/history_text_is_drawn_once.rs` 两条断言分别是 `the_answer_text_appears_once_on_screen`（`n == 1` 正文只画一次）与 `the_think_row_carries_reasoning_and_not_the_answer`（Think 行含推理不含答案）——**都是内容/计数判据，不含几何断点**（折行、行数、参考几何）。
+⇒ **几何部件级覆盖欠账（登记，不销红、不改 ignore 文本）**：`chat_geometry_agrees_in_the_fixture` 的 ignore 理由所引的两个文件，一个非判据、一个不含几何；App 级几何目前**无判据可跑**。解除条件 = 对话成为协议事实后该判据解除 ignore（`after-helixmind-lands.md` 触发），或另立部件级几何判据（需新增判据，属下一格可自决项）。
