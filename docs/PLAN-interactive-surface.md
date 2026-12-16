@@ -3604,3 +3604,6 @@ ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，
 **运行契约（吸收 YB，长期有效）**：默认动作 = 继续；每格收口（commit + 实跑读数）后按既有执行序自动起下一件；只在四类真阻塞停（触发未到 / 人类签署硬前提 / 缺外部读数权限 / 判据红且修法改形态或行为），停时写：阻塞类型 + 解除条件 + 并行只读旁路。
 
 **K16 前置 · 收尾（2026-12-16）**：`cargo test -p tuck-gateway --all-features --test security_gate_test` ⇒ **4 passed**；默认特性 `E0433 tuck_audit` = feature 门（`tuck-gateway/Cargo.toml:10 default=[] · :20 audit=["dep:tuck-audit"]` optional；同族陷阱见 `ADR-0006:119`）⇒ K16 读数须带 `--all-features` 复核。装表分支：`tuck/src/main.rs:259-270`（空⇒None；非空⇒读 JSON + `AccessConfig{observe_only, ..Default::default()}` + `AccessTable::compile`）；`lib.rs:217-228` reason 两条具名分支；`lib.rs:199-203` 是否拦由 `observe_only` 决定。⇒ **K16 硬前置 ① 判据实跑 4 passed、② 配置开关具备；未翻执行态（排最后、观察模式）**。
+
+**`--strict` 三字段 · 退休条件只读留档（2026-12-16）**：`docs/hash-domain.md:31-33` 逐字段写明（`epoch_time` / `layout_overrides` 等实现 `ViewHashCompute` 或改线格式时一并裁决；`chat_history` 等跨会话需求或 `turn/*` 事件族出现时改事件流派生），三行均标「未定（不填日期）」；配套坐标 `docs/dom-contract.md` + `tools/p0a_domain_check.js`。⇒ 只读留档完成，**保持红、不补退休日期**。
+**K15 归类修正**：target 判据已是会红的 `#[ignore]`（`tests/session_convergence.rs:450-451`，注释「实现落地后取消 ignore」）· A-route 判据带 `#[test]` 可跑（`query_tests.rs:584-585`）· 正解见 `ADR-0048:5117`（session_id 容器锚 / job_id 内容锚分离；L0 临时缓解待 L1 退役）⇒ 归为**自决项**（非「缺外部权限」），带 ADR-0041 (Proposed) 限定、不当稳定身份锚；**不擅动实现**。
