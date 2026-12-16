@@ -3467,3 +3467,8 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 - **事实**：单线程跑完后**仍存在**孤儿 `cellrix-cli serve --mode stdio --exec /bin/false --bind 127.0.0.1:0` ⇒ 该 child 的泄漏**不是并行/被杀导致的后果**（至少单线程也有）。定位未做，不推机理；
 - 线索②：若挂死发生在 `cellrix-transport` 二进制内 ⇒ **挂死路径上无 reaper 覆盖**（只登记，不改 reaper、不扩地盘）。
 - 定性收窄：`anaphase_live`（27.41s）= **跨仓驱动面 + 长时读数**（ECOSYSTEM §0.2 / I5；ECOSYSTEM 6bd69e6 为 12-06 快照 ⇒ 坐标可用、状态读数不可用，归类**待直核**，不写「它就是挂死原因」）。
+
+**I.87 续（2026-12-16）**：孤儿来源已定位 = `an_unreachable_agent_is_named_instead_of_faked`
+里 `drop(child)`（`std::process::Child` 的 drop **不杀进程**）⇒ 改包 `KillOnDrop`（`d186a79`，仅测试改动）。
+改后**默认并行**全量 `cargo test --all-features`：**100 `test result` 行 / 0 failed / 0 FAILED / 无残留 serve 进程**。
+（读数口径：100 是测试目标数非判据绿数；`--strict rc=1` 3 字段分列；仍不把它写成「批 2 收口」以外的结论。）
