@@ -3619,3 +3619,10 @@ ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，
 **约束**：S1/S4 仍冻结；本轮只落协议字段 + 投影接入 + 判据，不加新机制、不改 ADR、不冻接口；`anaphase ci144` vendored 副本同步与 `@ rev` pin 属落地时谁加字段谁负责（0.3）。
 
 **更正（同轮自查）**：上一段是**触发后的预备计划**，**现在不实施**——S1/S4 仍冻结，`after-helixmind-lands.md:4`「现在不要做（字段还没有）」；触发条件 = `SemanticSnapshot` 出现 `conversation` 字段。在触发前不动 `protocol/src/snapshot.rs`、不解除任何 `#[ignore]`、不改判据。**本轮无实现代码改动。**
+
+**只读核对 · `chat_geometry_agrees_in_the_fixture` 的 ignore 原因（2026-12-16）**
+- 判据 (`cli/tests/chat_geometry_agrees_in_the_fixture.rs:47`) 的 ignore 理由称「几何由部件级判据覆盖（`ui/tests/assembly_cost_reading.rs`、`ui/tests/history_text_is_drawn_once.rs`）」。
+- **实跑**（`cargo test -p cellrix-ui --test assembly_cost_reading --test history_text_is_drawn_once`）：
+  `assembly_cost_reading` → **0 passed / 0 failed / 1 ignored**（其唯一测试 `per_frame_cost_at_several_history_sizes` 是 reading 非判据，`#[ignore]`，`assembly_cost_reading.rs:29`）；
+  `history_text_is_drawn_once` → **2 passed / 0 failed**。
+- ⇒ 覆盖说法**一半为虚**：`assembly_cost_reading` 不是判据（自述「reading, not a gate」）⇒ 几何覆盖实际只由 `history_text_is_drawn_once` 的 2 条扛着；ignore 理由里把它列为「几何覆盖」是**名实不符**。**不动在案红、不改 ignore 文本**，仅留档；建议（下轮）把 ignore 理由改为只引 `history_text_is_drawn_once`，并核该 2 条是否真覆盖几何断点。
