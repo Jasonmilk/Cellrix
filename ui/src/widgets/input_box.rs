@@ -164,6 +164,8 @@ impl<'a> Widget for InputBoxWidget<'a> {
             let who = match entry.who {
                 crate::app::state::ChatWho::Driver => "你",
                 crate::app::state::ChatWho::Helix => "Helix",
+                crate::app::state::ChatWho::System => "系统",
+                crate::app::state::ChatWho::Unknown => "未知",
             };
             /* 参照物输入必须在**同一处**取前缀宽，否则两边量的不是同一个宽度。 */
             let prefix_for_oracle = if entry.is_error() {
@@ -197,6 +199,11 @@ impl<'a> Widget for InputBoxWidget<'a> {
                         self.ctx.theme.reasoning
                     };
                     Style::default().fg(fg).bg(self.ctx.theme.background)
+                }
+                crate::app::state::ChatWho::System | crate::app::state::ChatWho::Unknown => {
+                    Style::default()
+                        .fg(self.ctx.theme.reasoning)
+                        .bg(self.ctx.theme.background)
                 }
             };
             // 前缀与正文分开：续行用**与前缀等宽的缩进**挂上去（同一句的下一行不冒充下一条）

@@ -46,6 +46,8 @@ impl ChatEntry {
 pub enum ChatWho {
     Driver,
     Helix,
+    System,
+    Unknown,
 }
 
 /// Top-level view the driver is looking at.

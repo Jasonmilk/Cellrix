@@ -791,18 +791,33 @@ mod lost_must_tests {
  * `chat_history` / `last_response` / `thinking_tail`——那三个字段是**本地镜像**，
  * 而镜像一旦被画到屏上，TUI 与 WebUI 就不再同源（WebUI 只读投影 ⇒ 它什么都看不到）。
  *
- * 今天 `cellrix_protocol::SemanticSnapshot` 里**没有** conversation / thinking / response 字段
- * （`grep -i "chat\|thinking\|response" protocol/src/snapshot.rs` 零命中），
- * 所以这三个函数一律返回"无" —— 这是**已知且有意**的状态，不是 bug：
- * 对话要回到屏上，得先让它成为协议事实（记忆层 / CI-144 供给），由 owner 裁。
+ * `conversation` 现在已是协议事实（2026-12-16：可选 `ConversationView`；写方 = 记忆层，
+ * 身体只原样运）。这里把它映射成本地 `ChatEntry` 供两面共读；`thinking` / `response`
+ * 仍未被投影（它们是记忆内容，缺字段就保持"无"，不偷读本地镜像）。
+ * `ts` 位置显示 `#seq`（锚，不是时钟）；`seq/role/text` 一一对应。
  *
- * 为什么写成函数而不是直接传 `&[]`：将来协议加了字段，只改这里一处；
- * 且判据能盯住"绘制路径有没有绕过这个入口"。
+ * 为什么写成函数而不是直接读：协议再加字段时只改这一处；判据也能盯住
+ * "绘制路径有没有绕过这个入口"。
  */
 pub fn conversation_from_projection(
-    _snap: Option<&cellrix_protocol::SemanticSnapshot>,
-) -> &'static [crate::app::state::ChatEntry] {
-    &[]
+    snap: Option<&cellrix_protocol::SemanticSnapshot>,
+) -> Vec<crate::app::state::ChatEntry> {
+    use crate::app::state::{ChatEntry, ChatWho};
+    let Some(conv) = snap.and_then(|s| s.conversation()) else {
+        return Vec::new();
+    };
+    conv.entries()
+        .iter()
+        .map(|e| {
+            let who = match e.role() {
+                cellrix_protocol::ChatRole::Driver => ChatWho::Driver,
+                cellrix_protocol::ChatRole::Helix => ChatWho::Helix,
+                cellrix_protocol::ChatRole::System => ChatWho::System,
+                cellrix_protocol::ChatRole::Unknown => ChatWho::Unknown,
+            };
+            ChatEntry::new(who, format!("#{}", e.seq()), e.text())
+        })
+        .collect()
 }
 
 pub fn last_response_from_projection(
@@ -834,4 +849,41 @@ pub fn error_from_projection(
     _snap: Option<&cellrix_protocol::SemanticSnapshot>,
 ) -> Option<&'static str> {
     None
+}
+
+#[cfg(test)]
+mod conversation_projection_tests {
+    use super::conversation_from_projection;
+    use crate::app::state::ChatWho;
+
+    #[test]
+    fn projected_entries_keep_seq_role_text_and_absence_stays_empty() {
+        let snap: cellrix_protocol::SemanticSnapshot = serde_json::from_value(serde_json::json!({
+            "status": "active",
+            "conversation": {
+                "entries": [
+                    {"seq": 1, "role": "driver", "text": "hi"},
+                    {"seq": 2, "role": "helix", "text": "hello"},
+                    {"seq": 3, "role": "system", "text": "note"},
+                    {"seq": 4, "role": "something_new", "text": "?"}
+                ],
+                "as_of_seq": 4,
+                "has_more": false
+            }
+        }))
+        .unwrap();
+        let entries = conversation_from_projection(Some(&snap));
+        assert_eq!(entries.len(), 4);
+        assert_eq!(entries[0].who, ChatWho::Driver);
+        assert_eq!(entries[0].ts, "#1");
+        assert_eq!(entries[0].text(), "hi");
+        assert_eq!(entries[1].who, ChatWho::Helix);
+        assert_eq!(entries[2].who, ChatWho::System);
+        assert_eq!(entries[3].who, ChatWho::Unknown);
+
+        let absent: cellrix_protocol::SemanticSnapshot =
+            serde_json::from_value(serde_json::json!({"status": "active"})).unwrap();
+        assert!(conversation_from_projection(Some(&absent)).is_empty());
+        assert!(conversation_from_projection(None).is_empty());
+    }
 }

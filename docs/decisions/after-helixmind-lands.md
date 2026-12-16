@@ -1,5 +1,10 @@
 # Helix-Mind 落地之后：Cellrix 侧待办清单（防腐笔记 · 2026-12-13）
 
+> **2026-12-16 更新**：触发条件已发生；owner 已确认写方 **A**（Mind 写内容，anaphase 原样转运）。
+> 0.1 / 0.2 / 0.3 与 1.1 已落：字段不是下表旧草案的 `Option<Vec<ChatEntry>>`，而是
+> `conversation: Option<ConversationView>`（`entries` 尾窗 + `as_of_seq` 水位 + `has_more`）。
+> 1.2 的 thinking/response 仍无字段；2.x、3、4 尚未做。本清单从"现在不要做"转为执行凭据。
+
 > 用途：Helix-Mind 把对话做成**协议事实**之后，Cellrix 这边要做什么——按顺序、带文件:行，
 > 免得下一次重新量一遍。**现在不要做**（字段还没有），本文只是待办凭据。
 >

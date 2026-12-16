@@ -12,6 +12,7 @@
 | SemanticSnapshot | active_focus | protocol/src/snapshot.rs:11 |
 | SemanticSnapshot | pfp | protocol/src/snapshot.rs:20 |
 | SemanticSnapshot | sap | protocol/src/snapshot.rs:28 |
+| SemanticSnapshot | conversation | protocol/src/snapshot.rs:81 |
 | SemanticNode | id | protocol/src/snapshot.rs:34 |
 | SemanticNode | node_type | protocol/src/snapshot.rs:35 |
 | SemanticNode | label | protocol/src/snapshot.rs:36 |

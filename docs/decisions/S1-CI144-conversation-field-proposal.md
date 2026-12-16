@@ -1,5 +1,10 @@
 # 提议：CI-144 协议加 `conversation` 字段（**只提议，未实现**）
 
+> **2026-12-16 更新**：owner 已确认写方 A；已按 bounded 版本落地字段
+> `ConversationView { entries, as_of_seq, has_more }` + `ChatEntry { seq, role, text }`
+> （取代本提案第 1 节的 `Option<Vec<ChatEntry>>`）。见 `protocol/src/snapshot.rs`。
+> `conversation_from_projection()` 已接字段；S1 的拆除与 2.x 的判据仍待办。
+
 > 层：②（需 owner 签）。Cellrix 只提议，不实现、不改 `PROTOCOL_VERSION`、不碰 anaphase 投影源。
 > 依据：2026-12-13 实测——`protocol/src/snapshot.rs` 里 `chat`/`thinking`/`response` 零命中；
 > TUI 的五条后门已封（`[chat:unprojected]` 等具名），对话所以暂时上不了屏。

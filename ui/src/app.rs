@@ -218,6 +218,8 @@ pub fn view_identity_full(
         acc ^= match e.who {
             crate::app::state::ChatWho::Driver => 0x01,
             crate::app::state::ChatWho::Helix => 0x02,
+            crate::app::state::ChatWho::System => 0x03,
+            crate::app::state::ChatWho::Unknown => 0x04,
         };
         acc = acc.wrapping_mul(0x100000001b3);
         for b in e.ts.as_bytes().iter().chain(e.text().as_bytes()) {
@@ -496,7 +498,7 @@ pub trait CockpitSource: Send + Sync {
 impl App {
     /// **未投影标记**（2026-12-13 封后门）：投影里没有、但本地**有**的事实 ⇒ 屏上具名。
     ///
-    /// 三态：投影有内容 ⇒ 不标（今天不可能）；本地有、投影无 ⇒ 标记；两边都无 ⇒ 不标。
+    /// 三态：投影有内容 ⇒ 不标；本地有、投影无 ⇒ 标记；两边都无 ⇒ 不标。
     /// **不许一片空白**：空白与"没有对话"在屏上同形，人分不出是"没说过话"还是"看不见"。
     fn unprojected_marks(&self) -> Vec<&'static str> {
         let mut marks: Vec<&'static str> = Vec::new();
@@ -1459,16 +1461,18 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                     };
 
                     /* ── **封后门**（2026-12-13）─────────────────────────────────────────
-                     * 同构要求 = TUI 与 WebUI 只读同一份 `SemanticSnapshot`。这三类（对话正文 /
-                     * 最后答复 / 模型推理）今天**不在投影里**（`protocol/src/snapshot.rs` 无对应字段），
+                     * 同构要求 = TUI 与 WebUI 只读同一份 `SemanticSnapshot`。对话正文现在已在投影里
+                     * （`conversation`，2026-12-16）；最后答复 / 模型推理仍**不在投影里**，
                      * 而它们都是**记忆内容**（身体/界面不得替大脑保管）。
                      * 所以绘制路径**不再直读** `state.chat_history()` / `last_response()` / `thinking_tail`：
                      * 投影没有 ⇒ 画一行具名标记，三态可分：
-                     *   投影有内容     ⇒ 画内容（今天不可能，字段还不存在）
+                     *   投影有内容     ⇒ 画内容
                      *   本地有、投影无 ⇒ `[chat:unprojected]`（"有对话，但它不在投影里"）
                      *   本地无、投影无 ⇒ 什么都不画（空对话不该有噪声）
                      * **渲染形状保留**：面板布局、折叠样式、输入框都不动，只换数据来源。 */
                     let marks = self.unprojected_marks();
+                    let projected_history =
+                        crate::presentation::conversation_from_projection(self.state.snapshot());
                     let chat_state = crate::widgets::ChatUiState {
                         unprojected: &marks,
                         thinking: crate::presentation::thinking_from_projection(self.state.snapshot()),
@@ -1479,8 +1483,8 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                         input_only: false,
                         fold_completed_turns: crate::presentation::policy_for(self.view_mode)
                             .fold_completed_turns,
-                        /* 数据来源换成投影（今天为空）；后门数据不再进画面。 */
-                        history: crate::presentation::conversation_from_projection(self.state.snapshot()),
+                        /* 数据来源是投影；后门数据不再进画面。 */
+                        history: &projected_history,
                         buffer: &self.state.input_buffer(),
                         last_response: crate::presentation::last_response_from_projection(self.state.snapshot()),
                         input_active: self.state.chat_focused(),

@@ -1,4 +1,4 @@
-//! **拆 S1 的前提：对话成为 CI-144 协议事实**（2026-12-13 重写 · 判据先行，现在红）。
+//! **拆 S1 的前提：对话成为 CI-144 协议事实**（2026-12-13 判据先行；2026-12-16 字段已落，转绿）。
 //!
 //! **不看的、也不要对齐的**：Helix-Mind 的内部形状（它要大改，Cellrix 不依赖它长什么样）。
 //! Cellrix 只依赖**一个**边界：`cellrix_protocol::SemanticSnapshot` 里有没有 `conversation` 字段。
@@ -7,7 +7,7 @@
 //!
 //! 判据三态（不得互相冒充）：
 //! - 字段存在 ⇒ 绿（打印"可从投影读到"）；
-//! - 字段不存在 ⇒ **红**（今天就是这一态：拆了 S1 就没地方读对话）；
+//! - 字段不存在 ⇒ **红**（字段已落之前就是这一态：拆了 S1 就没地方读对话）；
 //! - 判据器自己读不到 `snapshot.rs` ⇒ **红并说明是量具坏**（不许读成"字段不存在"）。
 //!
 //! 纪律：只看**协议**（Cellrix 自己的 crate），不 grep 兄弟仓。
@@ -56,7 +56,6 @@ fn snapshot_has_conversation(snapshot_src: &str) -> bool {
 }
 
 #[test]
-#[ignore = "拆 S1 的前提：对话成为 CI-144 协议事实。当前必红（字段不存在），红就是待办凭据"]
 fn removing_s1_requires_conversation_to_be_a_protocol_fact() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let path = root.join("protocol/src/snapshot.rs");
