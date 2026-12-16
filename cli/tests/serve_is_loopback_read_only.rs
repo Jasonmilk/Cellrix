@@ -221,14 +221,16 @@ fn a_foreign_host_header_is_refused() {
 #[test]
 fn an_unreachable_agent_is_named_instead_of_faked() {
     let bin = env!("CARGO_BIN_EXE_cellrix-cli");
-    let mut child = Command::new(bin)
+    /* **必须用 `KillOnDrop`**（2026-12-16 定位）：`std::process::Child` 的 `drop` **不杀进程** ⇒
+     * 原来这里 `drop(child)` 之后留下一只 `serve --exec /bin/false` 孤儿（单线程也复现）。 */
+    let mut child = KillOnDrop(Command::new(bin)
         .args(["serve", "--mode", "stdio", "--exec", "/bin/false", "--bind", "127.0.0.1:0"])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .expect("spawn serve");
+        .expect("spawn serve"));
     let mut line = String::new();
-    let mut out = BufReader::new(child.stdout.take().expect("stdout"));
+    let mut out = BufReader::new(child.0.stdout.take().expect("stdout"));
     out.read_line(&mut line).expect("ready line");
     let port: u16 = line
         .rsplit_once(':')
