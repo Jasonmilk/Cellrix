@@ -533,7 +533,7 @@ pub async fn serve(
 
 #[cfg(test)]
 mod tests {
-    use super::{esc_free, state_body};
+    use super::{api_state, esc_free, state_body};
     use cellrix_protocol::{IntentApplier, NodeType};
 
     /// **`/state` 与网格逐字相同**（2026-12-12）：文本分支**不许转义**——页面用 `textContent` 赋值，
@@ -576,6 +576,35 @@ mod tests {
     fn escaping_is_not_applied_to_the_state_text() {
         assert_eq!(esc_free("<a>&".into(), "text/plain; charset=utf-8"), "<a>&");
         assert_eq!(esc_free("<a>&".into(), "text/html; charset=utf-8"), "<a>&");
+    }
+
+    #[test]
+    fn api_state_uses_the_conversation_field_and_its_watermark() {
+        let snap: cellrix_protocol::SemanticSnapshot = serde_json::from_value(serde_json::json!({
+            "status": "ready",
+            "conversation": {
+                "entries": [
+                    {"seq": 7, "role": "driver", "text": "hi"},
+                    {"seq": 8, "role": "helix", "text": "hello"}
+                ],
+                "as_of_seq": 8,
+                "has_more": true
+            }
+        }))
+        .unwrap();
+        let manifest = cellrix_protocol::CapabilityManifest {
+            agent_name: "t".into(),
+            version: "0".into(),
+            actions: vec![],
+            layout_hints: None,
+        };
+        let body = api_state(&snap, &manifest, 100, 30, std::time::Duration::from_millis(1));
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["messages"]["unprojected"], false);
+        assert_eq!(v["messages"]["as_of_seq"], 8);
+        assert_eq!(v["messages"]["has_more"], true);
+        assert_eq!(v["messages"]["items"].as_array().unwrap().len(), 2);
+        assert_eq!(v["messages"]["items"][0]["text"], "hi");
     }
 }
 
