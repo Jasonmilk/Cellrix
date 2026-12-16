@@ -3528,3 +3528,16 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 **M5 · K15 目标判据坐标（2026-12-16）**：`anaphase-helix/tests/session_convergence.rs:450-451`
 `#[test] #[ignore = "K15 目标判据：先判据后实现 —— 实现落地后取消 ignore"] fn k15_target_one_episode_lands_in_one_file()`
 ⇒ 仍在 `#[ignore]`（先判据后实现），**不冒充已解、不取消 ignore**。
+
+## 里程碑状态表（2026-12-16 · HEAD 待 `git rev-parse --short HEAD`）
+
+| # | 里程碑 | 状态 | 凭据 |
+|---|---|---|---|
+| M1 | 服务面收口 | ✅ | 并行全量 100 目标行 / 0 failed；`serve_is_loopback_read_only` 12 passed |
+| M2 | WebUI 体验对齐（只读侧） | ✅ | 状态行 / 过程摘要 / 动作预览（`99882ae` `f6f7b73` `ee19c58`） |
+| M3 | 动作面闭环 | ✅ | 403 具名 + 已声明回执，判据 + 变异红（`dcf57fa`）；「回执进时间轴」移入 M4 |
+| M4 | 对话正文 | ⛔ 阻塞 | `protocol/src/snapshot.rs` 无 `conversation`（0 命中）；清单 `after-helixmind-lands.md` 已备 |
+| M5 | 在案 ② 只读核对 | ✅ | K15 A-route / target 坐标、K14、K16 提议（`149fcb8`） |
+
+**在案不销（不复述细节）**：`--strict rc=1`（3 字段）· 双报告未齐 · 件辛格 2/3/4 · `focus_user_set` 三案 · K15 · `G4-2-lamp-unverified` · B6 · S1/S4 冻结 · K11/K13 只登记不销 · K16 排最后观察模式。
+**无剩余可自决项**：M4 等协议字段；K16 与其余 ② 等 owner 裁；其它事项按 VISION 未触发。
