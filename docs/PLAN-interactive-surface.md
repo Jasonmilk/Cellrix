@@ -3492,3 +3492,17 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 **I.88 续（2026-12-16）· 只读核对**：`node tools/p0a_domain_check.js --strict` ⇒ **仍红（`RED 3 处不合规`，rc=1）**，三字段与在案一致：
 `SemanticSnapshot.epoch_time` · `SemanticSnapshot.layout_overrides` · `AppState.chat_history`（均"未定，不填日期"）。
 表内行 39 · 枚举字段 38。**在案不销，不补日期。**
+
+## 现状与里程碑（2026-12-16 · 收口整理）
+
+**方向（据 `docs/VISION.md`）**：碳硅同构（同一份投影，人与模型看同一格）；判据宪章 Ω/A0/T1；Cellrix = 那扇"看得见的投影面"，动作权在 anaphase 授权之内（只读面 + 管理能力）。WebUI 是同一动作面的**原生 Web 前端**（不模拟 TUI 字符帧），TUI 留给特殊环境与"给 Agent 读"。
+
+**已完成（事实）**：`GET /api/state` 数据面 · 原生前端骨架（时间轴具名 unprojected / 过程行可折叠 / 状态行 / 输入框可编辑）· `POST /api/action`（`ActionRequest` 复用 · manifest 白名单 · 未声明 403 具名 · 已声明 ⇒ agent 收并回执）· 判据 `serve_is_loopback_read_only` 12 passed（两条变异验红）· 孤儿修复（`KillOnDrop`）· 默认并行全量跑完（100 目标行 / 0 failed）。
+
+**里程碑**
+- **M1 · 服务面收口**（进行中）：批 3 自报演化已完成；剩：`serve` 判据在**并行全量**中复核一次 + 页面侧读数补一条（输入框可编辑断言已在）。
+- **M2 · WebUI 体验对齐（只读侧）**：状态行三灯/计数从 `/api/state` 取；过程行摘要按"最新完成段落首行 + 用时"；动作预览（点 Send 显示将发内容，非静默）。
+- **M3 · 动作面闭环**：`send_message` 真发后**回执进时间轴/过程层**（外部读数：会话事件可见）；`SecurityClass::Critical` 只登记契约，新增 Critical 需 owner 另裁。
+- **M4 · 对话正文**：等 `SemanticSnapshot.conversation`（S1/S4 冻结；按 `docs/decisions/after-helixmind-lands.md` 触发检查表）。
+- **M5 · 在案 ②**：K15/K14 只读定位记录；K16(M3/M4) 提议已出，翻执行态排最后一格（两硬前置）。
+**规则**：一个里程碑完成才报下一个；方向问题先查 `docs/VISION.md`，不为可自决项打断 owner；只有 phyt-DNA 要求停才停。
