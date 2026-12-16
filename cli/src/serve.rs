@@ -225,7 +225,7 @@ input{{flex:1;background:#0e141c;color:var(--fg);border:1px solid var(--line);bo
 button{{background:#132030;color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:8px 14px}}
 </style>
 <header><span class=badge>Cellrix · 界面（半成品）</span> · 只读投影 + 既有动作桥（仅 manifest 已声明动作） · 每 {refresh_ms}ms 重取 · 数据面 <code>/api/state</code> · 动作面 <code>POST /api/action</code></header>
-<main><div id=st style="color:var(--dim);font-size:12px;margin-bottom:8px">…</div><div id=tl class=tl>…</div><div id=proc></div></main>
+<main><div id=st style="color:var(--dim);font-size:12px;margin-bottom:8px">…</div><div id=tl class=tl>…</div><div id=rec></div><div id=proc></div></main>
 <footer><input id=inp placeholder="发消息（走既有动作桥 send_message）"><button id=send>发送</button><span id=note style="color:var(--dim);font-size:12px"></span></footer>
 <script>
 let lastKey='', openSet=new Set();
@@ -256,10 +256,14 @@ function escapeHtml(s){{return String(s).replace(/[&<>]/g,c=>({{'&':'&amp;','<':
 const note=document.getElementById('note');
 async function sendAction(){{
  const el=document.getElementById('inp'); const text=el.value.trim(); if(!text) return;
- if(note) note.textContent='将发送：action_id=send_message · parameters={text} · 白名单=manifest 已声明';
+ if(note) note.textContent='将发送：action_id=send_message · parameters={{text}} · 白名单=manifest 已声明';
  const r=await fetch('/api/action',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{action_id:'send_message',parameters:{{text}}}})}});
  const j=await r.json(); if(note) note.textContent=(j.ok?('已发出：'+j.action_id):('未发出：'+(j.error||'?')))+(j.response?(' · agent 回执已收到'):'');
- if(j.ok) el.value='';
+ if(j.ok){{ el.value='';
+  const r=document.getElementById('rec'); const d=document.createElement('div'); d.className='row';
+  d.textContent='[过程面] 动作已发出：'+j.action_id+' · 回执已收到（不是事实层）';
+  r.insertBefore(d, r.firstChild);
+ }}
 }}
 document.getElementById('send').addEventListener('click',sendAction);
 document.getElementById('inp').addEventListener('keydown',e=>{{if(e.key==='Enter') sendAction();}});
