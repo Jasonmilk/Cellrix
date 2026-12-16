@@ -194,7 +194,13 @@ fn api_state(
         })
         .collect();
     let conv = cellrix_ui::presentation::conversation_from_projection(Some(snap));
-    let messages: Vec<serde_json::Value> = conv.iter().map(|e| serde_json::json!({"text": e.text()})).collect();
+    let messages: Vec<serde_json::Value> = conv.iter()
+        .map(|e| serde_json::json!({
+            "anchor": e.ts,
+            "role": format!("{:?}", e.who).to_lowercase(),
+            "text": e.text()
+        }))
+        .collect();
     let conversation = snap.conversation();
     serde_json::json!({
         "took_ms": took.as_millis() as u64,
@@ -245,7 +251,10 @@ async function tick(){{
   if(!v.messages||v.messages.unprojected){{
     tl.innerHTML='<b>[chat:unprojected]</b> 对话未进入投影（快照的 conversation 为空或未提供）——记录区不画本地镜像。';
   }}else{{
-    tl.innerHTML=v.messages.items.map(m=>'<div class=row>'+escapeHtml(m.text)+'</div>').join('');
+    tl.innerHTML=v.messages.items.map(m=>{{
+      const meta=[m.anchor,m.role].filter(Boolean).join(' · ');
+      return '<div class=row>'+(meta?'<small>'+escapeHtml(meta)+'</small><br>':'')+escapeHtml(m.text)+'</div>';
+    }}).join('');
   }}
   const proc=v.nodes.filter(n=>n.id!=='button_1'&&n.type!=='ActionButton');
   document.getElementById('proc').innerHTML=proc.map(n=>{{
@@ -604,7 +613,11 @@ mod tests {
         assert_eq!(v["messages"]["as_of_seq"], 8);
         assert_eq!(v["messages"]["has_more"], true);
         assert_eq!(v["messages"]["items"].as_array().unwrap().len(), 2);
+        assert_eq!(v["messages"]["items"][0]["anchor"], "#7");
+        assert_eq!(v["messages"]["items"][0]["role"], "driver");
         assert_eq!(v["messages"]["items"][0]["text"], "hi");
+        assert_eq!(v["messages"]["items"][1]["anchor"], "#8");
+        assert_eq!(v["messages"]["items"][1]["role"], "helix");
     }
 }
 
