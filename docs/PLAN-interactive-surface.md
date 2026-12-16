@@ -3617,3 +3617,5 @@ ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，
 3. 判据翻面：`s1_removal_loses_no_conversation`（`--ignored`）红→绿；`chat_reaches_the_browser_face` C1/C3 同；`chat_geometry_agrees_in_the_fixture` 解除 ignore。
 4. `serve.rs`：`/api/state` 的 `messages.unprojected` 自动转 false（三态按投影判定），页面时间轴开始渲染消息。
 **约束**：S1/S4 仍冻结；本轮只落协议字段 + 投影接入 + 判据，不加新机制、不改 ADR、不冻接口；`anaphase ci144` vendored 副本同步与 `@ rev` pin 属落地时谁加字段谁负责（0.3）。
+
+**更正（同轮自查）**：上一段是**触发后的预备计划**，**现在不实施**——S1/S4 仍冻结，`after-helixmind-lands.md:4`「现在不要做（字段还没有）」；触发条件 = `SemanticSnapshot` 出现 `conversation` 字段。在触发前不动 `protocol/src/snapshot.rs`、不解除任何 `#[ignore]`、不改判据。**本轮无实现代码改动。**
