@@ -3511,3 +3511,9 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 - 复核：默认并行全量 `cargo test --all-features` = 100 `test result` 行 / 0 failed / 0 FAILED / 无残留（`de1642f` 记录）；
 - 页面侧读数：判据断言页面含 `界面（半成品）` / `既有动作桥` / `/api/action`、**不含 `readonly`**（输入框可编辑）、`chat:unprojected`、无 `<iframe>`；`serve_is_loopback_read_only` 12 passed；
 - 动作面判据两条 + 变异验红（未声明⇒403 / 已声明⇒agent 回执）。
+
+**M2 · WebUI 体验对齐（只读侧）✅（2026-12-16）**
+1. 状态行读 `/api/state`：状态 · 节点数 · 动作数 · 用时（`99882ae`，判据断言 `id=st`）；
+2. 过程行摘要 = 节点 label + **最新工具状态与用时**（`f6f7b73`）；
+3. 动作预览：点发送先显示将发的 `action_id` / parameters / 白名单来源，回执后显示「已发出 / 未发出 + agent 回执已收到」（`ee19c58`）。
+`serve_is_loopback_read_only` 12 passed。
