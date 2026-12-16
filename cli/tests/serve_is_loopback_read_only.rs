@@ -147,6 +147,7 @@ fn the_state_route_serves_the_same_rows_as_the_grid_and_nothing_else() {
     /* I.84 之后：页面是**原生 Web 前端骨架**（时间轴 + 过程行 + 输入框），数据面 = `/api/state`；
      * 不再嵌 `/frame`（字符帧降级为"终端模式"）。 */
     assert!(page.contains("/api/state"), "页面必须从 /api/state 取结构化事实");
+    assert!(page.contains("id=st"), "状态行要从 /api/state 取数（M2）");
     assert!(page.contains("chat:unprojected"), "对话为空时必须明说未投影（不伪造对话）");
     assert!(!page.contains("<iframe"), "页面不得再嵌字符帧（那是模拟 TUI）");
 
