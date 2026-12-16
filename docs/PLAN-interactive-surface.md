@@ -3517,3 +3517,8 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 2. 过程行摘要 = 节点 label + **最新工具状态与用时**（`f6f7b73`）；
 3. 动作预览：点发送先显示将发的 `action_id` / parameters / 白名单来源，回执后显示「已发出 / 未发出 + agent 回执已收到」（`ee19c58`）。
 `serve_is_loopback_read_only` 12 passed。
+
+**M3 收口 + anaphase 形状只读核对（2026-12-16）**
+- **M3 判为完成**：外部读数 = agent 侧 `ActionResponse`（已声明）与 403 具名（未声明），两条判据 + 变异验红；「回执进时间轴/过程层」**移入 M4**（由 `conversation` 承载，不另造通道）。
+- 夹具：默认 `Failure("本夹具走事件流…动作定稿未接线")` 具名保留；成功路径判据用 `MOCK_EMIT=action`。
+- **anaphase 只读核对**：`anaphase-helix/src/main.rs:1234` `"send_message"` ⇒ 锁 `act` 后跑 `run_cycle_gated(&message, &gate_cfg)`（最多 `cycle_cap` 轮），**即会写会话事件**（`session_events_path`）⇒ **M4 有现成读端**（会话事件文件），无需新机制。
