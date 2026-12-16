@@ -420,6 +420,8 @@ fn api_state_is_structured_and_names_the_unprojected_conversation() {
     assert!(v["nodes"].as_array().map(|a| a.len() >= 3).unwrap_or(false), "要有 nodes[]：{v}");
     assert_eq!(v["messages"]["unprojected"], serde_json::json!(true), "对话为空必须具名 unprojected=true");
     assert!(v["messages"]["items"].as_array().expect("items").is_empty());
+    assert_eq!(v["messages"]["has_more"], serde_json::json!(false), "没有水位时也要给出明确的 false");
+    assert!(v["messages"]["as_of_seq"].is_null(), "没有对话字段时水位必须是 null，不能编 0");
     for a in v["actions"].as_array().expect("actions") {
         let id = a["action_id"].as_str().unwrap_or("");
         assert_eq!(a["declared"], serde_json::json!(!id.is_empty()), "declared 要与 manifest 一致：{a}");

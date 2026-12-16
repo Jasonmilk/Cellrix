@@ -195,10 +195,16 @@ fn api_state(
         .collect();
     let conv = cellrix_ui::presentation::conversation_from_projection(Some(snap));
     let messages: Vec<serde_json::Value> = conv.iter().map(|e| serde_json::json!({"text": e.text()})).collect();
+    let conversation = snap.conversation();
     serde_json::json!({
         "took_ms": took.as_millis() as u64,
         "status": snap.status(),
-        "messages": { "items": messages, "unprojected": messages.is_empty() },
+        "messages": {
+            "items": messages,
+            "unprojected": conversation.is_none(),
+            "as_of_seq": conversation.map(|c| c.as_of_seq()),
+            "has_more": conversation.map(|c| c.has_more()).unwrap_or(false)
+        },
         "nodes": nodes,
         "actions": actions,
         "meta": { "w": w, "h": h, "nodes": snap.semantic_tree().len() },
@@ -234,9 +240,10 @@ async function tick(){{
   const r=await fetch('/api/state',{{cache:'no-store'}}); const raw=await r.text();
   if(raw===lastKey) return; lastKey=raw; const v=JSON.parse(raw);
   document.getElementById('st').textContent='状态: '+v.status+' · 节点 '+v.nodes.length+' · 动作 '+v.actions.length+' · 用时 '+v.took_ms+'ms';
+  if(v.messages&&v.messages.as_of_seq!=null) document.getElementById('st').textContent+=' · 对话水位 #'+v.messages.as_of_seq+(v.messages.has_more?'（更早还有）':'');
   const tl=document.getElementById('tl');
   if(!v.messages||v.messages.unprojected){{
-    tl.innerHTML='<b>[chat:unprojected]</b> 对话未进入投影（协议还没有 conversation 字段）——记录区不画本地镜像。';
+    tl.innerHTML='<b>[chat:unprojected]</b> 对话未进入投影（快照的 conversation 为空或未提供）——记录区不画本地镜像。';
   }}else{{
     tl.innerHTML=v.messages.items.map(m=>'<div class=row>'+escapeHtml(m.text)+'</div>').join('');
   }}
