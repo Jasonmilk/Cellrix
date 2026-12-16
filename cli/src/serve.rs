@@ -244,7 +244,8 @@ async function tick(){{
   document.getElementById('proc').innerHTML=proc.map(n=>{{
     const body=n.content&&n.content.tags?n.content.tags.map(t=>t.label+' '+t.state+(t.meta?' '+t.meta:'')+' ['+t.source+']').join('<br>')
       :escapeHtml((n.content&&(n.content.text||JSON.stringify(n.content)))||'');
-    const head=n.label;
+    const tags=n.content&&n.content.tags;
+    const head=n.label+(tags&&tags.length?(' · '+tags[tags.length-1].label+' '+tags[tags.length-1].state+(tags[tags.length-1].meta?' '+tags[tags.length-1].meta:'')):'');
     const op=openSet.has(head)?' open':'';
     return '<details class=row data-k="'+escapeHtml(head)+'"'+op+'><summary>'+escapeHtml(head)+'</summary><div>'+body+'</div></details>';
   }}).join('');
