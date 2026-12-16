@@ -3607,3 +3607,13 @@ ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，
 
 **`--strict` 三字段 · 退休条件只读留档（2026-12-16）**：`docs/hash-domain.md:31-33` 逐字段写明（`epoch_time` / `layout_overrides` 等实现 `ViewHashCompute` 或改线格式时一并裁决；`chat_history` 等跨会话需求或 `turn/*` 事件族出现时改事件流派生），三行均标「未定（不填日期）」；配套坐标 `docs/dom-contract.md` + `tools/p0a_domain_check.js`。⇒ 只读留档完成，**保持红、不补退休日期**。
 **K15 归类修正**：target 判据已是会红的 `#[ignore]`（`tests/session_convergence.rs:450-451`，注释「实现落地后取消 ignore」）· A-route 判据带 `#[test]` 可跑（`query_tests.rs:584-585`）· 正解见 `ADR-0048:5117`（session_id 容器锚 / job_id 内容锚分离；L0 临时缓解待 L1 退役）⇒ 归为**自决项**（非「缺外部权限」），带 ADR-0041 (Proposed) 限定、不当稳定身份锚；**不擅动实现**。
+
+## 计划（2026-12-16 · 行而后知）
+
+**目标（可交付结果）**：让 WebUI 从「只读投影 + 动作桥」推进到「**有对话正文且正文是投影事实**」——唯一要件 = `SemanticSnapshot.conversation` 进入协议。
+**步骤**（按 `docs/decisions/after-helixmind-lands.md` 检查表，一次一件）：
+1. `protocol/src/snapshot.rs`：加 `conversation: Option<Vec<ChatEntry>>` + `#[serde(default)]`，构造函数补 `conversation: None`（0.1/0.2）。
+2. `ui/src/presentation.rs::conversation_from_projection()` 接 `snap.conversation`；其余四个 `*_from_projection()` 只接协议里有的字段（thinking 不进协议 ⇒ 保持返回无）。
+3. 判据翻面：`s1_removal_loses_no_conversation`（`--ignored`）红→绿；`chat_reaches_the_browser_face` C1/C3 同；`chat_geometry_agrees_in_the_fixture` 解除 ignore。
+4. `serve.rs`：`/api/state` 的 `messages.unprojected` 自动转 false（三态按投影判定），页面时间轴开始渲染消息。
+**约束**：S1/S4 仍冻结；本轮只落协议字段 + 投影接入 + 判据，不加新机制、不改 ADR、不冻接口；`anaphase ci144` vendored 副本同步与 `@ rev` pin 属落地时谁加字段谁负责（0.3）。
