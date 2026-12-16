@@ -3587,3 +3587,8 @@ ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，
 - `--init` 骨架（`crates/tuck/src/main.rs:360-366`）只写 `[server]` 与 `[gateway]` 的 `enabled/api_key/audit_anchor_every/audit_anchor_key/upstream` ⇒ **不写** `access_rules_path` / `access_observe_only` / `audit_path`。
 - 仓内无真实配置（`.gitignore` 忽略 `config.toml`/`*.jsonl`）；真实值在 `~/.helix/tuck/config.toml`（`TUCK_HOME` 可改）或 env；env 覆盖只 `TUCK_GATEWAY__ENABLED/__UPSTREAM/__AUDIT_PATH`（config.rs:245/250/255）⇒ `access_rules_path` 与 `access_observe_only` **无 env 通道**。
 - **结论收窄**：骨架下 `/v1/audit` 有链（不触发 `no_audit_chain`）；「被拦请求具名可读」← 待 `access_rules_path` 装表（= gate=none 时无规则可读）。**K16 仍未翻、排最后、观察模式。**
+
+**FlowModus 摘面 · 只读盘点（2026-12-16 · FlowModus 6986dc5）**
+- 全仓 grep `store.api_key`（不含 target）= **1 处**，且是测试：`flowmodus-rs/src/registry.rs:387`（`assert_eq!(store.api_key(Tier::Paid, "deepseek")…`）。
+- 生产路径的 api_key 取值：`flowmodus-rs/src/grpc_cmd.rs:291` `.api_key(tier, &c.supplier_id)`（非 `store.api_key` 字面）。
+- ⇒ 摘面判据「`store.api_key` 调用点 = 0」当前**未满足**（1 处测试）；且需先定生产取值点（`:291`）算不算“调用点”。本轮只读盘点，未改实现。
