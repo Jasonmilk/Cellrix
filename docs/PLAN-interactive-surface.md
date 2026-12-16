@@ -3555,3 +3555,6 @@ ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，
 - 本轮未翻执行态、未动实现。
 
 **K16 · ② 补齐核（2026-12-16）**：`observe_only` 在 `anaphase-helix/src/` 下**只**出现在 `adapters/security_gate.rs:66-68/:98`（+ 其观察测试）——**没有** `config.rs` 里的开关、也没有 `src/ci144/server.rs` 的 `/v1/audit` 端点（`v1/audit` 只在 `docs/decisions/ADR-0045`、`ADR-0037` 出现过）⇒ 「可回退开关」与「`/v1/audit` 同源双态」**在本仓当前代码里未核到**，记为缺口，不推机理。**K16 仍未翻执行态。**
+
+**K16 硬前置缺口清单（不翻前必须补齐）**：(a) 可回退开关（配置/effect 项，一键退回观察模式，非删代码）——代码未核到；(b) `/v1/audit` 端点 + 同源双态——`ci144/server.rs` 未核到；(c) 翻前判据先红后绿（观察模式具名条目 = `/v1/audit` 同源 / 翻后同一请求被拦且具名 / 切回观察复位 / 去掉审计条目能红）。三项未齐前**不翻执行态**。
+**`--strict` 只读核对（本轮）**：`node tools/p0a_domain_check.js --strict` ⇒ **rc=1**（3 字段在案：`SemanticSnapshot.epoch_time` / `layout_overrides` / `AppState.chat_history`，保持红、不补退休日期）。
