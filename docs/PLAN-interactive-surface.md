@@ -3488,3 +3488,7 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 
 **范围**：只此一件；不与批 2/批 3 合并；不改 `reap_orphan_serve`；不新造面/常驻进程/配置。
 **次序**：其余测试/读数/证轨跑完之前**不动这一格**（当前：批 2 自证跑完 100 目标/0 failed；批 3 判据 12 passed）。
+
+**I.88 续（2026-12-16）· 只读核对**：`node tools/p0a_domain_check.js --strict` ⇒ **仍红（`RED 3 处不合规`，rc=1）**，三字段与在案一致：
+`SemanticSnapshot.epoch_time` · `SemanticSnapshot.layout_overrides` · `AppState.chat_history`（均"未定，不填日期"）。
+表内行 39 · 枚举字段 38。**在案不销，不补日期。**
