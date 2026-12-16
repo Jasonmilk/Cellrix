@@ -3524,3 +3524,7 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 - **anaphase 只读核对**：`anaphase-helix/src/main.rs:1234` `"send_message"` ⇒ 锁 `act` 后跑 `run_cycle_gated(&message, &gate_cfg)`（最多 `cycle_cap` 轮），**即会写会话事件**（`session_events_path`）⇒ **M4 有现成读端**（会话事件文件），无需新机制。
 
 **M5 · 在案只读核对（2026-12-16）**：`anaphase-helix` HEAD `2e6969b`；`src/session_events/query_tests.rs:584-585` `k15_a_route_groups_periods_by_conversation` 已带 `#[test]`（A-route 判据可跑，非恒忽略）；`k15_target_one_episode_lands_in_one_file` 在本仓 `src/` 下未命中（在别处/待定位）。K16(M3/M4) 提议已出（I.88），翻执行态仍排最后一格。K15 带 ADR-0041 (Proposed) 限定、不当稳定身份锚、不冒充已解；K11/K13 只登记不销。
+
+**M5 · K15 目标判据坐标（2026-12-16）**：`anaphase-helix/tests/session_convergence.rs:450-451`
+`#[test] #[ignore = "K15 目标判据：先判据后实现 —— 实现落地后取消 ignore"] fn k15_target_one_episode_lands_in_one_file()`
+⇒ 仍在 `#[ignore]`（先判据后实现），**不冒充已解、不取消 ignore**。
