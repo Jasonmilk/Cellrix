@@ -3541,3 +3541,10 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 
 **在案不销（不复述细节）**：`--strict rc=1`（3 字段）· 双报告未齐 · 件辛格 2/3/4 · `focus_user_set` 三案 · K15 · `G4-2-lamp-unverified` · B6 · S1/S4 冻结 · K11/K13 只登记不销 · K16 排最后观察模式。
 **无剩余可自决项**：M4 等协议字段；K16 与其余 ② 等 owner 裁；其它事项按 VISION 未触发。
+
+## 号名更正（2026-12-16 · 吸收 YB）
+
+**自造里程碑序列 M1–M5 撤回**（上表作废）：`M0–M7` 已被 `helix-mind/docs/helixECO/center/CONVERGENCE-M0-M7.md` 占名，
+ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，无主动启动权）。
+**改回既有号**：Cellrix **批 2 / 批 3** · **K14 / K15** · **K16** · **phyt-④** · **FlowModus 摘面**。
+**FlowModus 摘面**状态 = 「**坐标已确认，摘面待按收敛计划顺序执行**」（`:1` 唯一推理入口 · `:6` 唯一事实来源/anaphase 不持 key · `:117` 调用者身份 · `:279` free_ids · `:291` api_key；F2 ⛔停 / F4 ⛔挂起）；摘面判据 = 全仓 grep `store.api_key` 调用点 = 0 · 不动内核五层 · 不建代理面 · 不 DEPRECATE 整仓。本轮未动实现。
