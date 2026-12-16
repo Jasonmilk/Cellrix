@@ -3575,3 +3575,8 @@ ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，
 6. **在案红**：`--strict rc=1`（3 字段，不补退休日期）· 双报告未齐 · 件辛格 2/3/4 · `focus_user_set` 三案 · K15 · `G4-2-lamp-unverified` · B6 · K11/K13 只登记不销 · S1/S4 冻结。
 
 **号名**：不新造里程碑号；沿用现有项名（批 2/批 3 · K14/K15 · K16 · phyt-④ · FlowModus 摘面）。
+
+**K16 前置 · 更正（2026-12-16 · 吸收 YB + 现场直核）**：两硬前置在 **Tuck（`rs` 分支）**，不在 anaphase。直核命中：
+`crates/tuck-core/src/config.rs:188`（`/v1/audit` 空时答 `no_audit_chain`）· `:236` · `crates/tuck/src/main.rs:295` · `crates/tuck-gateway/src/access.rs`（`AccessConfig{default_action:Deny, observe_only}`）。
+⇒ 我之前「审计链/开关不存在、必须新造机制」是**借错轴**（在 anaphase 仓查 Tuck 的东西）；K16 应**按 Tuck 现场复核**：观察态是天然形状（`access_observe_only` 默认 true）、`/v1/audit` 已存在、`tests/security_gate_test.rs` 是 K16 第一道回归网。
+**CI-144（本地 CommonIntents）** 提及时不可忘。**K16 仍未翻执行态**（排最后、观察模式）。
