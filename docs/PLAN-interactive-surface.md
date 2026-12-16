@@ -3455,3 +3455,15 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 翻前两个硬前置：① **被拦请求具名可读**（谁/哪条规则/为什么，落既有审计链；用观察模式 + 全量审计 + `/v1/audit` 同源双态，不新造机制）；
 ② **可回退**（配置/effect 切，一键退回观察模式，不是删代码、不是到期自动拆）。
 **不得无声拦**（静音仪器：分不清「没发生」与「被拦了」）。其余测试/读数/证轨跑完之前**不动这一格**。
+
+### I.87 量具挂死 · 隔离读数（2026-12-16）
+
+**状态定性**：全量 `cargo test --all-features`（默认并行）= **不可测（挂死）**——不是绿、不是判据红、不是批 2 收口、不是批 3 放行。
+
+**读数（各自口径分开写，不混）**
+- `serve_is_loopback_read_only` 单 target：**12 passed**（单 target 读数，非 100 目标数）；
+- `transport/tests/*` **14 个 target 逐个单跑（`timeout -k 5 60`）**：全部 ok（`anaphase_live` 单跑 **27.41s**，`ci144_anaphase_live` 0 passed / **1 ignored**）；**单跑无挂死**；
+- **`cargo test --all-features -- --test-threads=1`**：**100 个 `test result` 行、0 FAILED、跑完**（单线程跑通 ⇒ 只证明「并行是触发条件」，**不恢复全量绿、不收口批 2**）；
+- **事实**：单线程跑完后**仍存在**孤儿 `cellrix-cli serve --mode stdio --exec /bin/false --bind 127.0.0.1:0` ⇒ 该 child 的泄漏**不是并行/被杀导致的后果**（至少单线程也有）。定位未做，不推机理；
+- 线索②：若挂死发生在 `cellrix-transport` 二进制内 ⇒ **挂死路径上无 reaper 覆盖**（只登记，不改 reaper、不扩地盘）。
+- 定性收窄：`anaphase_live`（27.41s）= **跨仓驱动面 + 长时读数**（ECOSYSTEM §0.2 / I5；ECOSYSTEM 6bd69e6 为 12-06 快照 ⇒ 坐标可用、状态读数不可用，归类**待直核**，不写「它就是挂死原因」）。
