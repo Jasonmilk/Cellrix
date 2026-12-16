@@ -3548,3 +3548,8 @@ cargo test -p cellrix-cli --test chat_geometry_agrees_in_the_fixture -- --ignore
 ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，无主动启动权）。
 **改回既有号**：Cellrix **批 2 / 批 3** · **K14 / K15** · **K16** · **phyt-④** · **FlowModus 摘面**。
 **FlowModus 摘面**状态 = 「**坐标已确认，摘面待按收敛计划顺序执行**」（`:1` 唯一推理入口 · `:6` 唯一事实来源/anaphase 不持 key · `:117` 调用者身份 · `:279` free_ids · `:291` api_key；F2 ⛔停 / F4 ⛔挂起）；摘面判据 = 全仓 grep `store.api_key` 调用点 = 0 · 不动内核五层 · 不建代理面 · 不 DEPRECATE 整仓。本轮未动实现。
+
+**K16 两硬前置 · 只读核（2026-12-16 · anaphase-helix 2e6969b）**
+- ① 具名可读：**观察模式已存在**——`src/adapters/security_gate.rs:66-68` `observe_only: bool`（门**显式声明**）；`:98` 命中观察时返回 `GateVerdict::Observed(format!("{decision}|{effect}|{reason}"))` ⇒ **decision/effect/reason 三件具名**；审计证据在契约**对侧**（`SecurityGateResponse.audit_entry_id`，`:105-106` 注释写明）。观察模式契约测试已存在：`security_gate_observe_tests.rs`（`:216-217`）。
+- ② 可回退：`observe_only` 是请求里显式字段 ⇒ 属「配置/effect 切」路径（不删代码）；**具体开关名与 `/v1/audit` 端点未核**（本轮只到上述坐标，不推机理）。
+- 本轮未翻执行态、未动实现。
