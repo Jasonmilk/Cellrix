@@ -3553,3 +3553,5 @@ ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，
 - ① 具名可读：**观察模式已存在**——`src/adapters/security_gate.rs:66-68` `observe_only: bool`（门**显式声明**）；`:98` 命中观察时返回 `GateVerdict::Observed(format!("{decision}|{effect}|{reason}"))` ⇒ **decision/effect/reason 三件具名**；审计证据在契约**对侧**（`SecurityGateResponse.audit_entry_id`，`:105-106` 注释写明）。观察模式契约测试已存在：`security_gate_observe_tests.rs`（`:216-217`）。
 - ② 可回退：`observe_only` 是请求里显式字段 ⇒ 属「配置/effect 切」路径（不删代码）；**具体开关名与 `/v1/audit` 端点未核**（本轮只到上述坐标，不推机理）。
 - 本轮未翻执行态、未动实现。
+
+**K16 · ② 补齐核（2026-12-16）**：`observe_only` 在 `anaphase-helix/src/` 下**只**出现在 `adapters/security_gate.rs:66-68/:98`（+ 其观察测试）——**没有** `config.rs` 里的开关、也没有 `src/ci144/server.rs` 的 `/v1/audit` 端点（`v1/audit` 只在 `docs/decisions/ADR-0045`、`ADR-0037` 出现过）⇒ 「可回退开关」与「`/v1/audit` 同源双态」**在本仓当前代码里未核到**，记为缺口，不推机理。**K16 仍未翻执行态。**
