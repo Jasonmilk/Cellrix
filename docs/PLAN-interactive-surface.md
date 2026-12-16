@@ -3580,3 +3580,10 @@ ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，
 `crates/tuck-core/src/config.rs:188`（`/v1/audit` 空时答 `no_audit_chain`）· `:236` · `crates/tuck/src/main.rs:295` · `crates/tuck-gateway/src/access.rs`（`AccessConfig{default_action:Deny, observe_only}`）。
 ⇒ 我之前「审计链/开关不存在、必须新造机制」是**借错轴**（在 anaphase 仓查 Tuck 的东西）；K16 应**按 Tuck 现场复核**：观察态是天然形状（`access_observe_only` 默认 true）、`/v1/audit` 已存在、`tests/security_gate_test.rs` 是 K16 第一道回归网。
 **CI-144（本地 CommonIntents）** 提及时不可忘。**K16 仍未翻执行态**（排最后、观察模式）。
+
+**K16 复核 · Tuck 现场读数（2026-12-16，Tuck `rs`）**
+- `default_audit_path(enabled, configured, home)`（`crates/tuck-core/src/config.rs:153-158`）：`!enabled || !configured.is_empty()` ⇒ None；否则 `{home}/audit.chain`。
+- `access_observe_only: bool`（`config.rs:396`，`#[serde(default = "default_true")]` 由 YB 坐标给出，本轮核到字段行）。
+- `--init` 骨架（`crates/tuck/src/main.rs:360-366`）只写 `[server]` 与 `[gateway]` 的 `enabled/api_key/audit_anchor_every/audit_anchor_key/upstream` ⇒ **不写** `access_rules_path` / `access_observe_only` / `audit_path`。
+- 仓内无真实配置（`.gitignore` 忽略 `config.toml`/`*.jsonl`）；真实值在 `~/.helix/tuck/config.toml`（`TUCK_HOME` 可改）或 env；env 覆盖只 `TUCK_GATEWAY__ENABLED/__UPSTREAM/__AUDIT_PATH`（config.rs:245/250/255）⇒ `access_rules_path` 与 `access_observe_only` **无 env 通道**。
+- **结论收窄**：骨架下 `/v1/audit` 有链（不触发 `no_audit_chain`）；「被拦请求具名可读」← 待 `access_rules_path` 装表（= gate=none 时无规则可读）。**K16 仍未翻、排最后、观察模式。**
