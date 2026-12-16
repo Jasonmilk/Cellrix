@@ -3558,3 +3558,20 @@ ECOSYSTEM §3 执行序以该计划为准（M2 先于 M5；M7 UI 条件触发，
 
 **K16 硬前置缺口清单（不翻前必须补齐）**：(a) 可回退开关（配置/effect 项，一键退回观察模式，非删代码）——代码未核到；(b) `/v1/audit` 端点 + 同源双态——`ci144/server.rs` 未核到；(c) 翻前判据先红后绿（观察模式具名条目 = `/v1/audit` 同源 / 翻后同一请求被拦且具名 / 切回观察复位 / 去掉审计条目能红）。三项未齐前**不翻执行态**。
 **`--strict` 只读核对（本轮）**：`node tools/p0a_domain_check.js --strict` ⇒ **rc=1**（3 字段在案：`SemanticSnapshot.epoch_time` / `layout_overrides` / `AppState.chat_history`，保持红、不补退休日期）。
+
+## 现状与下一步计划（2026-12-16 · 待审）
+
+**已完成（事实）**
+- Cellrix 批 3：`GET /api/state`（结构化）· 原生前端（时间轴具名 unprojected / 过程行摘要 / 状态行读 /api/state / 可编辑输入框 / 动作预览 / 回执→一行过程记录标过程面）· `POST /api/action`（`ActionRequest` 复用 · manifest 白名单 · 未声明 403 具名 · 已声明 ⇒ agent 真回执）· `serve_is_loopback_read_only` 12 passed（两条变异红） · 孤儿修复（`KillOnDrop`） · 默认并行全量 **100 目标行 / 0 failed**。
+- 只读定位：K14 坐标（anaphase `src/main.rs:174/:259`）· K15（A-route 有 `#[test]`；target 仍 `#[ignore]`）· FlowModus 摘面坐标（`flowmodus-rs/src/grpc_cmd.rs` :1/:6/:117/:279/:291；**待按收敛计划顺序执行**）· K16 两硬前置核对（① 具名可读已存在；② 可回退开关与 `/v1/audit` 未核到 ⇒ 缺口清单已记）· `--strict` rc=1（3 字段）核对。
+- anaphase K14：`DEFAULT_SESSION_EVENTS_LIMIT` 单源（预算按 owner 指示 cap 24→30）；编译 0 error（`87e4fb5`）。
+
+**下一步（按序，一次一件、三步不省）**
+1. **K14 判据**：源码级判据（`unwrap_or(50)` 计数 = 0、常量单定义）+ 变异（改回裸 50 ⇒ 红）。放既有测试文件，不新建文件（`main.rs` 行预算余额 27 行）。
+2. **K15**：target 仍需实现（先判据后实现）；不擅自开工实现、不销在案红；A-route 侧已可跑。
+3. **K16**：补两硬前置缺口（可回退开关、`/v1/audit` 同源双态 + 先红后绿判据）；**排最后**，测试期观察模式。
+4. **FlowModus 摘面**：待收敛计划顺序；判据 = 全仓 grep `store.api_key` 调用点 = 0。
+5. **对话正文（WebUI）**：条件触发 = `SemanticSnapshot.conversation` 出现（当前 0 命中，S1/S4 冻结；清单 `after-helixmind-lands.md` 已备，现在不要做）。
+6. **在案红**：`--strict rc=1`（3 字段，不补退休日期）· 双报告未齐 · 件辛格 2/3/4 · `focus_user_set` 三案 · K15 · `G4-2-lamp-unverified` · B6 · K11/K13 只登记不销 · S1/S4 冻结。
+
+**号名**：不新造里程碑号；沿用现有项名（批 2/批 3 · K14/K15 · K16 · phyt-④ · FlowModus 摘面）。
