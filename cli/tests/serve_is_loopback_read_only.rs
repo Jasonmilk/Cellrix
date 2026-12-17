@@ -144,6 +144,11 @@ fn the_state_route_serves_the_same_rows_as_the_grid_and_nothing_else() {
     assert!(page.contains("既有动作桥"), "自报要写明动作桥（白名单=manifest 已声明）");
     assert!(page.contains("/api/action"), "页面要有动作面");
     assert!(!page.contains("readonly"), "输入框必须可编辑（批 3）");
+    assert!(
+        page.contains("parameters:{message:text}"),
+        "Web send 必须发送 manifest 声明的 message 参数（不是 text）"
+    );
+    assert!(!page.contains("parameters:{text}"), "旧 text 参数会把空消息转给 agent");
     /* I.84 之后：页面是**原生 Web 前端骨架**（时间轴 + 过程行 + 输入框），数据面 = `/api/state`；
      * 不再嵌 `/frame`（字符帧降级为"终端模式"）。 */
     assert!(page.contains("/api/state"), "页面必须从 /api/state 取结构化事实");
@@ -482,10 +487,11 @@ fn declared_action_reaches_the_agent_and_honours_its_reply() {
         .and_then(|(_, rest)| rest.split('/').next())
         .and_then(|p| p.parse().ok())
         .unwrap_or_else(|| panic!("就绪行里没有端口：{line}"));
-    let (head, body) = post_json(port, "/api/action", r#"{"action_id":"send_message","parameters":{"text":"hi"}}"#);
+    let (head, body) = post_json(port, "/api/action", r#"{"action_id":"send_message","parameters":{"message":"hi"}}"#);
     assert!(head.contains("200"), "{head}");
     let v: serde_json::Value = serde_json::from_str(&body).expect("JSON");
     assert_eq!(v["ok"], serde_json::json!(true), "已声明 action 应转发成功：{v}");
     let resp = v["response"].as_str().unwrap_or("");
     assert!(resp.contains("Success"), "agent 侧必须真收到并回 Success（不是 HTTP 200 自证）：{v}");
+    assert!(resp.contains("message=hi"), "agent 必须收到 message 参数（不是只收到一个空动作）：{v}");
 }

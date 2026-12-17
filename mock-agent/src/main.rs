@@ -487,7 +487,8 @@ fn handle_action(action: ActionRequest) -> ActionResponse {
         };
     }
     eprintln!("Received action request: {:?}", action);
+    let received = action.parameters.get("message").and_then(|v| v.as_str()).unwrap_or("");
     ActionResponse::Success {
-        message: format!("Action '{}' executed successfully", action.action_id)
+        message: format!("Action '{}' executed successfully · message={}", action.action_id, received)
     }
 }
