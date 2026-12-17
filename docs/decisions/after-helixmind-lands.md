@@ -1,5 +1,7 @@
 # Helix-Mind 落地之后：Cellrix 侧待办清单（防腐笔记 · 2026-12-13）
 
+> **2026-12-17 晚追加**：2.1 已实跑通过；2.4 已解除 ignore（`chat_geometry_agrees_in_the_fixture`，`MOCK_CONVERSATION=1` 提供协议级 conversation；commit `bca3479`，CI #567 success）。**2.2 尚未改**：`chat_reaches_the_browser_face` 仍绑旧 S1 的 `/chat` + `--serve-port`（CLI 已无此入口），需按本表改为 `/api/state` 与 TUI 同源后再验。2.5 / 3 / 4 仍待办。
+
 > **2026-12-16 更新**：触发条件已发生；owner 已确认写方 **A**（Mind 写内容，anaphase 原样转运）。
 > 0.1 / 0.2 / 0.3 与 1.1 已落：字段不是下表旧草案的 `Option<Vec<ChatEntry>>`，而是
 > `conversation: Option<ConversationView>`（`entries` 尾窗 + `as_of_seq` 水位 + `has_more`）。
