@@ -468,8 +468,8 @@ fn make_snapshot() -> SemanticSnapshot {
     if std::env::var("MOCK_CONVERSATION").is_ok() {
         v["conversation"] = serde_json::json!({
             "entries": [
-                {"seq": 1, "role": "driver", "text": "hi"},
-                {"seq": 2, "role": "helix", "text": "L".repeat(400) + " "},
+                {"seq": 1, "role": "driver", "text": "PROJECTION_ONE_OK"},
+                {"seq": 2, "role": "helix", "text": format!("PROJECTION_TWO_OK {}", "L".repeat(400)) + " "},
             ],
             "as_of_seq": 2,
             "has_more": false,
