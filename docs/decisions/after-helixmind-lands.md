@@ -1,6 +1,6 @@
 # Helix-Mind 落地之后：Cellrix 侧待办清单（防腐笔记 · 2026-12-13）
 
-> **2026-12-17 晚追加**：2.1 已实跑通过；2.4 已解除 ignore（`chat_geometry_agrees_in_the_fixture`，`MOCK_CONVERSATION=1` 提供协议级 conversation；commit `bca3479`，CI #567 success）。**2.2 也已改写并通过**：`chat_reaches_the_browser_face` 改测 `GET /api/state` 与 TUI 读取同一快照的 `conversation`（同名两条标记），`cargo test --all-features --test chat_reaches_the_browser_face` 1 passed / 0 ignored；旧 `/chat` + `--serve-port` 判据作废。2.5 / 3 / 4 仍待办。
+> **2026-12-17 晚追加**：2.1 已实跑通过；2.4 已解除 ignore（`chat_geometry_agrees_in_the_fixture`，`MOCK_CONVERSATION=1` 提供协议级 conversation；commit `bca3479`，CI #567 success）。**2.2 也已改写并通过**：`chat_reaches_the_browser_face` 改测 `GET /api/state` 与 TUI 读取同一快照的 `conversation`（同名两条标记），`cargo test --all-features --test chat_reaches_the_browser_face` 1 passed / 0 ignored；旧 `/chat` + `--serve-port` 判据作废。2.5 待办；3.2–3.4 已随 12-17 改写完成（`--serve-port` / `s1_is_labelled_a_temporary_bridge.rs` 已无源、已删）；4 待办。
 
 > **2026-12-16 更新**：触发条件已发生；owner 已确认写方 **A**（Mind 写内容，anaphase 原样转运）。
 > 0.1 / 0.2 / 0.3 与 1.1 已落：字段不是下表旧草案的 `Option<Vec<ChatEntry>>`，而是
@@ -47,7 +47,7 @@
 1. 先让 2.1 绿；
 2. 删 `--serve-port` 面与 `cli/src/serve.rs` 里的对话分支（面本身若还要给 WebUI 用就保留，只删对话取自本地的部分）；
 3. 删 `cli/tests/chat_reaches_the_browser_face.rs` 或按 2.2 改写；
-4. 更新 `cli/tests/s1_is_labelled_a_temporary_bridge.rs`（临时桥不存在了 ⇒ 那条判据本身也该删）。
+4. ~~更新 `cli/tests/s1_is_labelled_a_temporary_bridge.rs`~~（**2026-12-17 已删除**：临时桥与 `--serve-port` 源已不存在；判据随桥拆除）。
 
 ## 4. 同构棘轮要跟着降（**别忘了**）
 
