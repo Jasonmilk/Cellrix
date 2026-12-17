@@ -10,6 +10,7 @@
 //! 面计数：本文件新增 1 个监听面（`TcpListener::bind`）⇒ `tools/surface-count.js` 的期望值
 //! 必须同批改为 `[5,19,4,1]`；不开 `serve` 子命令时**没有面**（默认行为不变）。
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use cellrix_protocol::{AgentEvent, SemanticSnapshot};
@@ -19,26 +20,52 @@ use tokio::net::{TcpListener, TcpStream};
 
 use crate::TransportMode;
 
-/// 取一份**当帧**快照（每次请求重新连一次 agent，读第一帧 `Snapshot` 即断开）。
-///
-/// 为什么要"每请求重连"而不是保持长连接：半成品阶段**优先"看得见、坏了也不影响谁"**；
-/// 长连接要先解决重连/背压/多客户端（P1 八场景里的一堆），那会把这一步拖成一个大工程。
-async fn snapshot_once(
+/// 一个长期在线的 agent 会话：同一个子进程、同一条事件流。
+/// 2026-12-18：每次 `/api/state` 都新起 anaphase 会丢失 `context.conversation`
+/// （新进程初始为 None）⇒ 页面永远 `[chat:unprojected]`；还制造每请求一次的 early eof。
+/// 这份连接只由 `Ctx.live` 持有，所有 HTTP 请求共享；断了才重连。
+struct Live {
+    transport: tokio::sync::Mutex<Box<dyn cellrix_transport::CapTransport>>,
+    manifest: cellrix_protocol::CapabilityManifest,
+    latest: Arc<tokio::sync::Mutex<Option<SemanticSnapshot>>>,
+    dead: Arc<AtomicBool>,
+}
+
+async fn connect_live(
     mode: &TransportMode,
     exec: Option<String>,
     socket: Option<std::path::PathBuf>,
-) -> anyhow::Result<(SemanticSnapshot, cellrix_protocol::CapabilityManifest)> {
+) -> anyhow::Result<Arc<Live>> {
     let mut transport = crate::create_transport(mode.clone(), exec, socket, UdsRole::Client).await?;
     let (manifest, mut stream) = transport.connect().await?;
     use tokio_stream::StreamExt;
-    loop {
+    let first = loop {
         match stream.next().await {
-            Some(Ok(AgentEvent::Snapshot(s))) => return Ok((s, manifest)),
+            Some(Ok(AgentEvent::Snapshot(s))) => break s,
             Some(Ok(_)) => continue,
             Some(Err(e)) => anyhow::bail!("事件流错误：{e}"),
             None => anyhow::bail!("agent 在给出快照前就结束了"),
         }
-    }
+    };
+    let latest = Arc::new(tokio::sync::Mutex::new(Some(first)));
+    let dead = Arc::new(AtomicBool::new(false));
+    let (latest2, dead2) = (Arc::clone(&latest), Arc::clone(&dead));
+    tokio::spawn(async move {
+        while let Some(item) = stream.next().await {
+            match item {
+                Ok(AgentEvent::Snapshot(s)) => *latest2.lock().await = Some(s),
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        dead2.store(true, Ordering::Relaxed);
+    });
+    Ok(Arc::new(Live {
+        transport: tokio::sync::Mutex::new(transport),
+        manifest,
+        latest,
+        dead,
+    }))
 }
 
 /// **读数原语**（与 TUI 状态栏**同一批函数**，只是在这里排版成一行文本）：
@@ -366,10 +393,10 @@ async fn handle(
             None => ("400 Bad Request", serde_json::json!({"ok": false, "error": "bad_json"})),
             Some(v) => {
                 let aid = v.get("action_id").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                match snapshot_once(&ctx.mode, ctx.exec.clone(), ctx.socket.clone()).await {
+                match ctx.live().await {
                     Err(e) => ("200 OK", serde_json::json!({"ok": false, "error": "unreachable", "detail": e.to_string()})),
-                    Ok((_snap, manifest)) => {
-                        if aid.is_empty() || !manifest.actions.iter().any(|a| a.id == aid) {
+                    Ok(live) => {
+                        if aid.is_empty() || !live.manifest.actions.iter().any(|a| a.id == aid) {
                             ("403 Forbidden", serde_json::json!({"ok": false, "error": "undeclared_action", "action_id": aid}))
                         } else {
                             let req_action = cellrix_protocol::ActionRequest {
@@ -377,13 +404,7 @@ async fn handle(
                                 parameters: v.get("parameters").cloned().unwrap_or(serde_json::json!({})),
                                 view_hash: None,
                             };
-                            let res = async {
-                                let mut t = crate::create_transport(ctx.mode.clone(), ctx.exec.clone(), ctx.socket.clone(), crate::UdsRole::Client).await.map_err(|e| e.to_string())?;
-                                /* 必须把 connect 的 stream 留住：`let _ =` 会**立即丢掉**它（读端被关 ⇒ 子进程 EPIPE 退出），
-                                 * 紧接着的 `send_action` 就只能看到 `stream ended before response`。 */
-                                let (_manifest, _stream) = t.connect().await.map_err(|e| e.to_string())?;
-                                t.send_action(req_action).await.map_err(|e| e.to_string())
-                            }.await;
+                            let res = live.transport.lock().await.send_action(req_action).await.map_err(|e| e.to_string());
                             match res {
                                 Ok(resp) => ("200 OK", serde_json::json!({"ok": true, "action_id": aid, "response": format!("{resp:?}")})),
                                 Err(e) => ("200 OK", serde_json::json!({"ok": false, "error": "send_failed", "detail": e})),
@@ -409,7 +430,7 @@ async fn handle(
         "/" => ("200 OK", "text/html; charset=utf-8", page(ctx.refresh_ms)),
         "/state" => {
             let t0 = std::time::Instant::now();
-            match snapshot_once(&ctx.mode, ctx.exec.clone(), ctx.socket.clone()).await {
+            match ctx.snapshot().await {
             Ok((snap, manifest)) => (
                 "200 OK",
                 "text/plain; charset=utf-8",
@@ -433,7 +454,7 @@ async fn handle(
         "/api/state" => {
             /* **数据面（薄层）**（2026-12-16 · I.84）：**结构化**事实，不是字符帧也不是行文本。
              * 每个字段可追溯回同源投影（`SemanticSnapshot`）；对话为空时**必须**带 `unprojected: true`（不伪造）。 */
-            match snapshot_once(&ctx.mode, ctx.exec.clone(), ctx.socket.clone()).await {
+            match ctx.snapshot().await {
                 Ok((snap, manifest)) => {
                     let t0 = std::time::Instant::now();
                     let v = api_state(&snap, &manifest, ctx.width, ctx.height, t0.elapsed());
@@ -449,7 +470,7 @@ async fn handle(
         "/frame" => {
             /* **W1/W2**（2026-12-16）：**TUI 的同一帧**（无头直调 `cellrix_ui::render_frame`：同 Renderer、同布局、同主题）
              * 渲染成 HTML 网格（逐格 span 带前景色）。不再是 `rows()` 文本的 cat。 */
-            match snapshot_once(&ctx.mode, ctx.exec.clone(), ctx.socket.clone()).await {
+            match ctx.snapshot().await {
                 Ok((snap, manifest)) => (
                     "200 OK",
                     "text/html; charset=utf-8",
@@ -500,6 +521,33 @@ struct Ctx {
     refresh_ms: u64,
     width: u16,
     height: u16,
+    live: tokio::sync::Mutex<Option<Arc<Live>>>,
+}
+
+impl Ctx {
+    async fn live(&self) -> anyhow::Result<Arc<Live>> {
+        let mut slot = self.live.lock().await;
+        if let Some(live) = slot.as_ref() {
+            if !live.dead.load(Ordering::Relaxed) {
+                return Ok(Arc::clone(live));
+            }
+            *slot = None;
+        }
+        let live = connect_live(&self.mode, self.exec.clone(), self.socket.clone()).await?;
+        *slot = Some(Arc::clone(&live));
+        Ok(live)
+    }
+
+    async fn snapshot(&self) -> anyhow::Result<(SemanticSnapshot, cellrix_protocol::CapabilityManifest)> {
+        let live = self.live().await?;
+        let snap = live
+            .latest
+            .lock()
+            .await
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("agent online but snapshot not ready"))?;
+        Ok((snap, live.manifest.clone()))
+    }
 }
 
 /// 起面。**只允许回环地址**；非回环直接拒（跨机可达就该先有鉴权，那是另一件事）。
@@ -532,7 +580,7 @@ pub async fn serve(
     };
     let addr = listener.local_addr()?;
     println!("[serve] 界面（半成品）已在 http://{addr}/ · 只绑回环 · 无鉴权 · 读=/api/state · 动作=/api/action（仅 manifest 已声明） · 每 {refresh_ms}ms 重取");
-    let ctx = Arc::new(Ctx { mode, exec, socket, refresh_ms, width, height });
+    let ctx = Arc::new(Ctx { mode, exec, socket, refresh_ms, width, height, live: tokio::sync::Mutex::new(None) });
     loop {
         let (sock, _peer) = listener.accept().await?;
         let ctx = Arc::clone(&ctx);
