@@ -2042,3 +2042,26 @@ async fn pressing_enter_on_a_healthy_button_does_not_show_that_refusal() {
         "有 id 的按钮该走正常派发，不该被拒：{bar}"
     );
 }
+
+#[test]
+fn projected_conversation_clears_the_chat_unprojected_mark() {
+    let (mut app, _etx, _ktx) = test_app();
+    app.state.chat_history_mut().push(crate::app::state::ChatEntry::new(
+        crate::app::state::ChatWho::Driver,
+        "#1",
+        "hello",
+    ));
+    assert!(app.unprojected_marks().contains(&"[chat:unprojected]"));
+
+    let with: SemanticSnapshot = serde_json::from_value(serde_json::json!({
+        "status": "active",
+        "conversation": {
+            "entries": [{"seq": 1, "role": "driver", "text": "hello"}],
+            "as_of_seq": 1,
+            "has_more": false
+        }
+    }))
+    .unwrap();
+    app.state.set_snapshot_inner(Some(with));
+    assert!(!app.unprojected_marks().contains(&"[chat:unprojected]"));
+}
