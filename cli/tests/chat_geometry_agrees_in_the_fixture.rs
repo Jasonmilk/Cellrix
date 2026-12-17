@@ -38,13 +38,10 @@ fn read_for(pane: &mut Pane, limit: Duration) -> String {
 
 mod common;
 
-/* **2026-12-13 封后门后不可达（具名）**：App 不再从本地镜像 `chat_history` 画记录区
- * ⇒ 夹具链上"一帧 AGREE"永远不会出现（诊断恒为 `SKIP reason=no_messages_in_this_draw`）。
- * 这不是回归：几何规则本身仍在，由**部件级**判据覆盖
- * （`ui/tests/assembly_cost_reading.rs`、`ui/tests/history_text_is_drawn_once.rs` 直接喂 `ChatUiState`）。
- * 要恢复 App 级读数，前提是对话成为**协议事实**（进 `SemanticSnapshot`），届时此判据解除 ignore。 */
+/* 2026-12-17：`conversation` 已是 `SemanticSnapshot` 的协议事实；
+ * 夹具用 `MOCK_CONVERSATION=1` 提供真实投影（长回答用于折行），
+ * 重新启用 App 级几何读数。 */
 #[test]
-#[ignore = "封后门后 App 级不可达：记录区不再由本地镜像绘制；几何由部件级判据覆盖"]
 fn the_record_geometry_agrees_with_the_reference_on_the_fixture_chain() {
     let argv = vec![
         env!("CARGO_BIN_EXE_cellrix-cli").to_string(),
@@ -57,6 +54,7 @@ fn the_record_geometry_agrees_with_the_reference_on_the_fixture_chain() {
     let env = vec![
         ("TERM".to_string(), "xterm-256color".to_string()),
         ("CELLRIX_DEBUG_CHAT".to_string(), "1".to_string()),
+        ("MOCK_CONVERSATION".to_string(), "1".to_string()),
         /* 400 字的长回答 ⇒ 必然折行，判据 3（>1 行）才有意义。 */
         ("MOCK_LONG".to_string(), "1".to_string()),
     ];

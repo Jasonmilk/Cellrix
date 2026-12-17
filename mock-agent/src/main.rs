@@ -459,13 +459,23 @@ fn make_snapshot() -> SemanticSnapshot {
      * ⇒ 状态栏的 `[src:…]` 会把它报成 **live**（而它明明是本仓夹具）。
      * 那一格（`[src:`）属状态栏**必活类**，读错就等于"在跑哪条链"只能靠推断——
      * 这正是本季两次假绿的来源。live-agent 的回落快照早就自报了，这里补齐。 */
-    serde_json::from_value::<SemanticSnapshot>(serde_json::json!({
+    let mut v = serde_json::json!({
         "epoch_time": snap.epoch_time(),
         "status": snap.status(),
         "metrics": { "fixture": true },
         "semantic_tree": serde_json::to_value(snap.semantic_tree()).unwrap_or_default(),
-    }))
-    .unwrap_or(snap)
+    });
+    if std::env::var("MOCK_CONVERSATION").is_ok() {
+        v["conversation"] = serde_json::json!({
+            "entries": [
+                {"seq": 1, "role": "driver", "text": "hi"},
+                {"seq": 2, "role": "helix", "text": "L".repeat(400) + " "},
+            ],
+            "as_of_seq": 2,
+            "has_more": false,
+        });
+    }
+    serde_json::from_value::<SemanticSnapshot>(v).unwrap_or(snap)
 }
 
 fn handle_action(action: ActionRequest) -> ActionResponse {
