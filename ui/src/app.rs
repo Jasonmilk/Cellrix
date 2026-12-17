@@ -1064,7 +1064,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                 );
                                 match scroll {
                                     Some("scroll_back") => {
-                                        let n = self.state.chat_history().len();
+                                        let n = crate::presentation::conversation_from_projection(self.state.snapshot()).len();
                                         let next = (self.chat_scroll + Self::CHAT_SCROLL_STEP).min(n);
                                         if next == self.chat_scroll {
                                             crate::app::writers::set_last_response(
@@ -1353,7 +1353,8 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                 .state
                 .snapshot()
                 .map(|s| {
-                    view_identity_full(s, w, h, self.state.chat_history(), self.thinking_chunks)
+                    let chat = crate::presentation::conversation_from_projection(Some(s));
+                    view_identity_full(s, w, h, &chat, self.thinking_chunks)
                 })
                 .unwrap_or(0);
             /* 分类（v3 补丁·修正 1）：`grid_hash` **只用于过滤重复的 Snapshot**；

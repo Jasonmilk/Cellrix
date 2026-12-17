@@ -57,7 +57,7 @@ fn fact_read_hits(src: &str) -> Vec<usize> {
 /// （事件进来时写镜像本身是合法的）。所以用**不得增长**的棘轮：直读行数只能往下走。
 /// 谁把绘制路径换回直读 ⇒ 多一行 ⇒ 红；谁清掉一条 ⇒ 也必须把基线调低（否则红）。
 const APP_BASELINE: &[(&str, usize)] = &[
-    ("state.chat_history()", 4),
+    ("state.chat_history()", 2),
     ("state.last_response()", 2),
     ("state.prove_track()", 6),
     ("state.error()", 2),

@@ -2065,3 +2065,21 @@ fn projected_conversation_clears_the_chat_unprojected_mark() {
     app.state.set_snapshot_inner(Some(with));
     assert!(!app.unprojected_marks().contains(&"[chat:unprojected]"));
 }
+
+#[test]
+fn projected_conversation_is_part_of_view_identity() {
+    let s: SemanticSnapshot = serde_json::from_value(serde_json::json!({
+        "status": "active",
+        "conversation": {
+            "entries": [{"seq": 1, "role": "driver", "text": "hello"}],
+            "as_of_seq": 1,
+            "has_more": false
+        }
+    }))
+    .unwrap();
+    let chat = crate::presentation::conversation_from_projection(Some(&s));
+    assert_eq!(chat.len(), 1);
+    let without = view_identity(&s, 80, 24);
+    let with = super::view_identity_full(&s, 80, 24, &chat, 0);
+    assert_ne!(without, with, "投影对话进入渲染 ⇒ 必须进入视图身份");
+}
