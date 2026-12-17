@@ -1,6 +1,6 @@
 # Helix-Mind 落地之后：Cellrix 侧待办清单（防腐笔记 · 2026-12-13）
 
-> **2026-12-17 晚追加**：2.1 已实跑通过；2.4 已解除 ignore（`chat_geometry_agrees_in_the_fixture`，`MOCK_CONVERSATION=1` 提供协议级 conversation；commit `bca3479`，CI #567 success）。**2.2 也已改写并通过**：`chat_reaches_the_browser_face` 改测 `GET /api/state` 与 TUI 读取同一快照的 `conversation`（同名两条标记），`cargo test --all-features --test chat_reaches_the_browser_face` 1 passed / 0 ignored；旧 `/chat` + `--serve-port` 判据作废；CI #570 success（并已撤旧的 `s1_is_labelled_a_temporary_bridge.rs`）。2.5 待办；3.2–3.4 已随 12-17 改写完成（`--serve-port` / `s1_is_labelled_a_temporary_bridge.rs` 已无源、已删）；4 待办。
+> **2026-12-17 晚追加**：2.1 已实跑通过；2.4 已解除 ignore（`chat_geometry_agrees_in_the_fixture`，`MOCK_CONVERSATION=1` 提供协议级 conversation；commit `bca3479`，CI #567 success）。**2.2 也已改写并通过**：`chat_reaches_the_browser_face` 改测 `GET /api/state` 与 TUI 读取同一快照的 `conversation`（同名两条标记），`cargo test --all-features --test chat_reaches_the_browser_face` 1 passed / 0 ignored；旧 `/chat` + `--serve-port` 判据作废；CI #570 success（并已撤旧的 `s1_is_labelled_a_temporary_bridge.rs`）。2.5 **已由 2026-12-15 的部件级判据覆盖**（`thinking_max_rows_is_a_widget_rule.rs`，本轮实跑 1 passed；`expanded_thinking_is_capped`、`think_summary_cap_comes_from_the_setting` 同跑通）——不再欠账；3.2–3.4 已随 12-17 改写完成（`--serve-port` / `s1_is_labelled_a_temporary_bridge.rs` 已无源、已删）；**4 仍待办**（`APP_BASELINE` 未降：`unprojected_marks` 等仍需本地镜像来检测“本地有、投影无”，真正删镜像前不能硬降）。
 
 > **2026-12-16 更新**：触发条件已发生；owner 已确认写方 **A**（Mind 写内容，anaphase 原样转运）。
 > 0.1 / 0.2 / 0.3 与 1.1 已落：字段不是下表旧草案的 `Option<Vec<ChatEntry>>`，而是
