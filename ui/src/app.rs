@@ -784,6 +784,10 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                         Some(AgentEvent::Snapshot(snap)) => {
                             crate::app::writers::set_snapshot(&mut self.state, Some(snap.clone()));
                             crate::app::writers::set_error(&mut self.state, None);
+                            /* Snapshot 也是"对端活着"的证据：anaphase 每秒推快照，但 CIB19
+                             * Heartbeat 是独立事件；只认 Heartbeat 会让 40s 后每条快照都
+                             * 触发一次 timeout（实测 2026-12-18 空闲 40s 后每 1s 刷报错）。 */
+                            crate::app::writers::set_last_heartbeat(&mut self.state, Instant::now());
 
                             // 焦点契约（2026-12-03）：唯一决议入口在
                             // `writers::apply_snapshot_focus`。收口前这里只把自身
