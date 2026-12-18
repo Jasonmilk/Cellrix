@@ -1030,12 +1030,9 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                 if key.code == crossterm::event::KeyCode::Enter
                                     && self.focus_domain == FocusDomain::Sidebar
                                 {
-                                    if let Some(i) = self.session_sel {
-                                        InputHandler::send_resume_session(
-                                            &mut self.transport, &self.req_map, i,
-                                        )
-                                        .await;
-                                    }
+                                    if let Some(i) = self.session_sel { if let Some(id) = self.state.session_id_at(i) {
+                                        InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await;
+                                    } }
                                     handled = true;
                                 }
                                 if key.code == crossterm::event::KeyCode::Esc && self.status_detail {
@@ -1056,11 +1053,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                 {
                                     let n = self.session_count();
                                     let cur = self.session_sel.unwrap_or(0);
-                                    self.session_sel = Some(if key.code == crossterm::event::KeyCode::Down {
-                                        (cur + 1).min(n - 1)
-                                    } else {
-                                        cur.saturating_sub(1)
-                                    });
+                                    self.session_sel = Some(if key.code == crossterm::event::KeyCode::Down { if self.session_sel.is_none() { 0 } else { (cur + 1).min(n - 1) } } else { cur.saturating_sub(1) });
                                     handled = true;
                                 }
                                 let scroll = self.keymap_data.action_for(
@@ -1110,7 +1103,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                                 Some("session_next") => (cur + 1).min(n - 1),
                                                 _ => cur.saturating_sub(1),
                                             };
-                                            self.session_sel = Some(next);
+                                            self.session_sel = Some(if self.session_sel.is_none() && matches!(scroll, Some("session_next")) { 0 } else { next });
                                         }
                                         handled = true;
                                     }
@@ -1118,11 +1111,9 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                         if std::env::var("CELLRIX_KEY_TRACE").is_ok() {
                                             eprintln!("[key] session_resume sel={:?}", self.session_sel);
                                         }
-                                        if let Some(idx) = self.session_sel {
-                                            InputHandler::send_resume_session(
-                                                &mut self.transport, &self.req_map, idx,
-                                            ).await;
-                                        } else {
+                                        if let Some(idx) = self.session_sel { if let Some(id) = self.state.session_id_at(idx) {
+                                            InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await;
+                                        } } else {
                                             crate::app::writers::set_last_response(
                                                 &mut self.state,
                                                 Some("[session: 先用 alt+j/k 选一段]".to_string()),
@@ -1290,11 +1281,9 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                                     t.elapsed() < std::time::Duration::from_millis(400)
                                                         && c == mouse.column && r == mouse.row
                                                 }).unwrap_or(false);
-                                                if dbl {
-                                                    InputHandler::send_resume_session(
-                                                        &mut self.transport, &self.req_map, i,
-                                                    ).await;
-                                                }
+                                                if dbl { if let Some(id) = self.state.session_id_at(i) {
+                                                    InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await;
+                                                } }
                                                 self.last_click = Some((std::time::Instant::now(), mouse.column, mouse.row));
                                             }
                                         }

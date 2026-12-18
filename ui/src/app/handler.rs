@@ -687,15 +687,15 @@ impl InputHandler {
         }
     }
 
-    /// **继续某段会话**：把选中序号发给桥（桥负责映射到 job_id）。
+    /// **选一段经历继续**（或空 id = 新会话）：发送稳定的 conversation_id，不发送易漂移的序号。
     pub async fn send_resume_session(
         transport: &mut Box<dyn CapTransport>,
         req_map: &Arc<Mutex<HashMap<String, oneshot::Sender<ActionResponse>>>>,
-        index: usize,
+        conversation_id: &str,
     ) {
         let req = ActionRequest {
             action_id: "resume_session".into(),
-            parameters: serde_json::json!({ "index": index }),
+            parameters: serde_json::json!({ "conversation_id": conversation_id }),
             view_hash: None,
         };
         let r = Self::send_action_request(transport, req_map, req).await;

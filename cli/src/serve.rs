@@ -246,7 +246,7 @@ fn api_state(
 }
 
 fn page(refresh_ms: u64) -> String {
-    /* **原生 Web 前端骨架**（2026-12-16 · I.84）：时间轴（对话未进投影时明说）+ 过程行（可折叠/展开）+ 状态行
+    let mut html = /* **原生 Web 前端骨架**（2026-12-16 · I.84）：时间轴（对话未进投影时明说）+ 过程行（可折叠/展开）+ 状态行
      * + 输入框（只读态：动作面未开）。数据全来自 `/api/state`；不前端自算、不模拟 TUI 字符帧。 */
     format!(r#"<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Cellrix · 界面（半成品）</title>
@@ -311,7 +311,19 @@ async function sendAction(){{
 document.getElementById('send').addEventListener('click',sendAction);
 document.getElementById('inp').addEventListener('keydown',e=>{{if(e.key==='Enter') sendAction();}});
 tick(); setInterval(tick,{refresh_ms});
-</script>"#)
+</script>"#);
+    // Step 1 (2026-12-18): Web shares the same sessions node/action; selection
+    // is the stable conversation_id, empty id = new experience.
+    html = html.replace("<main><div id=st", "<main><div style=\"margin-bottom:8px\"><select id=exp onchange=\"chooseExp(this.value)\" style=\"background:#0e141c;color:#cfe3ff;border:1px solid #1f2a37;border-radius:6px;padding:6px 8px\"><option value=\"\">＋ 新会话</option></select></div><div id=st");
+    html = html.replace("let lastKey='', openSet=new Set();", "let lastKey='', openSet=new Set(), lastExp='';");
+    html = html.replace("async function tick(){", r#"async function chooseExp(cid){
+ try{ const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'resume_session',parameters:{conversation_id:cid}})}); const j=await r.json(); const n=document.getElementById('note'); if(n) n.textContent=j.ok?('已切换经历'+(cid?'':'：新会话')):('切换失败：'+(j.error||'?')); if(j.ok){lastKey=''; lastExp=''; tick();} }catch(e){ const n=document.getElementById('note'); if(n) n.textContent='切换失败：'+String(e); }
+}
+async function tick(){");
+    html = html.replace("if(raw===lastKey) return; lastKey=raw; const v=JSON.parse(raw);", r#"if(raw===lastKey) return; lastKey=raw; const v=JSON.parse(raw);
+  const sn=v.nodes.find(n=>n.id==='sessions'); const sel=document.getElementById('exp');
+  if(sel){ const ek=sn?JSON.stringify(sn.content):''; if(ek!==lastExp){ lastExp=ek; sel.style.display=sn?'':'none'; if(sn){ const ids=sn.content.conversation_ids||[]; const labels=sn.content.branches||[]; sel.innerHTML=labels.map((t,i)=>'<option value="'+escapeHtml(ids[i]||'')+'">'+escapeHtml(t)+'</option>').join(''); } } }"#);
+    html
 }
 
 async fn handle(
