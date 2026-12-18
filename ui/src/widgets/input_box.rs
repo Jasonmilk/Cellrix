@@ -342,7 +342,7 @@ impl<'a> Widget for InputBoxWidget<'a> {
             /* 长消息**折行**（默认会按列硬截断 ⇒ 读不到后半句）。记录区自己折，不动数据。 */
             let visible_end = total_lines.saturating_sub(scroll);
             let visible_start = visible_end.saturating_sub(record_area.height as usize);
-            let visible: Vec<_> = lines[visible_start..visible_end].to_vec();
+            let visible: Vec<_> = lines.get(visible_start..visible_end).unwrap_or(&[]).to_vec();
             Paragraph::new(Text::from(visible)).style(style).render(record_area, buf);
             if total_lines > record_area.height as usize {
                 let track = record_area.height as usize;
