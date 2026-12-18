@@ -1116,7 +1116,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                         } } else {
                                             crate::app::writers::set_last_response(
                                                 &mut self.state,
-                                                Some("[session: 先用 alt+j/k 选一段]".to_string()),
+                                                Some("[session: 先用 ↑↓ 或 alt+j/k 选一段]".to_string()),
                                             );
                                         }
                                         handled = true;
@@ -1288,6 +1288,14 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                                 self.last_click = Some((std::time::Instant::now(), mouse.column, mouse.row));
                                             }
                                         }
+                                    }
+                                }
+                            }
+                            if matches!(mouse.kind, crossterm::event::MouseEventKind::ScrollUp | crossterm::event::MouseEventKind::ScrollDown) {
+                                if let Some(r) = self.renderer.sessions_rect() {
+                                    if mouse.column >= r.x && mouse.column < r.x + r.width && mouse.row >= r.y && mouse.row < r.y + r.height {
+                                        let n = self.session_count();
+                                        if n > 0 { let cur = self.session_sel.unwrap_or(0); let next = if matches!(mouse.kind, crossterm::event::MouseEventKind::ScrollDown) { if self.session_sel.is_none() { 0 } else { (cur + 1).min(n - 1) } } else { cur.saturating_sub(1) }; self.session_sel = Some(next); self.focus_domain = FocusDomain::Sidebar; }
                                     }
                                 }
                             }
@@ -1666,7 +1674,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                 }
                 if self.session_count() > 0 {
                     status_spans.push(ratatui::text::Span::styled(
-                        "[会话: 点击行 或 alt+j/k 选 · alt+Enter 继续] ",
+                        "[会话: 点击或 ↑↓/alt+j/k 选 · Enter 继续] ",
                         ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(150, 150, 150)),
                     ));
                 }
