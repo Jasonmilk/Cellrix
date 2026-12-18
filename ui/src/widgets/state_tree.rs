@@ -7,12 +7,14 @@ use crate::widgets::WidgetContext;
 pub struct StateTreeWidget<'a> {
     node: &'a SemanticNode,
     ctx: &'a WidgetContext<'a>,
+    scroll: usize,
 }
 
 impl<'a> StateTreeWidget<'a> {
     pub fn new(node: &'a SemanticNode, ctx: &'a WidgetContext<'a>) -> Self {
-        Self { node, ctx }
+        Self { node, ctx, scroll: 0 }
     }
+    pub fn scroll(mut self, lines: usize) -> Self { self.scroll = lines; self }
 }
 
 impl<'a> Widget for StateTreeWidget<'a> {
@@ -46,7 +48,8 @@ impl<'a> Widget for StateTreeWidget<'a> {
             
         let para = Paragraph::new(Text::from(content))
             .block(block)
-            .style(self.ctx.theme.style_default());
+            .style(self.ctx.theme.style_default())
+            .scroll((self.scroll as u16, 0));
         para.render(area, buf);
     }
 }

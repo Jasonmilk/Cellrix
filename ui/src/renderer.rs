@@ -52,6 +52,8 @@ pub struct Renderer {
     pub process_collapsed: bool,
     /// 侧栏会话列表的选中行（0-based）。**视图状态**：只影响画哪个 `▶`。
     pub session_sel: Option<usize>,
+    /// How many session rows are scrolled out of view (derived from selection this frame).
+    pub sessions_scroll: usize,
     last_rect: std::collections::HashMap<String, (u16, u16, u16, u16)>,
     prev_cells: Vec<ratatui::buffer::Cell>,
     prev_area: (u16, u16),
@@ -82,6 +84,7 @@ impl Renderer {
             process_scroll: 0,
             process_collapsed: true,
             session_sel: None,
+            sessions_scroll: 0,
             last_rect: std::collections::HashMap::new(),
             prev_cells: Vec::new(),
             prev_area: (0, 0),
@@ -222,7 +225,7 @@ impl Renderer {
                     let hash = Self::node_content_hash(node);
                     let geometry_same = self.last_rect.get(active_node_id) == Some(&rect_now);
                     let content_same = self.last_node_hash.get(active_node_id) == Some(&hash);
-                    if prev_ok && geometry_same && content_same {
+                    if prev_ok && geometry_same && content_same && active_node_id != "sessions" {
                         Self::copy_region_from_prev(
                             buffer,
                             &self.prev_cells,
@@ -253,14 +256,18 @@ impl Renderer {
                     }
                     match node.node_type() {
                         NodeType::StateTree => {
-                            let widget = StateTreeWidget::new(node, &ctx);
+                            let inner = area.height.saturating_sub(2) as usize;
+                            let mut session_scroll = 0usize;
+                            if active_node_id == "sessions" { if let Some(sel) = self.session_sel { let total = node.content().get("branches").and_then(|b| b.as_array()).map(|a| a.len()).unwrap_or(0); if inner > 0 && sel >= inner { session_scroll = (sel + 1 - inner).min(total.saturating_sub(inner)); } } self.sessions_scroll = session_scroll; }
+                            let widget = StateTreeWidget::new(node, &ctx).scroll(session_scroll);
                             Widget::render(widget, area, buffer);
                             /* **选中行 ▶**（2026-12-11）：画在渲染之后，否则被覆盖。
                              * 没有标记时，"我选了哪条"在列表里没有答案。 */
                             if active_node_id == "sessions" {
                                 if let Some(sel) = self.session_sel {
-                                    let y = area.y.saturating_add(1).saturating_add(sel as u16);
-                                    if y + 1 < area.y + area.height {
+                                    let rel = sel.saturating_sub(session_scroll);
+                                    let y = area.y.saturating_add(1).saturating_add(rel as u16);
+                                    if rel < inner {
                                         /* **整行反色**（2026-12-11 · F4）：只画 `▶` 时"选中了哪行"
                                          * 要盯着看才发现；整行背景让它在余光里可见。 */
                                         buffer.set_string(area.x + 1, y, "▶", ratatui::style::Style::default());

@@ -1271,7 +1271,8 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                             if mouse.kind == crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left) {
                                 if let Some(id) = self.renderer.hit_test(mouse.column, mouse.row) {
                                     if id == "sessions" {
-                                        if let Some(i) = self.renderer.row_index_in_node("sessions", mouse.row) {
+                                        if let Some(i0) = self.renderer.row_index_in_node("sessions", mouse.row) {
+                                            let i = i0 + self.renderer.sessions_scroll;
                                             let n = self.session_count();
                                             if n > 0 && i < n {
                                                 self.session_sel = Some(i);
