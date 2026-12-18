@@ -118,26 +118,13 @@ impl<'a> Widget for InputBoxWidget<'a> {
         let record_rows = inner_h.saturating_sub(tail_rows).max(1);
 
         let mut lines: Vec<ratatui::text::Line> = Vec::new();
-        /* 记录比可见行多时**说出丢了多少**（"跳过必须被计数"，不静默截断）。 */
-        /* 窗口 = 从"底 − scroll"往上取 `second` 条；`older` 只报**还看不见**的条数。 */
-        // **夹紧**：窗口高度变化时旧偏移可能超过可滚量 ⇒ 会露出空白记录区。显示层夹紧，不改状态。
-        let mut scroll = self.chat.scroll.min(self.chat.history.len().saturating_sub(record_rows));
-        /* 刚发出的一句（末条是"你"）⇒ **贴底**：否则用户在自己翻着旧记录时发话，
-         * 看不到自己的消息，也看不到回复（对话式界面的通行行为）。只影响显示，不改偏移状态。 */
-        if matches!(self.chat.history.last().map(|e| e.who), Some(crate::app::state::ChatWho::Driver)) {
-            scroll = 0;
-        }
-        /* `input_only`：本槽只负责输入行；历史由 `conversation` 槽的专用渲染负责。 */
-        let end = if self.chat.input_only { 0 } else { self.chat.history.len().saturating_sub(scroll) };
-        let older = end.saturating_sub(record_rows);
-        let mut second = record_rows;
-        if older > 0 {
-            lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
-                format!("… 更早 {older} 条未显示（PgUp/PgDn 翻）"),
-                self.ctx.theme.style_secondary(),
-            )));
-            second = record_rows.saturating_sub(1);
-        }
+        /* 滚动以「行」为单位（对齐 ChatUiState.scroll 的契约）：长消息折行后也读得到。
+         * 先构造全部历史，再按 record_rows 取窗口；不再用「只取 N 条消息」假滚动。 */
+        let force_bottom = matches!(self.chat.history.last().map(|e| e.who), Some(crate::app::state::ChatWho::Driver));
+        let mut tail: Vec<_> = if self.chat.input_only { Vec::new() } else { self.chat.history.iter().rev().collect() };
+        tail.dedup_by(|a, b| {
+            a.who == crate::app::state::ChatWho::Helix && b.who == a.who && a.text() == b.text()
+        });
         /* 相邻的两条**同文回复**只画一条（2026-12-06）。原因是结构性的：事件流与动作响应走两条通道，
          * 谁先到不确定 —— 回复先到则"流式草稿"变成第二条；流式先到则同一段正文被追加两遍。
          *
@@ -146,13 +133,9 @@ impl<'a> Widget for InputBoxWidget<'a> {
          * 所以这里不是"唯一的防线"，而是**顺序不利时**的第二道：事件流的副本晚到 ⇒ 两条并存 ⇒ 靠文本比对压掉。
          * **真正的修法仍是共同 id**（未做，具名）：只有身份能回答"这两条是不是同一句"，
          * 文本比对在两种情况下会误伤 —— 用户真的连发两次同样的话；以及两句话恰好内容相同。 */
-        let mut tail: Vec<_> = self.chat.history.iter().take(end).rev().take(second).collect();
-        tail.dedup_by(|a, b| {
-            a.who == crate::app::state::ChatWho::Helix && b.who == a.who && a.text() == b.text()
-        });
         let last_helix_pos = tail.iter().position(|e| e.who == crate::app::state::ChatWho::Helix);
         /* ── 对账口（2026-12-11 · 附录 I.6）：装配侧几何 vs `msg_geometry` 参照物 ──
-         * 记录区从这一行开始（上面的「更早 N 条」提示不属于任何一条消息）⇒ 起始行以它为基点。
+         * 记录区从这一行开始 ⇒ 起始行以它为基点。
          * 参照物**独立**实现（不调用 `wrap_with_indent`），否则两边同错也算"一致"。 */
         let record_base = lines.len() as u16;
         let mut assembled_geom: Vec<(usize, u16, u16)> = Vec::new();
@@ -280,6 +263,10 @@ impl<'a> Widget for InputBoxWidget<'a> {
             assembled_geom.push((pos, start_row, lines.len() as u16 - record_base - start_row));
             let _ = first;
         }
+        let total_lines = lines.len();
+        let max_scroll = total_lines.saturating_sub(record_rows);
+        if !self.chat.input_only { if let Some(cell) = self.chat.scroll_max { cell.set(max_scroll); } }
+        let scroll = if force_bottom { 0 } else { self.chat.scroll.min(max_scroll) };
 
         /* **对账一帧一次**（`CELLRIX_DEBUG_CHAT=1` 才打）：AGREE / SKIP / MISMATCH 三态都打，
          * 因为"没打这一行"不能被读成绿。标记全 ASCII（终端字节流里禁搜宽字符）。 */
@@ -353,7 +340,21 @@ impl<'a> Widget for InputBoxWidget<'a> {
                 );
             }
             /* 长消息**折行**（默认会按列硬截断 ⇒ 读不到后半句）。记录区自己折，不动数据。 */
-            Paragraph::new(Text::from(lines)).style(style).render(record_area, buf);
+            let visible_end = total_lines.saturating_sub(scroll);
+            let visible_start = visible_end.saturating_sub(record_area.height as usize);
+            let visible: Vec<_> = lines[visible_start..visible_end].to_vec();
+            Paragraph::new(Text::from(visible)).style(style).render(record_area, buf);
+            if total_lines > record_area.height as usize {
+                let track = record_area.height as usize;
+                let thumb = ((track * track) / total_lines).max(1).min(track);
+                let span = track.saturating_sub(thumb);
+                let pos = if max_scroll == 0 { 0 } else { scroll * span / max_scroll };
+                let x = area.x + area.width.saturating_sub(1);
+                for i in 0..track {
+                    let c = buf.get_mut(x, record_area.y + i as u16);
+                    if i >= pos && i < pos + thumb { c.set_symbol("█"); c.set_fg(ratatui::style::Color::Rgb(130, 170, 230)); } else { c.set_symbol("│"); c.set_fg(ratatui::style::Color::Rgb(55, 75, 100)); }
+                }
+            }
             let pinned: Vec<_> = status_line.into_iter().rev().chain(input_line).collect();
             let pinned_area = if tail_rows == 3 {
                 ratatui::layout::Rect { y: tail_area.y + 1, height: 2, ..tail_area }

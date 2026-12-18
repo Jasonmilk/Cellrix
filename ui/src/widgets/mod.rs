@@ -149,6 +149,8 @@ pub struct ChatUiState<'a> {
     pub input_active: bool,
     /// 记录向上翻了多少行（0 = 贴底）。**视图参数**，由 App 持有，不进 `AppState`。
     pub scroll: usize,
+    /// 最近一次绘制测得的最大可滚动行数（App 用来把 scroll 夹在真实内容内；测试传 None）。
+    pub scroll_max: Option<&'a std::cell::Cell<usize>>,
     /// **思考行摘要**（2026-12-10 · 参照 DSH 的折叠思考行）：
     /// 折叠态只显示**最新一行**（不是首行），dim 色、`Think` 前缀，让用户知道"这是推理，不是答案"。
     /// 空 ⇒ 不占行（没有思考就不画）。

@@ -67,7 +67,7 @@ fn per_frame_cost_at_several_history_sizes() {
             buffer: "",
             last_response: None,
             input_active: true,
-            scroll: 0,
+            scroll: 0, scroll_max: None,
             thinking: "",
             thinking_expanded: false,
             thinking_scroll: 0,
@@ -120,7 +120,7 @@ fn per_frame_cost_at_several_history_sizes() {
             buffer: "",
             last_response: None,
             input_active: true,
-            scroll: 0,
+            scroll: 0, scroll_max: None,
             thinking: "",
             thinking_expanded: false,
             thinking_scroll: 0,
@@ -151,7 +151,7 @@ fn per_frame_cost_at_several_history_sizes() {
 
         /* **滚到最旧一端**（2026-12-12）：窗口必须仍然只装配可见的那几条。 */
         if n_msgs >= 200 {
-            let scrolled = ChatUiState { scroll: n_msgs.saturating_sub(24), ..chat };
+            let scrolled = ChatUiState { scroll: n_msgs.saturating_sub(24), scroll_max: None, ..chat };
             let ctx2 = WidgetContext { chat: Some(&scrolled), ..ctx };
             let t2 = std::time::Instant::now();
             for _ in 0..200 {

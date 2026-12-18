@@ -11,7 +11,7 @@ fn render(entry: ChatEntry) -> String {
     let history = vec![entry];
     let chat = ChatUiState {
         unprojected: &[],
-        history: &history, buffer: "", last_response: None, input_active: false, scroll: 0,
+        history: &history, buffer: "", last_response: None, input_active: false, scroll: 0, scroll_max: None,
         thinking: "", thinking_expanded: false, thinking_scroll: 0, thinking_max_rows: 6, think_summary_chars: 96,
         input_only: false, fold_completed_turns: true,
     };

@@ -59,7 +59,7 @@ fn rows_with_fold(fold: bool, expanded: bool) -> usize {
         buffer: "",
         last_response: None,
         input_active: false,
-        scroll: 0,
+        scroll: 0, scroll_max: None,
         thinking: "",
         thinking_expanded: expanded,
         thinking_scroll: 0,

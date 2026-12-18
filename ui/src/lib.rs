@@ -42,7 +42,7 @@ pub use cellrix_layout::FocusManager;
 /// 「一个核心、两个绘制者」不再是口号：TUI 与 WebUI 的每一格（字符 + 颜色）逐格相同。
 fn widget_chat<'a>(history: &'a [app::state::ChatEntry], marks: &'a [&'a str]) -> widgets::ChatUiState<'a> {
     widgets::ChatUiState {
-        history, unprojected: marks, buffer: "", last_response: None, input_active: false, scroll: 0,
+        history, unprojected: marks, buffer: "", last_response: None, input_active: false, scroll: 0, scroll_max: None,
         thinking: "", thinking_expanded: false, thinking_scroll: 0, thinking_max_rows: 6, think_summary_chars: 96,
         input_only: false, fold_completed_turns: true,
     }

@@ -43,7 +43,7 @@ fn render_with_cap(summary_chars: u16) -> String {
         buffer: "",
         last_response: None,
         input_active: false,
-        scroll: 0,
+        scroll: 0, scroll_max: None,
         thinking: "",
         thinking_expanded: false,
         thinking_scroll: 0,

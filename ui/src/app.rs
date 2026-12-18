@@ -1022,6 +1022,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                 if key.code == crossterm::event::KeyCode::Enter
                                     && !self.state.input_buffer().trim().is_empty()
                                 {
+                                    self.chat_scroll = 0;
                                     self.lifecycles.begin_turn();
                                     self.thinking_tail.clear();
                                     self.thinking_chunks = 0;
@@ -1039,7 +1040,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                     && self.focus_domain == FocusDomain::Sidebar
                                 {
                                     if let Some(i) = self.session_sel { if let Some(id) = self.state.session_id_at(i) {
-                                        InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input();
+                                        InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input(); self.chat_scroll = 0;
                                     } }
                                     handled = true;
                                 }
@@ -1069,15 +1070,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                 );
                                 match scroll {
                                     Some("scroll_back") => {
-                                        let n = crate::presentation::conversation_from_projection(self.state.snapshot()).len();
-                                        let next = (self.chat_scroll + Self::CHAT_SCROLL_STEP).min(n);
-                                        if next == self.chat_scroll {
-                                            crate::app::writers::set_last_response(
-                                                &mut self.state,
-                                                Some("[chat:earliest] 已到最早".to_string()),
-                                            );
-                                        }
-                                        self.chat_scroll = next;
+                                        self.chat_scroll = self.chat_scroll.saturating_add(Self::CHAT_SCROLL_STEP);
                                         handled = true;
                                     }
                                     Some("toggle_status_detail") => {
@@ -1120,7 +1113,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                             eprintln!("[key] session_resume sel={:?}", self.session_sel);
                                         }
                                         if let Some(idx) = self.session_sel { if let Some(id) = self.state.session_id_at(idx) {
-                                            InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input();
+                                            InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input(); self.chat_scroll = 0;
                                         } } else {
                                             crate::app::writers::set_last_response(
                                                 &mut self.state,
@@ -1291,7 +1284,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                                         && c == mouse.column && r == mouse.row
                                                 }).unwrap_or(false);
                                                 if dbl { if let Some(id) = self.state.session_id_at(i) {
-                                                    InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input();
+                                                    InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input(); self.chat_scroll = 0;
                                                 } }
                                                 self.last_click = Some((std::time::Instant::now(), mouse.column, mouse.row));
                                             }
@@ -1300,11 +1293,16 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                 }
                             }
                             if matches!(mouse.kind, crossterm::event::MouseEventKind::ScrollUp | crossterm::event::MouseEventKind::ScrollDown) {
+                                let mut consumed = false;
                                 if let Some(r) = self.renderer.sessions_rect() {
                                     if mouse.column >= r.x && mouse.column < r.x + r.width && mouse.row >= r.y && mouse.row < r.y + r.height {
                                         let n = self.session_count();
                                         if n > 0 { let cur = self.session_sel.unwrap_or(0); let next = if matches!(mouse.kind, crossterm::event::MouseEventKind::ScrollDown) { if self.session_sel.is_none() { 0 } else { (cur + 1).min(n - 1) } } else { cur.saturating_sub(1) }; self.session_sel = Some(next); self.focus_domain = FocusDomain::Sidebar; }
+                                        consumed = true;
                                     }
+                                }
+                                if !consumed && self.renderer.hit_test(mouse.column, mouse.row).as_deref() == Some("history") {
+                                    if matches!(mouse.kind, crossterm::event::MouseEventKind::ScrollUp) { self.chat_scroll = self.chat_scroll + 1; } else { self.chat_scroll = self.chat_scroll.saturating_sub(1); }
                                 }
                             }
                             input_dirty = input_event_needs_draw(&crossterm::event::Event::Mouse(mouse));
@@ -1484,6 +1482,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                     let marks = self.unprojected_marks();
                     let projected_history =
                         crate::presentation::conversation_from_projection(self.state.snapshot());
+                    let chat_scroll_max = std::cell::Cell::new(0usize);
                     let chat_state = crate::widgets::ChatUiState {
                         unprojected: &marks,
                         thinking: crate::presentation::thinking_from_projection(self.state.snapshot()),
@@ -1500,6 +1499,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                         last_response: crate::presentation::last_response_from_projection(self.state.snapshot()),
                         input_active: self.state.chat_focused(),
                         scroll: self.chat_scroll,
+                        scroll_max: Some(&chat_scroll_max),
                     };
                     /* **断点适配**（2026-12-10 · 附录 Q）：同一份 grid，按当前宽高**去掉该档不出现的行**。
                      * 不写第二套布局；被去掉的 zone 由状态栏报数（隐藏可数）。 */
@@ -1584,6 +1584,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                         },
                         Err(e) => crate::app::writers::set_error(&mut self.state, Some(format!("Layout render error: {}", e))),
                     }
+                    self.chat_scroll = self.chat_scroll.min(chat_scroll_max.get());
                 } else if let Some(err) = crate::presentation::error_from_projection(self.state.snapshot()) {
                     let block = ratatui::widgets::Block::default()
                         .borders(ratatui::widgets::Borders::ALL)

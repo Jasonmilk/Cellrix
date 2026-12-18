@@ -225,7 +225,7 @@ impl Renderer {
                     let hash = Self::node_content_hash(node);
                     let geometry_same = self.last_rect.get(active_node_id) == Some(&rect_now);
                     let content_same = self.last_node_hash.get(active_node_id) == Some(&hash);
-                    if prev_ok && geometry_same && content_same && active_node_id != "sessions" {
+                    if prev_ok && geometry_same && content_same && active_node_id != "sessions" && active_node_id != "history" {
                         Self::copy_region_from_prev(
                             buffer,
                             &self.prev_cells,
@@ -258,7 +258,13 @@ impl Renderer {
                         NodeType::StateTree => {
                             let inner = area.height.saturating_sub(2) as usize;
                             let mut session_scroll = 0usize;
-                            if active_node_id == "sessions" { if let Some(sel) = self.session_sel { let total = node.content().get("branches").and_then(|b| b.as_array()).map(|a| a.len()).unwrap_or(0); if inner > 0 && sel >= inner { session_scroll = (sel + 1 - inner).min(total.saturating_sub(inner)); } } self.sessions_scroll = session_scroll; }
+                            let branches = node.content().get("branches").and_then(|b| b.as_array()).map(|a| a.len()).unwrap_or(0);
+                            let max_scroll = branches.saturating_sub(inner);
+                            if active_node_id == "sessions" {
+                                let mut scroll = self.sessions_scroll.min(max_scroll);
+                                if inner > 0 { if let Some(sel) = self.session_sel { if sel < scroll { scroll = sel; } else if sel >= scroll + inner { scroll = (sel + 1 - inner).min(max_scroll); } } }
+                                self.sessions_scroll = scroll; session_scroll = scroll;
+                            }
                             let widget = StateTreeWidget::new(node, &ctx).scroll(session_scroll);
                             Widget::render(widget, area, buffer);
                             /* **选中行 ▶**（2026-12-11）：画在渲染之后，否则被覆盖。
@@ -278,6 +284,16 @@ impl Renderer {
                                         for x in area.x..area.x + area.width {
                                             buffer.get_mut(x, y).set_bg(bg);
                                         }
+                                    }
+                                }
+                                if branches > inner && inner > 0 {
+                                    let x = area.x + area.width.saturating_sub(1);
+                                    let thumb = ((inner * inner) / branches).max(1).min(inner);
+                                    let span = inner.saturating_sub(thumb);
+                                    let pos = if max_scroll == 0 { 0 } else { session_scroll * span / max_scroll };
+                                    for i in 0..inner {
+                                        let c = buffer.get_mut(x, area.y + 1 + i as u16);
+                                        if i >= pos && i < pos + thumb { c.set_symbol("█"); c.set_fg(ratatui::style::Color::Rgb(130, 170, 230)); } else { c.set_symbol("│"); c.set_fg(ratatui::style::Color::Rgb(55, 75, 100)); }
                                     }
                                 }
                             }
@@ -816,7 +832,7 @@ mod tests {
                 thinking: "", thinking_expanded: false, thinking_scroll: 0, thinking_max_rows: 6, think_summary_chars: 96,
                 input_only: false,
         fold_completed_turns: true,
-                history: &history, buffer: "", last_response: None, input_active: false, scroll: 0 };
+                history: &history, buffer: "", last_response: None, input_active: false, scroll: 0, scroll_max: None,};
         let backend = TestBackend::new(80, 20);
         let mut terminal = Terminal::new(backend).unwrap();
         let focus = FocusManager::default();
@@ -855,7 +871,7 @@ mod tests {
             buffer: "hel",
             last_response: Some("pong"),
             input_active: true,
-            scroll: 0,
+            scroll: 0, scroll_max: None,
         };
 
         let mut renderer = Renderer::new();
@@ -909,7 +925,7 @@ mod tests {
             buffer: "",
             last_response: Some("pong"),
             input_active: false,
-            scroll: 0,
+            scroll: 0, scroll_max: None,
         };
         let mut renderer = Renderer::new();
 
