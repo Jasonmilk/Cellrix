@@ -558,6 +558,14 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
 
 /// **按断点裁剪 manifest 的 grid**（附录 Q）：只去掉"该档不出现"的行，其它原样。
 /// 侧栏会话条数（来自快照节点 `sessions` 的 `branches`；没有 ⇒ 0）。
+    /// Select-experience must hand keyboard focus back to the needs_input action; FocusManager::rebuild
+    /// deliberately preserves a still-valid current focus, so merely clearing focus_user_set is not enough.
+    fn focus_chat_input(&mut self) {
+        let Some(action) = self.state.input_action().map(str::to_string) else { return; };
+        let Some(id) = self.state.snapshot().and_then(|s| s.semantic_tree().iter().find(|n| n.content().get("action_id").and_then(|v| v.as_str()) == Some(action.as_str())).map(|n| n.id().to_string())) else { return; };
+        crate::app::writers::focus_manager_mut(&mut self.state).active_focus_id = Some(id);
+    }
+
     fn session_count(&self) -> usize {
         self.state
             .snapshot()
@@ -1031,7 +1039,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                     && self.focus_domain == FocusDomain::Sidebar
                                 {
                                     if let Some(i) = self.session_sel { if let Some(id) = self.state.session_id_at(i) {
-                                        InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main;
+                                        InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input();
                                     } }
                                     handled = true;
                                 }
@@ -1112,7 +1120,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                             eprintln!("[key] session_resume sel={:?}", self.session_sel);
                                         }
                                         if let Some(idx) = self.session_sel { if let Some(id) = self.state.session_id_at(idx) {
-                                            InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main;
+                                            InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input();
                                         } } else {
                                             crate::app::writers::set_last_response(
                                                 &mut self.state,
@@ -1283,7 +1291,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                                         && c == mouse.column && r == mouse.row
                                                 }).unwrap_or(false);
                                                 if dbl { if let Some(id) = self.state.session_id_at(i) {
-                                                    InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main;
+                                                    InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input();
                                                 } }
                                                 self.last_click = Some((std::time::Instant::now(), mouse.column, mouse.row));
                                             }
