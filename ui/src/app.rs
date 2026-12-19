@@ -1865,8 +1865,8 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                  * 不新增状态、不新增面。此前 `[frame:…]` 只写进 `last_response`，
                  * 而那只在聊天输入区聚焦时才画（`input_box.rs:110-124`）⇒ 屏上看不见。 */
                 if let Some(resp) = self.state.last_response() {
-                    // 状态栏显示任意 `[` 开头的标记（`[frame:…]` 选中框 / `[confirm:…]` 三态）
-                    if resp.starts_with('[') {
+                    // 状态栏显示 `[` 标记或真实失败行（✗）。failure text cannot be hidden just because it is not a bracket.
+                    if resp.starts_with('[') || resp.starts_with('✗') {
                         let head: String = resp.chars().take(28).collect();
                         status_spans.push(ratatui::text::Span::styled(
                             format!("  {head}"),
