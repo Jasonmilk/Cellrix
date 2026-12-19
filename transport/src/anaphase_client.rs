@@ -79,6 +79,7 @@ pub trait AnaphaseClient: Send + Sync {
 
     /// 健康检查
     async fn health_check(&self) -> Result<bool, ClientError>;
+    async fn get_session_turns(&self, root: &str) -> Result<serde_json::Value, ClientError> { let _ = root; Err(ClientError::Other("get_session_turns not implemented".into())) }
 }
 
 // ============================================================================
@@ -574,6 +575,15 @@ impl AnaphaseClient for HttpAnaphaseClient {
             Ok(resp) => Ok(resp.status().is_success()),
             Err(_) => Ok(false),
         }
+    }
+
+    /// Fetch only one conversation's turn slice (GET /v1/sessions?root=...). Used by a
+    /// panel's lazy tree expansion; no other conversations are loaded.
+    async fn get_session_turns(&self, root: &str) -> Result<serde_json::Value, ClientError> {
+        let url = format!("{}/v1/sessions?root={root}", self.base_url);
+        let resp = self.client.get(&url).send().await.map_err(|e| ClientError::ConnectionFailed(e.to_string()))?;
+        if !resp.status().is_success() { return Err(ClientError::ServerError(format!("sessions root {root}: HTTP {}", resp.status()))); }
+        resp.json::<serde_json::Value>().await.map_err(|e| ClientError::ServerError(e.to_string()))
     }
 }
 

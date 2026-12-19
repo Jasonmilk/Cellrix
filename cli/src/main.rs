@@ -615,6 +615,8 @@ enum Command {
         width: u16,
         #[arg(long, default_value = "30", help = "计算布局用的高度（读数里的 h=）")]
         height: u16,
+        #[arg(long, help = "Anaphase HTTP base for lazy session-turn fetch (default: from ANAPHASE_CONFIG cap_http_port)")]
+        anaphase_endpoint: Option<String>,
     },
     /// Test action sending (via connect then send_action)
     Action {
@@ -760,8 +762,8 @@ async fn main() -> anyhow::Result<()> {
             let (manifest, _stream) = transport.connect().await?;
             println!("{:#?}", manifest);
         }
-        Command::Serve { mode, exec, socket, bind, refresh_ms, width, height } => {
-            serve::serve(mode, exec, socket, &bind, refresh_ms, width, height).await?;
+        Command::Serve { mode, exec, socket, bind, refresh_ms, width, height, anaphase_endpoint } => {
+            serve::serve(mode, exec, socket, &bind, refresh_ms, width, height, anaphase_endpoint).await?;
             return Ok(());
         }
         Command::Snapshot { mode, exec, socket, width, height, slice_file, slice_clock, html, intent_stream, agui } => {

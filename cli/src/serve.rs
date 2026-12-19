@@ -312,17 +312,48 @@ document.getElementById('send').addEventListener('click',sendAction);
 document.getElementById('inp').addEventListener('keydown',e=>{{if(e.key==='Enter') sendAction();}});
 tick(); setInterval(tick,{refresh_ms});
 </script>"#);
-    // Step 1 (2026-12-18): Web shares the same sessions node/action; selection
-    // is the stable conversation_id, empty id = new experience.
-    html = html.replace("<main><div id=st", "<main><div style=\"margin-bottom:8px\"><select id=exp onchange=\"chooseExp(this.value)\" style=\"background:#0e141c;color:#cfe3ff;border:1px solid #1f2a37;border-radius:6px;padding:6px 8px\"><option value=\"\">＋ 新会话</option></select></div><div id=st");
-    html = html.replace("let lastKey='', openSet=new Set();", "let lastKey='', openSet=new Set(), lastExp='';");
-    html = html.replace("async function tick(){", r#"async function chooseExp(cid){
- try{ const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'resume_session',parameters:{conversation_id:cid}})}); const j=await r.json(); const n=document.getElementById('note'); if(n) n.textContent=j.ok?('已切换经历'+(cid?'':'：新会话')):('切换失败：'+(j.error||'?')); if(j.ok){lastKey=''; lastExp=''; tick();} }catch(e){ const n=document.getElementById('note'); if(n) n.textContent='切换失败：'+String(e); }
+    // Lazy 经历 tree: /api/state carries roots only. Opening a root fetches only that
+    // root's turn slice; default closed so one conversation cannot drown the others.
+    html = html.replace("</style>", "#sess{width:250px;flex:none;border:1px solid var(--line);border-radius:6px;padding:8px;max-height:80vh;overflow:auto}#body{flex:1;min-width:0}main{display:flex;gap:18px;align-items:flex-start;max-width:1200px}#sess .shead{color:var(--dim);font-size:12px;margin-bottom:6px}#sess details{margin:4px 0}#sess summary{cursor:pointer;color:var(--fg)}#sess .turn{padding:4px 8px;cursor:pointer;border-top:1px solid var(--line);font-size:13px}#sess .turn:hover{background:#132030}#sess .newchat{width:100%;text-align:left;margin:4px 0;color:var(--fg)}#sess .dim{color:var(--dim);font-size:12px}</style>");
+    html = html.replace("<main><div id=st", "<main><aside id=sess></aside><div id=body><div id=st");
+    html = html.replace("</main>", "</div></main>");
+    html = html.replace("let lastKey='', openSet=new Set();", "let lastKey='', openSet=new Set(), treeSig='', turnCache={}, loading={};");
+    html = html.replace("if(raw===lastKey) return; lastKey=raw; const v=JSON.parse(raw);", "const v=JSON.parse(raw); const stable=JSON.stringify([v.status,v.nodes,v.actions,v.messages]); if(stable===lastKey) return; lastKey=stable;\n  renderSessions(v.nodes.find(n=>n.id==='sessions'));");
+    html = html.replace("if(j.ok){ el.value='';", "if(j.ok){ turnCache={}; lastKey=''; el.value='';");
+    html = html.replace("async function tick(){", r##"function loadTurns(root){
+ if(turnCache[root]){ paintTurns(root); return; }
+ if(loading[root]) return; loading[root]=1;
+ fetch('/api/sessions?root='+encodeURIComponent(root),{cache:'no-store'}).then(r=>r.json()).then(j=>{
+  loading[root]=0; turnCache[root]=(j&&j.ok!==false&&!j.error)?(j.periods||[]):{error:(j&&j.error)||'load failed'}; paintTurns(root);
+ }).catch(e=>{loading[root]=0; turnCache[root]={error:String(e)}; paintTurns(root);});
 }
-async function tick(){");
-    html = html.replace("if(raw===lastKey) return; lastKey=raw; const v=JSON.parse(raw);", r#"if(raw===lastKey) return; lastKey=raw; const v=JSON.parse(raw);
-  const sn=v.nodes.find(n=>n.id==='sessions'); const sel=document.getElementById('exp');
-  if(sel){ const ek=sn?JSON.stringify(sn.content):''; if(ek!==lastExp){ lastExp=ek; sel.style.display=sn?'':'none'; if(sn){ const ids=sn.content.conversation_ids||[]; const labels=sn.content.branches||[]; sel.innerHTML=labels.map((t,i)=>'<option value="'+escapeHtml(ids[i]||'')+'">'+escapeHtml(t)+'</option>').join(''); } } }"#);
+function paintTurns(root){
+ const d=document.querySelector('details.root[data-root="'+root+'"]'); if(!d) return;
+ const box=d.querySelector('.turns'); const data=turnCache[root];
+ if(!Array.isArray(data)){ box.innerHTML='<div class="warn">取不到：'+escapeHtml((data&&data.error)||'?')+'</div>'; return; }
+ const arr=data.slice().sort((a,b)=>String(a.first_ts||'').localeCompare(String(b.first_ts||'')));
+ box.innerHTML=arr.length?arr.map((p,i)=>'<div class="turn" data-period="'+escapeHtml(p.period_id||'')+'">'+(i+1)+'. '+escapeHtml((p.preview||'未命名轮').slice(0,80))+'</div>').join(''):'<div class="dim">这一根还没有轮次。</div>';
+ box.querySelectorAll('.turn').forEach(el=>el.onclick=()=>selectTurn(root,el.dataset.period));
+}
+function selectTurn(root, period){
+ fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'resume_session',parameters:{conversation_id:root,period_id:period}})}).then(r=>r.json()).then(j=>{
+  const n=document.getElementById('note'); if(n) n.textContent=j.ok?('已选择这一轮'):('切换失败：'+(j.error||'?'));
+  if(j.ok){ lastKey=''; tick(); }
+ }).catch(e=>{const n=document.getElementById('note'); if(n) n.textContent='切换失败：'+String(e);});
+}
+function newChat(){
+ fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'resume_session',parameters:{conversation_id:'',period_id:''}})}).then(r=>r.json()).then(j=>{ if(j.ok){lastKey=''; tick();} });
+}
+function renderSessions(sn){
+ const box=document.getElementById('sess'); if(!box) return;
+ const ids=(sn&&sn.content&&sn.content.conversation_ids)||[]; const labels=(sn&&sn.content&&sn.content.branches)||[];
+ const sig=JSON.stringify([ids,labels]); if(sig===treeSig) return; treeSig=sig;
+ let h='<div class=shead>经历（点 root 展开）</div><button class=newchat onclick="newChat()">＋ 新会话</button>';
+ for(let i=1;i<labels.length;i++){ const root=ids[i]||''; const open=openSet.has(root); h+='<details class=root data-root="'+escapeHtml(root)+'"'+(open?' open':'')+'><summary>'+escapeHtml(labels[i])+'</summary><div class="turns"></div></details>'; }
+ box.innerHTML=h;
+ box.querySelectorAll('details.root').forEach(d=>{ d.addEventListener('toggle',()=>{ const root=d.getAttribute('data-root'); if(d.open){openSet.add(root); loadTurns(root);} else openSet.delete(root); }); if(d.open) loadTurns(d.getAttribute('data-root')); });
+}
+async function tick(){"##);
     html
 }
 
@@ -438,6 +469,26 @@ async fn handle(
         let _ = sock.shutdown().await;
         return;
     }
+    /* Lazy 经历 tree: /api/sessions?root=<root> fetches ONLY that root's period slice.
+     * The default /api/state still carries roots only; expanding one root is the only load. */
+    if method == "GET" && path.split('?').next().unwrap_or("/") == "/api/sessions" {
+        let root = path.split_once('?').and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("root="))).unwrap_or("").to_string();
+        let v = if root.is_empty() {
+            serde_json::json!({"error": "root required"})
+        } else if let Some(ep) = ctx.anaphase_endpoint.as_deref() {
+            use cellrix_transport::anaphase_client::{AnaphaseClient as _, HttpAnaphaseClient};
+            match HttpAnaphaseClient::new(ep).get_session_turns(&root).await {
+                Ok(v) => v,
+                Err(e) => serde_json::json!({"error": e.to_string(), "periods": []}),
+            }
+        } else {
+            serde_json::json!({"error": "anaphase endpoint not configured (set --anaphase-endpoint or ANAPHASE_CONFIG cap_http_port)", "periods": []})
+        };
+        let body = v.to_string();
+        let ctype = "application/json; charset=utf-8";
+        let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}", body.len());
+        let _ = sock.write_all(resp.as_bytes()).await; let _ = sock.flush().await; let _ = sock.shutdown().await; return;
+    }
     let (status, ctype, body) = match path.split('?').next().unwrap_or("/") {
         "/" => ("200 OK", "text/html; charset=utf-8", page(ctx.refresh_ms)),
         "/state" => {
@@ -534,6 +585,7 @@ struct Ctx {
     width: u16,
     height: u16,
     live: tokio::sync::Mutex<Option<Arc<Live>>>,
+    anaphase_endpoint: Option<String>,
 }
 
 impl Ctx {
@@ -562,6 +614,18 @@ impl Ctx {
     }
 }
 
+/// The WebUI is launched by `up` (ANAPHASE_CONFIG in env). Read only that config's
+/// declared cap_http_port so lazy turn fetch needs no second hand-typed address.
+fn anaphase_endpoint_from_env() -> Option<String> {
+    let cfg = std::env::var("ANAPHASE_CONFIG").ok()?;
+    let text = std::fs::read_to_string(cfg).ok()?;
+    let port: u16 = text.lines().find_map(|l| {
+        let (k, v) = l.split_once('=')?;
+        (k.trim() == "cap_http_port").then(|| v.trim().trim_matches('"').parse().ok()).flatten()
+    })?;
+    Some(format!("http://127.0.0.1:{port}"))
+}
+
 /// 起面。**只允许回环地址**；非回环直接拒（跨机可达就该先有鉴权，那是另一件事）。
 pub async fn serve(
     mode: TransportMode,
@@ -571,6 +635,7 @@ pub async fn serve(
     refresh_ms: u64,
     width: u16,
     height: u16,
+    anaphase_endpoint: Option<String>,
 ) -> anyhow::Result<()> {
     let host = bind.rsplit_once(':').map(|(h, _)| h).unwrap_or(bind);
     let loopback = host == "127.0.0.1" || host == "localhost" || host == "[::1]";
@@ -592,7 +657,8 @@ pub async fn serve(
     };
     let addr = listener.local_addr()?;
     println!("[serve] 界面（半成品）已在 http://{addr}/ · 只绑回环 · 无鉴权 · 读=/api/state · 动作=/api/action（仅 manifest 已声明） · 每 {refresh_ms}ms 重取");
-    let ctx = Arc::new(Ctx { mode, exec, socket, refresh_ms, width, height, live: tokio::sync::Mutex::new(None) });
+    let anaphase_endpoint = anaphase_endpoint.filter(|s| !s.trim().is_empty()).or_else(anaphase_endpoint_from_env);
+    let ctx = Arc::new(Ctx { mode, exec, socket, refresh_ms, width, height, live: tokio::sync::Mutex::new(None), anaphase_endpoint });
     loop {
         let (sock, _peer) = listener.accept().await?;
         let ctx = Arc::clone(&ctx);
@@ -711,4 +777,16 @@ mod projection_note_tests {
         );
         assert!(projection_note(&clean, 0).contains("empty=0"));
     }
+
+    #[test]
+    fn webui_sessions_tree_is_lazy_and_default_closed() {
+        let p = super::page(1000);
+        assert!(p.contains("<aside id=sess>"), "left sessions column is present");
+        assert!(p.contains("/api/sessions?root="), "expansion fetches only the root slice");
+        assert!(p.contains("details.root"), "roots are a collapsible tree, not a <select>");
+        assert!(!p.contains("<select id=exp"), "old always-rendered select is gone");
+        assert!(p.contains("const stable=JSON.stringify"), "unchanged state must not rebuild the DOM (took_ms excluded)");
+        assert!(p.contains("renderSessions"), "tree is repainted from state");
+    }
+
 }
