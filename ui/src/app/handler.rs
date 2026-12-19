@@ -706,10 +706,11 @@ impl InputHandler {
         transport: &mut Box<dyn CapTransport>,
         req_map: &Arc<Mutex<HashMap<String, oneshot::Sender<ActionResponse>>>>,
         conversation_id: &str,
+        period_id: &str,
     ) {
         let req = ActionRequest {
             action_id: "resume_session".into(),
-            parameters: serde_json::json!({ "conversation_id": conversation_id }),
+            parameters: serde_json::json!({ "conversation_id": conversation_id, "period_id": period_id }),
             view_hash: None,
         };
         let r = Self::send_action_request(transport, req_map, req).await;

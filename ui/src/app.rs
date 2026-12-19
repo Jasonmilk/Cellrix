@@ -1067,7 +1067,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                     && self.focus_domain == FocusDomain::Sidebar
                                 {
                                     if let Some(i) = self.session_sel { if let Some(id) = self.state.session_id_at(i) {
-                                        InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input(); self.chat_scroll = 0;
+                                        InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id, &self.state.session_period_at(i).unwrap_or_default()).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input(); self.chat_scroll = 0;
                                     } }
                                     handled = true;
                                 }
@@ -1140,7 +1140,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                             eprintln!("[key] session_resume sel={:?}", self.session_sel);
                                         }
                                         if let Some(idx) = self.session_sel { if let Some(id) = self.state.session_id_at(idx) {
-                                            InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input(); self.chat_scroll = 0;
+                                            InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id, &self.state.session_period_at(idx).unwrap_or_default()).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input(); self.chat_scroll = 0;
                                         } } else {
                                             crate::app::writers::set_last_response(
                                                 &mut self.state,
@@ -1326,7 +1326,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                                         && c == mouse.column && r == mouse.row
                                                 }).unwrap_or(false);
                                                 if dbl { if let Some(id) = self.state.session_id_at(i) {
-                                                    InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input(); self.chat_scroll = 0;
+                                                    InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id, &self.state.session_period_at(i).unwrap_or_default()).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input(); self.chat_scroll = 0;
                                                 } }
                                                 self.last_click = Some((std::time::Instant::now(), mouse.column, mouse.row));
                                             }

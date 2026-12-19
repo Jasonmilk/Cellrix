@@ -133,6 +133,7 @@ impl AppState {
     pub(crate) fn chat_history_mut(&mut self) -> &mut Vec<ChatEntry> { &mut self.chat_history }
     pub fn chat_focused(&self) -> bool { self.input_action.is_some() }
     pub fn session_id_at(&self, idx: usize) -> Option<String> { let node = self.snapshot()?.semantic_tree().iter().find(|n| n.id() == "sessions")?; node.content().get("conversation_ids")?.as_array()?.get(idx)?.as_str().map(str::to_string) }
+    pub fn session_period_at(&self, idx: usize) -> Option<String> { let node = self.snapshot()?.semantic_tree().iter().find(|n| n.id() == "sessions")?; node.content().get("period_ids")?.as_array()?.get(idx)?.as_str().map(str::to_string) }
     pub(crate) fn set_snapshot_inner(&mut self, v: Option<SemanticSnapshot>) { self.snapshot = v; }
     pub(crate) fn set_active_view_inner(&mut self, v: ActiveView) { self.active_view = v; }
     pub(crate) fn set_error_inner(&mut self, v: Option<String>) { self.error = v; }
