@@ -1987,12 +1987,13 @@ where
     F: std::future::Future<Output = T>,
     B: ratatui::backend::Backend,
 {
-    use ratatui::{layout::Rect, widgets::{Block, Borders, Clear, Paragraph}};
+    use ratatui::{layout::Rect, widgets::Paragraph};
     let start = std::time::Instant::now();
     let mut activity = activity_rx.borrow_and_update().clone();
     let mut fut = Box::pin(fut);
     let mut tick = tokio::time::interval(std::time::Duration::from_millis(250));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut shown: Option<String> = None;
     loop {
         tokio::select! {
             biased;
@@ -2001,12 +2002,16 @@ where
                 if activity_rx.has_changed().unwrap_or(false) { activity = activity_rx.borrow_and_update().clone(); }
                 let secs = start.elapsed().as_secs();
                 let phase = if activity.is_empty() { String::new() } else { format!(" · {activity}") };
-                let _ = terminal.draw(|f| {
-                    if let Some(prev) = last_screen { f.buffer_mut().clone_from(prev); }
-                    let a = f.size();
-                    let r = Rect { x: a.x, y: a.y + a.height.saturating_sub(1), width: a.width, height: 1 };
-                    f.render_widget(Paragraph::new(format!(" Helix 工作中{phase} · 已等待 {secs}s ")), r);
-                });
+                let text = format!(" Helix 工作中{phase} · 已等待 {secs}s ");
+                if shown.as_deref() != Some(text.as_str()) {
+                    let _ = terminal.draw(|f| {
+                        if let Some(prev) = last_screen { f.buffer_mut().clone_from(prev); }
+                        let a = f.size();
+                        let r = Rect { x: a.x, y: a.y + a.height.saturating_sub(1), width: a.width, height: 1 };
+                        f.render_widget(Paragraph::new(text.clone()), r);
+                    });
+                    shown = Some(text);
+                }
             }
         }
     }
