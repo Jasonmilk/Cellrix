@@ -795,6 +795,12 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                     pending_action = None; action_started = None;
                 }
             }
+            if pending_action.is_some() && action_started.map(|t| t.elapsed().as_millis() as u64 >= cellrix_transport::protocol::action_timeout_ms()).unwrap_or(false) {
+                let aid = pending_action.take().unwrap_or_default();
+                self.request_in_flight = false; self.state.set_last_heartbeat_now(); reliability_dirty = true; action_started = None;
+                InputHandler::complete_send_response(&mut self.state, &aid, Err(UiError::RequestTimeout));
+                self.lifecycles.close_all();
+            }
             tokio::select! {
                 event = self.event_rx.recv() => {
                     if std::env::var("CELLRIX_LOOP_TRACE").is_ok() {
