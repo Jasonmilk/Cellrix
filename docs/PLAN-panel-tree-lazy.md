@@ -79,3 +79,20 @@ stock Ink 每帧全量重画；Claude Code 的差异在“只写变化的 cell�
 - 不引入 React/Ink 作为实现前提；只采纳“加载窗口 / 装配 / 目标视图 / changed 更新 / cell diff”的结构；
 - 不把展开状态写进事件流，不让渲染器直接读事件存储；
 - 不做全量预加载、不做无人触发的根轮次请求、不做所有消息的一次性整页重建。
+
+## 8. Step 1 实测基线（2026-12-20 00:02，临时 50056 + headless Chrome/CDP + 真实 50061）
+
+数据：2 个 root；点第二个 root 后得到 5 个 turn。
+量具：CDP `performance.getEntriesByType('resource')` + DOM 查询；临时 serve 50056 已停，
+用户 50050/50052/50061 未动。
+
+| 判据 | 实测 |
+|---|---|
+| C1 默认 | roots=2, open=0, turn DOM=0, `/api/sessions` 请求=0（idle 2s） |
+| C2 展开 | 点第二个 root → open=1（只有它）, 该 root turn=5, 另一 root turn=0, slice 请求=1 |
+| C3 折叠再展开 | 折叠/再展开后 slice 请求仍=1（未重复取旧页） |
+| C4 稳定状态 | 给 root 打 `__mark=123`，等 1.2s 后仍在（DOM 节点未被重建）；slice 请求仍=1 |
+
+仍待量：C5 在 **WebUI 懒加载路径** 上点一个 turn 后新 period 的 parent。上一轮已在 TUI 真模型
+E2E 验过 p2 parent（见 progress-sense 22:48），但 WebUI 路径没有再用副作用保护的方式量。 
+C6/C7/C8 未量。下一步先补 C5（用隔离临时 store，不碰真实经历）再谈 TUI 同构。
