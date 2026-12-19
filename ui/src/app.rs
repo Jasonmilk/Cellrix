@@ -54,6 +54,7 @@ pub struct App {
     transport: Box<dyn CapTransport>,
     renderer: Renderer,
     event_rx: mpsc::Receiver<AgentEvent>,
+    activity_rx: tokio::sync::watch::Receiver<String>,
     key_rx: mpsc::Receiver<crossterm::event::Event>,
     state: AppState,
     req_map: Arc<Mutex<HashMap<String, tokio::sync::oneshot::Sender<cellrix_protocol::ActionResponse>>>>,
@@ -585,12 +586,13 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
 
         let (event_tx, event_rx) = mpsc::channel(32);
         let (key_tx, key_rx) = mpsc::channel(32);
+        let (activity_tx, activity_rx) = tokio::sync::watch::channel(String::new());
         let req_map = Arc::new(Mutex::new(HashMap::new()));
 
         let stream = raw_stream;
         let req_map_clone = Arc::clone(&req_map);
         tokio::spawn(async move {
-            EventDispatcher::background_dispatch(stream, event_tx, req_map_clone).await;
+            EventDispatcher::background_dispatch(stream, event_tx, req_map_clone, activity_tx).await;
         });
 
         tokio::spawn(async move {
@@ -632,6 +634,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
             request_in_flight: false,
             frame_diff: (0, 0),
             event_rx,
+            activity_rx,
             key_rx,
             state: AppState::new(manifest.agent_name.clone()),
             req_map,
@@ -1235,6 +1238,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                     self.request_in_flight = true;
                                     let result = await_with_busy_screen(
                                         terminal,
+                                        &mut self.activity_rx,
                                         InputHandler::handle_key(
                                             &mut self.state,
                                             &mut self.transport,
@@ -1972,6 +1976,7 @@ fn a_chat_only_change_is_a_view_change() {
 /// takes minutes) turns into this screen. No phase/percentage is invented.
 async fn await_with_busy_screen<F, T, B>(
     terminal: &mut ratatui::Terminal<B>,
+    activity_rx: &mut tokio::sync::watch::Receiver<String>,
     fut: F,
 ) -> T
 where
@@ -1980,6 +1985,7 @@ where
 {
     use ratatui::{layout::Rect, widgets::{Block, Borders, Clear, Paragraph}};
     let start = std::time::Instant::now();
+    let mut activity = activity_rx.borrow_and_update().clone();
     let mut fut = Box::pin(fut);
     let mut tick = tokio::time::interval(std::time::Duration::from_millis(250));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -1988,13 +1994,15 @@ where
             biased;
             out = &mut fut => return out,
             _ = tick.tick() => {
+                if activity_rx.has_changed().unwrap_or(false) { activity = activity_rx.borrow_and_update().clone(); }
                 let secs = start.elapsed().as_secs();
+                let phase = if activity.is_empty() { String::new() } else { format!(" · {activity}") };
                 let _ = terminal.draw(|f| {
                     let a = f.size();
                     f.render_widget(Clear, a);
                     let w = a.width.min(60); let h = 5.min(a.height);
                     let r = Rect { x: a.x + (a.width - w) / 2, y: a.y + (a.height - h) / 2, width: w, height: h };
-                    f.render_widget(Paragraph::new(format!("Helix 工作中 · 已等待 {secs}s\n（事件仍会记录；等待本轮回复）"))
+                    f.render_widget(Paragraph::new(format!("Helix 工作中{phase} · 已等待 {secs}s\n（事件仍会记录；等待本轮回复）"))
                         .block(Block::default().borders(Borders::ALL).title(" Helix ")), r);
                 });
             }

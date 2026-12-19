@@ -20,6 +20,7 @@ impl EventDispatcher {
         mut stream: TransportStream,
         event_tx: mpsc::Sender<AgentEvent>,
         _req_map: Arc<Mutex<HashMap<String, oneshot::Sender<ActionResponse>>>>,
+        activity_tx: tokio::sync::watch::Sender<String>,
     ) {
         let mut sent: u64 = 0;
         let mut think: u64 = 0;
@@ -35,7 +36,15 @@ impl EventDispatcher {
                     if std::env::var("CELLRIX_DISPATCH_TRACE").is_ok() && sent % 10 == 0 {
                         eprintln!("[dispatch] sent={sent} thinking={think}");
                     }
-                    let _ = event_tx.send(agent_event).await;
+                    if let AgentEvent::Snapshot(s) = &agent_event {
+                        let a = s.metrics().get("activity").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let _ = activity_tx.send_replace(a);
+                    }
+                    if matches!(&agent_event, AgentEvent::Snapshot(_)) {
+                        let _ = event_tx.try_send(agent_event);
+                    } else {
+                        let _ = event_tx.send(agent_event).await;
+                    }
                 }
                 Err(e) => {
                     // Symmetrically forwards error as a StreamError instead of breaking,

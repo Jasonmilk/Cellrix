@@ -279,6 +279,7 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         transport: Box::new(NullTransport),
         renderer: crate::Renderer::new(),
         event_rx: erx,
+        activity_rx: { let (_tx, rx) = tokio::sync::watch::channel(String::new()); rx },
         key_rx: krx,
         state: super::AppState::new("test".into()),
         req_map: Arc::new(Mutex::new(
