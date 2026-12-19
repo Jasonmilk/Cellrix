@@ -96,3 +96,18 @@ stock Ink 每帧全量重画；Claude Code 的差异在“只写变化的 cell�
 仍待量：C5 在 **WebUI 懒加载路径** 上点一个 turn 后新 period 的 parent。上一轮已在 TUI 真模型
 E2E 验过 p2 parent（见 progress-sense 22:48），但 WebUI 路径没有再用副作用保护的方式量。 
 C6/C7/C8 未量。下一步先补 C5（用隔离临时 store，不碰真实经历）再谈 TUI 同构。
+
+## 9. Step 2-3 完成记录（2026-12-20 00:04）
+
+- **C5 WebUI**：临时隔离 store `/tmp/e2e-kth-events` + 临时 50063/50057 + headless Chrome：
+  展开 root → 点第 2 轮 → `/api/action` resume_session{period_id} → 发消息；
+  新 period 的 `context/inject.resume_from == p2`。`已选择这一轮` 可见。
+- **TUI 同构**（`Cellrix c548fa4`）：`App.session_expanded/session_turns/session_turns_cache`；
+  `--anaphase-endpoint` 传入 App；root 行 Enter/alt+r/双击 => 取 `/v1/sessions?root=` 并本地注入
+  `↳` 行；turn 行 => `resume_session{conversation_id,period_id}`；折叠不丢缓存；
+  发送新消息触发 cache 失效 + 折叠。snapshot 本地 `period_ids` 是 view-only 注入，
+  不改事件流。协议加 `SemanticSnapshot::set_node_content`（仅内存）。
+- **TUI 实测**：2 root 默认；选 root `alt+r` 得 6 个 `↳` 行；再 `alt+r` collapse→0；
+  再 `alt+r` 得 6（缓存）。此前真实模型 TUI 选 p2 后新 period parent==p2 已验（22:48）。
+- 测试：`cellrix-ui --lib` 238 pass；`cellrix-cli --bin` 7 pass；`cargo check` ok。
+  临时 50057/50063 已停；用户 50050/50052/50061 未动（跑旧二进制）。
