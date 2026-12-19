@@ -232,6 +232,7 @@ fn api_state(
     serde_json::json!({
         "took_ms": took.as_millis() as u64,
         "status": snap.status(),
+        "activity": snap.metrics().get("activity").and_then(|v| v.as_str()).unwrap_or(""),
         "messages": {
             "items": messages,
             "unprojected": conversation.is_none(),
@@ -246,115 +247,144 @@ fn api_state(
 }
 
 fn page(refresh_ms: u64) -> String {
-    let mut html = /* **原生 Web 前端骨架**（2026-12-16 · I.84）：时间轴（对话未进投影时明说）+ 过程行（可折叠/展开）+ 状态行
-     * + 输入框（只读态：动作面未开）。数据全来自 `/api/state`；不前端自算、不模拟 TUI 字符帧。 */
-    format!(r#"<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Cellrix · 界面（半成品）</title>
+    let html = r##"<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cellrix · Helix 工作台</title>
 <style>
-:root{{--bg:#0b0f14;--fg:#cfe3ff;--dim:#7c8aa0;--line:#1f2a37;--ok:#8ef0a8;--bad:#e06c75}}
-body{{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,Segoe UI,Roboto,"Helvetica Neue",sans-serif;display:flex;flex-direction:column;height:100vh}}
-header{{padding:8px 14px;border-bottom:1px solid var(--line);color:var(--dim);font-size:12px}}
-main{{flex:1;overflow:auto;padding:14px;max-width:920px;width:100%;margin:0 auto;box-sizing:border-box}}
-.row{{border:1px solid var(--line);border-radius:6px;margin:8px 0;padding:6px 10px;background:#0e141c}}
-summary{{cursor:pointer;color:var(--dim);font-size:12px}}
-.badge{{color:var(--ok)}} .warn{{color:var(--bad)}}
-.tl{{border:1px dashed var(--line);border-radius:6px;padding:12px;color:var(--dim)}}
-footer{{border-top:1px solid var(--line);padding:10px 14px;display:flex;gap:8px;max-width:920px;width:100%;margin:0 auto;box-sizing:border-box}}
-input{{flex:1;background:#0e141c;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:inherit}}
-button{{background:#132030;color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:8px 14px}}
+:root{--bg:#0b0f14;--panel:#111823;--panel2:#0e141d;--line:#223042;--fg:#dbe7f5;--dim:#8a99ad;--blue:#7aa2f7;--violet:#c6a0f6;--green:#8ef0a8;--red:#e06c75}
+*{box-sizing:border-box} html,body{height:100%} body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;display:flex;flex-direction:column}
+header{height:54px;flex:none;display:flex;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid var(--line);background:#0d131c}
+.brand{font-size:17px;font-weight:650;letter-spacing:.2px}.brand small{font-size:12px;color:var(--dim);font-weight:400;margin-left:6px}
+.pill{font-size:12px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--green)}
+.spacer{flex:1}.hint{color:var(--dim);font-size:12px}
+#app{flex:1;min-height:0;display:grid;grid-template-columns:280px minmax(0,1fr);max-width:1320px;width:100%;margin:0 auto}
+#sess{border-right:1px solid var(--line);padding:14px 12px;overflow:auto;background:var(--panel2)}
+.sidehead{font-size:12px;color:var(--dim);margin:0 0 8px 2px}.newchat{width:100%;text-align:left;margin:0 0 10px}
+#sess details.root{margin:5px 0;border:1px solid transparent;border-radius:6px}#sess details.root[open]{border-color:var(--line);background:var(--panel)}
+#sess summary{cursor:pointer;padding:6px 7px;color:var(--fg);border-radius:5px;overflow-wrap:anywhere;font-size:13px}#sess summary:hover{background:#182333}
+#sess .turns{padding:0 0 4px 6px}#sess .turn{padding:5px 8px;margin:1px 0;cursor:pointer;border-top:1px solid var(--line);font-size:12px;color:#b8c7dc;border-radius:4px;overflow-wrap:anywhere}#sess .turn:hover{background:#1a2a40;color:#fff}#sess .turn.active{background:#1d3861;color:#fff}
+#sess .dim{color:var(--dim);font-size:12px;padding:4px 8px}#sess .warn{color:var(--red);font-size:12px;padding:4px 8px}
+main#chat{min-width:0;min-height:0;display:flex;flex-direction:column}
+#transcript{flex:1;min-height:0;overflow:auto;padding:18px 24px 8px;scroll-behavior:smooth}
+#messages{max-width:860px;margin:0 auto}
+.msg{max-width:86%;margin:12px 0;padding:10px 13px;border:1px solid var(--line);border-radius:10px;background:var(--panel);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.user{margin-left:auto;background:#172740;border-color:#2a4369}.msg .who{font-size:11px;color:var(--dim);margin-bottom:3px;letter-spacing:.4px}
+.empty{color:var(--dim);text-align:center;padding:44px 16px}.hintline{max-width:860px;margin:0 auto 8px;font-size:12px;color:var(--dim)}
+#process{max-width:860px;margin:0 auto 10px}#process>summary{cursor:pointer;color:var(--dim);font-size:12px}#process .node{margin:4px 0;color:var(--dim);font-size:12px}#process pre{color:#b8c7dc;white-space:pre-wrap;margin:3px 0 8px;font:12px/1.45 ui-monospace,Menlo,monospace}
+#working{max-width:860px;width:100%;margin:0 auto;padding:3px 24px;color:var(--violet);font-size:12px;min-height:22px}
+#composer{display:flex;gap:8px;align-items:flex-end;max-width:860px;width:100%;margin:0 auto;padding:8px 24px 0}
+textarea{flex:1;min-height:54px;max-height:160px;resize:vertical;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:9px 11px;font:inherit}
+textarea:focus{outline:1px solid var(--blue)}
+button{background:#1a2a42;color:#cfe3ff;border:1px solid #304766;border-radius:7px;padding:7px 12px;cursor:pointer}button:hover{background:#223859}button:disabled{opacity:.45;cursor:default}
+#send{padding:10px 18px}
+#foot{max-width:860px;width:100%;margin:0 auto;padding:5px 24px 10px;display:flex;justify-content:space-between;gap:14px;color:var(--dim);font-size:12px}
+.mono{font-family:ui-monospace,Menlo,monospace}
+@media(max-width:760px){#app{grid-template-columns:1fr}#sess{border-right:0;border-bottom:1px solid var(--line);max-height:30vh}#transcript{padding:14px}.msg{max-width:96%}#working,#composer,#foot{padding-left:14px;padding-right:14px}}
 </style>
-<header><span class=badge>Cellrix · 界面（半成品）</span> · 只读投影 + 既有动作桥（仅 manifest 已声明动作） · 每 {refresh_ms}ms 重取 · 数据面 <code>/api/state</code> · 动作面 <code>POST /api/action</code></header>
-<main><div id=st style="color:var(--dim);font-size:12px;margin-bottom:8px">…</div><div id=tl class=tl>…</div><div id=rec></div><div id=proc></div></main>
-<footer><input id=inp placeholder="发消息（走既有动作桥 send_message）"><button id=send>发送</button><span id=note style="color:var(--dim);font-size:12px"></span></footer>
+<header><span class="brand">Cellrix<small>Helix 工作台</small></span><span id="pill" class="pill">连接中…</span><span class="spacer"></span><span id="round" class="hint"></span><span class="hint">只读观察 + 动作桥</span></header>
+<div id="app">
+<aside id="sess" aria-label="经历与轮次"></aside>
+<main id="chat">
+ <div id="transcript"><details id="process"><summary>工作过程 · <span id="procN">0</span> 项</summary><div id="proc"></div></details><div id="messages" role="log" aria-live="polite"></div></div>
+ <div id="working" aria-live="polite"></div>
+ <div id="composer"><textarea id="inp" rows="2" placeholder="给 Helix 发消息…"></textarea><button id="send">发送</button></div>
+ <div id="foot"><span id="note">Enter 发送 · Shift+Enter 换行</span><span>点左侧经历展开 → 点一轮继续</span></div>
+</main>
+</div>
 <script>
-let lastKey='', openSet=new Set();
-async function tick(){{
- try{{
-  const r=await fetch('/api/state',{{cache:'no-store'}}); const raw=await r.text();
-  if(raw===lastKey) return; lastKey=raw; const v=JSON.parse(raw);
-  document.getElementById('st').textContent='状态: '+v.status+' · 节点 '+v.nodes.length+' · 动作 '+v.actions.length+' · 用时 '+v.took_ms+'ms';
-  if(v.messages&&v.messages.as_of_seq!=null) document.getElementById('st').textContent+=' · 对话水位 #'+v.messages.as_of_seq+(v.messages.has_more?'（更早还有）':'');
-  const tl=document.getElementById('tl');
-  if(!v.messages||v.messages.unprojected){{
-    tl.innerHTML='<b>[chat:unprojected]</b> 对话未进入投影（快照的 conversation 为空或未提供）——记录区不画本地镜像。';
-  }}else{{
-    tl.innerHTML=v.messages.items.map(m=>{{
-      const meta=[m.anchor,m.role].filter(Boolean).join(' · ');
-      return '<div class=row>'+(meta?'<small>'+escapeHtml(meta)+'</small><br>':'')+escapeHtml(m.text)+'</div>';
-    }}).join('');
-  }}
-  const proc=v.nodes.filter(n=>n.id!=='button_1'&&n.type!=='ActionButton');
-  document.getElementById('proc').innerHTML=proc.map(n=>{{
-    const body=n.content&&n.content.tags?n.content.tags.map(t=>t.label+' '+t.state+(t.meta?' '+t.meta:'')+' ['+t.source+']').join('<br>')
-      :escapeHtml((n.content&&(n.content.text||JSON.stringify(n.content)))||'');
-    const tags=n.content&&n.content.tags;
-    const head=n.label+(tags&&tags.length?(' · '+tags[tags.length-1].label+' '+tags[tags.length-1].state+(tags[tags.length-1].meta?' '+tags[tags.length-1].meta:'')):'');
-    const op=openSet.has(head)?' open':'';
-    return '<details class=row data-k="'+escapeHtml(head)+'"'+op+'><summary>'+escapeHtml(head)+'</summary><div>'+body+'</div></details>';
-  }}).join('');
-  document.querySelectorAll('details[data-k]').forEach(d=>d.addEventListener('toggle',()=>{{const k=d.getAttribute('data-k'); if(d.open) openSet.add(k); else openSet.delete(k);}}));
- }}catch(e){{document.getElementById('tl').innerHTML='<span class=warn>取不到：'+escapeHtml(String(e))+'</span>';}}
-}}
-function escapeHtml(s){{return String(s).replace(/[&<>]/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;'}})[c]);}}
-const note=document.getElementById('note');
-async function sendAction(){{
- const el=document.getElementById('inp'); const text=el.value.trim(); if(!text) return;
- if(note) note.textContent='将发送：action_id=send_message · parameters={{message}} · 白名单=manifest 已声明';
- const r=await fetch('/api/action',{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{action_id:'send_message',parameters:{{message:text}}}})}});
- const j=await r.json(); if(note) note.textContent=(j.ok?('已发出：'+j.action_id):('未发出：'+(j.error||'?')))+(j.response?(' · agent 回执已收到'):'');
- if(j.ok){{ el.value='';
-  const r=document.getElementById('rec'); const d=document.createElement('div'); d.className='row';
-  d.textContent='[过程面] 动作已发出：'+j.action_id+' · 回执已收到（不是事实层）';
-  r.insertBefore(d, r.firstChild);
- }}
-}}
-document.getElementById('send').addEventListener('click',sendAction);
-document.getElementById('inp').addEventListener('keydown',e=>{{if(e.key==='Enter') sendAction();}});
-tick(); setInterval(tick,{refresh_ms});
-</script>"#);
-    // Lazy 经历 tree: /api/state carries roots only. Opening a root fetches only that
-    // root's turn slice; default closed so one conversation cannot drown the others.
-    html = html.replace("</style>", "#sess{width:250px;flex:none;border:1px solid var(--line);border-radius:6px;padding:8px;max-height:80vh;overflow:auto}#body{flex:1;min-width:0}main{display:flex;gap:18px;align-items:flex-start;max-width:1200px}#sess .shead{color:var(--dim);font-size:12px;margin-bottom:6px}#sess details{margin:4px 0}#sess summary{cursor:pointer;color:var(--fg)}#sess .turn{padding:4px 8px;cursor:pointer;border-top:1px solid var(--line);font-size:13px}#sess .turn:hover{background:#132030}#sess .newchat{width:100%;text-align:left;margin:4px 0;color:var(--fg)}#sess .dim{color:var(--dim);font-size:12px}</style>");
-    html = html.replace("<main><div id=st", "<main><aside id=sess></aside><div id=body><div id=st");
-    html = html.replace("</main>", "</div></main>");
-    html = html.replace("let lastKey='', openSet=new Set();", "let lastKey='', openSet=new Set(), treeSig='', turnCache={}, loading={};");
-    html = html.replace("if(raw===lastKey) return; lastKey=raw; const v=JSON.parse(raw);", "const v=JSON.parse(raw); const stable=JSON.stringify([v.status,v.nodes,v.actions,v.messages]); if(stable===lastKey) return; lastKey=stable;\n  renderSessions(v.nodes.find(n=>n.id==='sessions'));");
-    html = html.replace("if(j.ok){ el.value='';", "if(j.ok){ turnCache={}; lastKey=''; el.value='';");
-    html = html.replace("async function tick(){", r##"function loadTurns(root){
- if(turnCache[root]){ paintTurns(root); return; }
- if(loading[root]) return; loading[root]=1;
+const $=(id)=>document.getElementById(id);
+const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let lastStable='', lastState=null, openRoots=new Set(), turnCache={}, loading={}, sending=false, localEcho=null, selectedTurn='', treeSig='';
+const phaseCN={Perception:'感知',PreAssessment:'预评估',MemoryRetrieval:'检索记忆',Reasoning:'推理',ReflexCheck:'自检',Execution:'执行',Reflection:'反思',HITL:'等待确认'};
+const modeCN={partner:'协作',driving:'直驱',survival:'自主'};
+function activityCN(a){ if(!a) return ''; if(a.startsWith('tool:')) return '调用 '+a.slice(5).trim(); return phaseCN[a]||a; }
+function nodeBody(c){
+ if(c===null||c===undefined) return '';
+ if(typeof c==='string') return c;
+ if(typeof c.text==='string') return c.text;
+ if(Array.isArray(c.tags)) return c.tags.map(t=>[t.label,t.state,t.meta,t.source].filter(Boolean).join(' · ')).join('\\n');
+ if(Array.isArray(c.branches)) return c.branches.join('\\n');
+ return JSON.stringify(c,null,2);
+}
+function renderStatus(v){
+ const node=v.nodes.find(n=>n.id==='status'); const c=(node&&node.content)||{};
+ const st=c.state||''; const mode=c.mode||v.status||'';
+ $('pill').textContent=(st?phaseCN[st]||st:'空闲')+(mode?' · '+(modeCN[mode]||mode):'');
+ $('pill').className='pill'+(st&&st!=='Perception'?' busy':'');
+ $('round').textContent='第 '+(c.episode_step??'—')+' 步 · 账本 '+(c.ledger_entries??'—')+' 条';
+ const act=activityCN(v.activity||'');
+ $('working').textContent=(sending||act)?('Helix 正在工作'+(act?' · '+act:'')+(sending?' …':'')):'';
+}
+function renderMessages(v){
+ const items=(v.messages&&v.messages.items)||[]; let h='';
+ for(const it of items){
+  const cls=it.role==='driver'?' user':''; const who=it.role==='driver'?'你':it.role==='helix'?'Helix':(it.role||'消息');
+  h+='<div class="msg'+cls+'"><div class="who">'+esc(who)+'</div>'+esc(it.text||'')+'</div>';
+ }
+ if(localEcho){ h+='<div class="msg user"><div class="who">你 · 发送中…</div>'+esc(localEcho)+'</div>'; }
+ if(!items.length && !localEcho) h='<div class="empty">还没有对话。在下方写下你的问题，Enter 发送。</div>';
+ if(v.messages&&v.messages.unprojected) h+='<div class="hintline">对话记录尚未投影到快照；以上可能不完整。</div>';
+ $('messages').innerHTML=h; const t=$('transcript'); t.scrollTop=t.scrollHeight;
+}
+function renderProcess(v){
+ const nodes=(v.nodes||[]).filter(n=>n.type!=='ActionButton'&&n.id!=='sessions'&&n.id!=='history'&&n.id!=='status');
+ $('procN').textContent=nodes.length;
+ $('proc').innerHTML=nodes.map(n=>'<details class="node"><summary>'+esc(n.label||n.id)+'</summary><pre>'+esc(nodeBody(n.content))+'</pre></details>').join('')||'<div class="hintline">还没有过程投影。</div>';
+ $('process').style.display=nodes.length?'':'none';
+}
+function loadTurns(root){
+ if(turnCache[root]){ paintTurns(root); return; } if(loading[root]) return; loading[root]=1;
  fetch('/api/sessions?root='+encodeURIComponent(root),{cache:'no-store'}).then(r=>r.json()).then(j=>{
   loading[root]=0; turnCache[root]=(j&&j.ok!==false&&!j.error)?(j.periods||[]):{error:(j&&j.error)||'load failed'}; paintTurns(root);
  }).catch(e=>{loading[root]=0; turnCache[root]={error:String(e)}; paintTurns(root);});
 }
 function paintTurns(root){
- const d=document.querySelector('details.root[data-root="'+root+'"]'); if(!d) return;
+ const d=[...document.querySelectorAll('details.root')].find(x=>x.dataset.root===root); if(!d) return;
  const box=d.querySelector('.turns'); const data=turnCache[root];
- if(!Array.isArray(data)){ box.innerHTML='<div class="warn">取不到：'+escapeHtml((data&&data.error)||'?')+'</div>'; return; }
+ if(!Array.isArray(data)){ box.innerHTML='<div class="warn">取不到：'+esc((data&&data.error)||'?')+'</div>'; return; }
  const arr=data.slice().sort((a,b)=>String(a.first_ts||'').localeCompare(String(b.first_ts||'')));
- box.innerHTML=arr.length?arr.map((p,i)=>'<div class="turn" data-period="'+escapeHtml(p.period_id||'')+'">'+(i+1)+'. '+escapeHtml((p.preview||'未命名轮').slice(0,80))+'</div>').join(''):'<div class="dim">这一根还没有轮次。</div>';
+ box.innerHTML=arr.length?arr.map((p,i)=>'<div class="turn'+(p.period_id===selectedTurn?' active':'')+'" data-period="'+esc(p.period_id||'')+'">'+(i+1)+'. '+esc((p.preview||'未命名轮').slice(0,80))+'</div>').join(''):'<div class="dim">这一根还没有轮次。</div>';
  box.querySelectorAll('.turn').forEach(el=>el.onclick=()=>selectTurn(root,el.dataset.period));
 }
 function selectTurn(root, period){
  fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'resume_session',parameters:{conversation_id:root,period_id:period}})}).then(r=>r.json()).then(j=>{
-  const n=document.getElementById('note'); if(n) n.textContent=j.ok?('已选择这一轮'):('切换失败：'+(j.error||'?'));
-  if(j.ok){ lastKey=''; tick(); }
- }).catch(e=>{const n=document.getElementById('note'); if(n) n.textContent='切换失败：'+String(e);});
+  const n=$('note'); if(n) n.textContent=j.ok?'已选择这一轮，可以继续发消息':('切换失败：'+(j.error||'?'));
+  if(j.ok){ selectedTurn=period; paintTurns(root); lastStable=''; tick(); }
+ }).catch(e=>{const n=$('note'); if(n) n.textContent='切换失败：'+String(e);});
 }
 function newChat(){
- fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'resume_session',parameters:{conversation_id:'',period_id:''}})}).then(r=>r.json()).then(j=>{ if(j.ok){lastKey=''; tick();} });
+ fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'resume_session',parameters:{conversation_id:'',period_id:''}})}).then(r=>r.json()).then(j=>{ if(j.ok){selectedTurn=''; lastStable=''; tick();} });
 }
 function renderSessions(sn){
- const box=document.getElementById('sess'); if(!box) return;
+ const box=$('sess'); if(!box) return;
  const ids=(sn&&sn.content&&sn.content.conversation_ids)||[]; const labels=(sn&&sn.content&&sn.content.branches)||[];
  const sig=JSON.stringify([ids,labels]); if(sig===treeSig) return; treeSig=sig;
- let h='<div class=shead>经历（点 root 展开）</div><button class=newchat onclick="newChat()">＋ 新会话</button>';
- for(let i=1;i<labels.length;i++){ const root=ids[i]||''; const open=openSet.has(root); h+='<details class=root data-root="'+escapeHtml(root)+'"'+(open?' open':'')+'><summary>'+escapeHtml(labels[i])+'</summary><div class="turns"></div></details>'; }
+ let h='<div class="sidehead">经历</div><button class="newchat" onclick="newChat()">＋ 新会话</button>';
+ for(let i=1;i<labels.length;i++){ const root=ids[i]||''; const open=openRoots.has(root); h+='<details class="root" data-root="'+esc(root)+'"'+(open?' open':'')+'><summary>'+esc(labels[i])+'</summary><div class="turns"></div></details>'; }
  box.innerHTML=h;
- box.querySelectorAll('details.root').forEach(d=>{ d.addEventListener('toggle',()=>{ const root=d.getAttribute('data-root'); if(d.open){openSet.add(root); loadTurns(root);} else openSet.delete(root); }); if(d.open) loadTurns(d.getAttribute('data-root')); });
+ box.querySelectorAll('details.root').forEach(d=>{ d.addEventListener('toggle',()=>{ const root=d.dataset.root; if(d.open){openRoots.add(root); loadTurns(root);} else openRoots.delete(root); }); if(d.open) loadTurns(d.dataset.root); });
 }
-async function tick(){"##);
-    html
+async function sendAction(){
+ if(sending) return; const el=$('inp'); const text=el.value.trim(); if(!text) return;
+ sending=true; localEcho=text; el.value=''; $('send').disabled=true; $('note').textContent='发送中…'; if(lastState) renderMessages(lastState);
+ try{ const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'send_message',parameters:{message:text}})}); const j=await r.json();
+  if(j.ok){ turnCache={}; selectedTurn=''; $('note').textContent='已发送，等待回复…'; lastStable=''; }
+  else { localEcho=null; el.value=text; $('note').textContent='发送失败：'+(j.error||'?'); }
+ } catch(e){ localEcho=null; el.value=text; $('note').textContent='发送失败：'+String(e); }
+ finally { sending=false; $('send').disabled=false; localEcho=null; try{ await tick(); }catch(e){} if($('note').textContent==='已发送，等待回复…') $('note').textContent='已发送'; }
+}
+async function tick(){
+ try{
+  const r=await fetch('/api/state',{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); const raw=await r.text(); const v=JSON.parse(raw);
+  const stable=JSON.stringify([v.status,v.activity,v.nodes,v.actions,v.messages]); if(stable===lastStable) return; lastStable=stable; lastState=v;
+  renderStatus(v); renderSessions(v.nodes.find(n=>n.id==='sessions')); renderMessages(v); renderProcess(v);
+ }catch(e){ $('note').textContent='连接不上：'+String(e); }
+}
+$('send').onclick=sendAction;
+$('inp').addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); sendAction(); } });
+tick(); setInterval(tick,__REFRESH_MS__);
+</script>
+</html>"##;
+    html.replace("__REFRESH_MS__", &refresh_ms.to_string())
 }
 
 async fn handle(
@@ -781,7 +811,7 @@ mod projection_note_tests {
     #[test]
     fn webui_sessions_tree_is_lazy_and_default_closed() {
         let p = super::page(1000);
-        assert!(p.contains("<aside id=sess>"), "left sessions column is present");
+        assert!(p.contains("<aside id=\"sess\""), "left sessions column is present");
         assert!(p.contains("/api/sessions?root="), "expansion fetches only the root slice");
         assert!(p.contains("details.root"), "roots are a collapsible tree, not a <select>");
         assert!(!p.contains("<select id=exp"), "old always-rendered select is gone");
