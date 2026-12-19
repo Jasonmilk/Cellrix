@@ -1233,13 +1233,16 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                     /* 可能阻塞（等回答）：期间不判心跳；返回后**刷新心跳时刻**，
                                      * 因为"刚收到响应"本身就是对端活着的证据。 */
                                     self.request_in_flight = true;
-                                    let result = InputHandler::handle_key(
-                                        &mut self.state,
-                                        &mut self.transport,
-                                        &self.req_map,
-                                        &self.key_map,
-                                        key.code,
-                                        key.modifiers
+                                    let result = await_with_busy_screen(
+                                        terminal,
+                                        InputHandler::handle_key(
+                                            &mut self.state,
+                                            &mut self.transport,
+                                            &self.req_map,
+                                            &self.key_map,
+                                            key.code,
+                                            key.modifiers
+                                        ),
                                     )
                                     .await;
                                     self.request_in_flight = false;
@@ -1961,4 +1964,40 @@ fn a_chat_only_change_is_a_view_change() {
         should_redraw_gate(Some(one), two, false, false, false, false),
         "对话变了而没有任何输入事件时，判据仍必须要求重画"
     );
+}
+
+
+/// Wait for a key-triggered action while showing an honest, time-based busy screen.
+/// The future is still polled concurrently; only an in-flight action (e.g. real model
+/// takes minutes) turns into this screen. No phase/percentage is invented.
+async fn await_with_busy_screen<F, T, B>(
+    terminal: &mut ratatui::Terminal<B>,
+    fut: F,
+) -> T
+where
+    F: std::future::Future<Output = T>,
+    B: ratatui::backend::Backend,
+{
+    use ratatui::{layout::Rect, widgets::{Block, Borders, Clear, Paragraph}};
+    let start = std::time::Instant::now();
+    let mut fut = Box::pin(fut);
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(250));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            biased;
+            out = &mut fut => return out,
+            _ = tick.tick() => {
+                let secs = start.elapsed().as_secs();
+                let _ = terminal.draw(|f| {
+                    let a = f.size();
+                    f.render_widget(Clear, a);
+                    let w = a.width.min(60); let h = 5.min(a.height);
+                    let r = Rect { x: a.x + (a.width - w) / 2, y: a.y + (a.height - h) / 2, width: w, height: h };
+                    f.render_widget(Paragraph::new(format!("Helix 工作中 · 已等待 {secs}s\n（事件仍会记录；等待本轮回复）"))
+                        .block(Block::default().borders(Borders::ALL).title(" Helix ")), r);
+                });
+            }
+        }
+    }
 }
