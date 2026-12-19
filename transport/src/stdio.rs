@@ -168,12 +168,23 @@ impl CapTransport for StdioTransport {
         Ok((manifest, stream))
     }
 
-    async fn send_action(&mut self, request: ActionRequest) -> Result<ActionResponse, TransportError> {
+    async fn start_action(&mut self, request: ActionRequest) -> Result<(), TransportError> {
         let writer = self.stdin.as_mut()
             .ok_or(TransportError::Protocol("transport not connected".to_string()))?;
-        send_message(writer, self.format, &request)
-            .await
-            .map_err(TransportError::Io)?;
+        send_message(writer, self.format, &request).await.map_err(TransportError::Io)?;
+        Ok(())
+    }
+    fn try_take_action_response(&mut self) -> Option<Result<ActionResponse, TransportError>> {
+        let rx = self.response_rx.as_mut()?;
+        match rx.try_recv() {
+            Ok(resp) => Some(resp),
+            Err(tokio::sync::mpsc::error::TryRecvError::Empty) => None,
+            Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => Some(Err(TransportError::Protocol("response channel closed".to_string()))),
+        }
+    }
+    fn supports_pending_action(&self) -> bool { true }
+    async fn send_action(&mut self, request: ActionRequest) -> Result<ActionResponse, TransportError> {
+        self.start_action(request).await?;
         let rx = self.response_rx.as_mut()
             .ok_or(TransportError::Protocol("transport not connected".to_string()))?;
         match tokio::time::timeout(

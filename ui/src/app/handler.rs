@@ -85,6 +85,59 @@ impl Default for KeyMap {
 pub struct InputHandler;
 
 impl InputHandler {
+    /// Start a chat-input action without awaiting its response. The caller (run_loop)
+    /// polls `CapTransport::try_take_action_response` and then calls
+    /// `complete_send_response`. Returns Some(action_id) while that action is in flight.
+    pub async fn begin_input_send(
+        state: &mut AppState,
+        transport: &mut Box<dyn CapTransport>,
+    ) -> Result<Option<String>, UiError> {
+        let action_id = state.input_action().map(|s| s.to_string()).unwrap_or_default();
+        let message = crate::app::writers::take_input_buffer(state);
+        if message.trim().is_empty() {
+            crate::app::writers::set_last_response(state, Some("（先输入内容，再按 Enter 发送）".to_string()));
+            crate::app::writers::set_input_action(state, Some(action_id));
+            return Ok(None);
+        }
+        crate::app::writers::push_chat_entry(state, super::state::ChatEntry::new(super::state::ChatWho::Driver, now_hhmm(), message.clone()));
+        let req = ActionRequest { action_id: action_id.clone(), parameters: serde_json::json!({ "message": message }), view_hash: None };
+        match transport.start_action(req).await {
+            Ok(()) => { crate::app::writers::set_input_action(state, Some(action_id.clone())); Ok(Some(action_id)) }
+            Err(_) => {
+                crate::app::writers::record_failure(state, "无法连接 agent", false);
+                crate::app::writers::set_input_action(state, Some(action_id));
+                Ok(None)
+            }
+        }
+    }
+
+    /// Apply an action response to the conversation/status state. Shared by the blocking
+    /// handler path and the non-blocking run_loop path (same semantics, one place).
+    pub fn complete_send_response(
+        state: &mut AppState,
+        action_id: &str,
+        response: Result<ActionResponse, UiError>,
+    ) {
+        match response {
+            Ok(ActionResponse::Success { message }) => {
+                crate::app::writers::set_last_response(state, Some(format!("[chat:reply] {} 字", message.chars().count())));
+                if let Some(last) = state.chat_history_mut().last_mut() {
+                    if last.who == super::state::ChatWho::Helix {
+                        last.blocks = { let mut b = crate::blocks::Blocks::default(); b.push_text(&message); b };
+                    } else {
+                        crate::app::writers::push_chat_entry(state, super::state::ChatEntry::new(super::state::ChatWho::Helix, now_hhmm(), message));
+                    }
+                } else {
+                    crate::app::writers::push_chat_entry(state, super::state::ChatEntry::new(super::state::ChatWho::Helix, now_hhmm(), message));
+                }
+            }
+            Ok(ActionResponse::Failure { error, recoverable }) => crate::app::writers::record_failure(state, &error, recoverable),
+            Ok(ActionResponse::Pending { .. }) => crate::app::writers::set_last_response(state, Some("… 处理中 (pending)".to_string())),
+            Err(_) => crate::app::writers::record_failure(state, "无法连接 agent", false),
+        }
+        crate::app::writers::set_input_action(state, Some(action_id.to_string()));
+    }
+
     /// Routes and executes keystroke intents.
     pub async fn handle_key(
         mut state: &mut AppState,
@@ -141,47 +194,7 @@ impl InputHandler {
                         view_hash: None,
                     };
                     let response = Self::send_action_request(transport, req_map, req).await;
-                    match response {
-                        Ok(ActionResponse::Success { message }) => {
-                            /* 状态行**不重复正文**（记录里已经有了）：它只报"收到了一条回复"。
-                             * 实测：把 reply 原文写进状态行 ⇒ 同一段话在面板里出现两次（第二处还被截断）。 */
-                            crate::app::writers::set_last_response(
-                                &mut state,
-                                Some(format!("[chat:reply] {} 字", message.chars().count())),
-                            );
-                            /* **权威回复覆盖流式草稿**（2026-12-06）：同一句话只占一条记录。
-                             * 流式是预览、`Success.message` 是定稿 —— 谁在最后谁说了算，不做字符串比对。
-                             * （实测过两种坏形态：草稿为空而回复另起一行；以及正文出现两遍。） */
-                            if let Some(last) = state.chat_history_mut().last_mut() {
-                                if last.who == super::state::ChatWho::Helix {
-                                    /* 权威回复**覆盖**本轮内容（不是追加）：块列表重置为一个 Text 块。 */
-                                    last.blocks = {
-                                        let mut b = crate::blocks::Blocks::default();
-                                        b.push_text(&message);
-                                        b
-                                    };
-                                    return Ok(None);
-                                }
-                            }
-                            crate::app::writers::push_chat_entry(&mut state, super::state::ChatEntry::new(super::state::ChatWho::Helix, now_hhmm(), message));
-                        }
-                        Ok(ActionResponse::Failure { error, recoverable }) => {
-                            /* 失败落点收口到 writers（F5 · 2026-12-11）：
-                             * 「答了没有」按**正文非空**判（不是「有没有记录」——
-                             * 流开始时会留一条空记录，那是假阳性）；
-                             * 并**不留空助手记录**在对话里。 */
-                            crate::app::writers::record_failure(&mut state, &error, recoverable);
-                        }
-                        Ok(ActionResponse::Pending { .. }) => {
-                            crate::app::writers::set_last_response(&mut state, Some("… 处理中 (pending)".to_string()));
-                        }
-                        Err(_) => {
-                            /* 连不上 = 一个字都没说 ⇒ 不得新增/保留助手记录。 */
-                            crate::app::writers::record_failure(&mut state, "无法连接 agent", false);
-                        }
-                    }
-                    // Stay focused: the next Enter sends the next message.
-                    crate::app::writers::set_input_action(&mut state, Some(action_id.clone()));
+                    Self::complete_send_response(&mut state, &action_id, response);
                     return Ok(None);
                 }
                 KeyCode::Esc => {

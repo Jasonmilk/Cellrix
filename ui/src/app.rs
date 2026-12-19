@@ -753,7 +753,9 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
     ) -> Result<(), UiError> {
         /* 水位：**循环局部派生值**，AppState 零新增（禁令 1）。 */
         let mut last_identity: Option<u64> = None;
-        let mut last_screen: Option<ratatui::buffer::Buffer> = None;
+        let mut pending_action: Option<String> = None;
+        let mut action_started: Option<Instant> = None;
+        let mut last_action_secs: u64 = 0;
         let mut input_dirty = true; // 首帧必画
         let mut cockpit_dirty = true; // 首帧必画
         let mut reliability_dirty = true; // 首帧必画
@@ -781,6 +783,18 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                 crate::app::writers::set_error(&mut self.state, Some("Connection lost: No heartbeat received within the timeout budget".to_string()));
             }
 
+            if let Some(aid) = pending_action.clone() {
+                if let Some(res) = self.transport.try_take_action_response() {
+                    InputHandler::complete_send_response(&mut self.state, &aid, res.map_err(UiError::from));
+                    self.request_in_flight = false;
+                    self.state.set_last_heartbeat_now();
+                    reliability_dirty = true;
+                    if self.state.last_response().map(|r| r.starts_with("[chat:reply]") || r.starts_with('✗')).unwrap_or(false) {
+                        self.lifecycles.close_all();
+                    }
+                    pending_action = None; action_started = None;
+                }
+            }
             tokio::select! {
                 event = self.event_rx.recv() => {
                     if std::env::var("CELLRIX_LOOP_TRACE").is_ok() {
@@ -1233,24 +1247,33 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                  * 从来不置 `handled`、从来不 `continue`，仍走 `handle_key` 派发；
                                  * 件丁 17cfda0 的 Enter 真链路不受本次改动影响。
                                  * 现在不再 `continue`：只跳过"兜底处理"，落到本轮的画与判据。 */
+                                if !handled && key.code == crossterm::event::KeyCode::Enter
+                                    && key.modifiers == crossterm::event::KeyModifiers::NONE
+                                    && self.state.input_action().is_some()
+                                {
+                                    if pending_action.is_some() {
+                                        handled = true; // one action at a time; do not send concurrently
+                                    } else if self.transport.supports_pending_action() {
+                                        match InputHandler::begin_input_send(&mut self.state, &mut self.transport).await {
+                                            Ok(Some(aid)) => { self.request_in_flight = true; action_started = Some(Instant::now()); last_action_secs = 0; pending_action = Some(aid); }
+                                            Ok(None) => {}
+                                            Err(e) => return Err(e),
+                                        }
+                                        handled = true;
+                                    }
+                                }
                                 if !handled {
                                     /* 可能阻塞（等回答）：期间不判心跳；返回后**刷新心跳时刻**，
                                      * 因为"刚收到响应"本身就是对端活着的证据。 */
                                     self.request_in_flight = true;
-                                    let result = await_with_busy_screen(
-                                        terminal,
-                                        &last_screen,
-                                        &mut self.activity_rx,
-                                        InputHandler::handle_key(
-                                            &mut self.state,
-                                            &mut self.transport,
-                                            &self.req_map,
-                                            &self.key_map,
-                                            key.code,
-                                            key.modifiers
-                                        ),
-                                    )
-                                    .await;
+                                    let result = InputHandler::handle_key(
+                                        &mut self.state,
+                                        &mut self.transport,
+                                        &self.req_map,
+                                        &self.key_map,
+                                        key.code,
+                                        key.modifiers
+                                    ).await;
                                     self.request_in_flight = false;
                                     self.state.set_last_heartbeat_now();
                                     /* **一次请求结束 ⇒ 必画一帧**（2026-12-11 实测："答案要等下一问才出现"）：
@@ -1326,8 +1349,16 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                         _ => {}
                     }
                 }
+                _ = tokio::time::sleep(std::time::Duration::from_millis(50)), if pending_action.is_some() => {
+                    let secs = action_started.map(|t| t.elapsed().as_secs()).unwrap_or(0);
+                    if secs != last_action_secs { last_action_secs = secs; reliability_dirty = true; }
+                }
             }
 
+            if self.activity_rx.has_changed().unwrap_or(false) {
+                let _ = self.activity_rx.borrow_and_update();
+                reliability_dirty = true;
+            }
             // 组件健康：只留最新一批（灯是"现在"，不是历史）
             while let Ok(checks) = self.health_rx.try_recv() {
                 self.health_checks = checks;
@@ -1418,7 +1449,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
             {
                 self.renderer.process_collapsed = true;
             }
-            let completed = terminal.draw(|f| {
+            terminal.draw(|f| {
                 let size = f.size();
                 
                 // The whole screen belongs to the semantic tree (nodes in
@@ -1610,6 +1641,12 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                 let status_bp_note = Self::zones_note(&bp_hidden);
                 let sidebar_note = sidebar_hidden_marker(self.sidebar_visible);
                 let mut status_spans = vec![ratatui::text::Span::raw(" ")];
+                if self.request_in_flight {
+                    let activity = self.activity_rx.borrow().clone();
+                    let secs = action_started.map(|t| t.elapsed().as_secs()).unwrap_or(0);
+                    let label = if activity.is_empty() { format!("[working {secs}s] ") } else { format!("[working {secs}s · {activity}] ") };
+                    status_spans.push(ratatui::text::Span::styled(label, ratatui::style::Style::default().fg(ratatui::style::Color::Rgb(198, 160, 246))));
+                }
                 /* **未投影标记进状态栏**（2026-12-13 封后门）：这是"事实不在投影里"的**唯一**可见处，
                  * 因此属**必活**类（`is_must_keep`）：窄屏也不许把它挤掉。 */
                 for mark in self.unprojected_marks() {
@@ -1902,7 +1939,6 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                 }
 
             })?;
-            last_screen = Some(completed.buffer.clone());
         }
         
         let _ = (draw_count, drain_count, self.fetch_call_count);
@@ -1971,48 +2007,4 @@ fn a_chat_only_change_is_a_view_change() {
         should_redraw_gate(Some(one), two, false, false, false, false),
         "对话变了而没有任何输入事件时，判据仍必须要求重画"
     );
-}
-
-
-/// Wait for a key-triggered action while showing an honest, time-based busy screen.
-/// The future is still polled concurrently; only an in-flight action (e.g. real model
-/// takes minutes) turns into this screen. No phase/percentage is invented.
-async fn await_with_busy_screen<F, T, B>(
-    terminal: &mut ratatui::Terminal<B>,
-    last_screen: &Option<ratatui::buffer::Buffer>,
-    activity_rx: &mut tokio::sync::watch::Receiver<String>,
-    fut: F,
-) -> T
-where
-    F: std::future::Future<Output = T>,
-    B: ratatui::backend::Backend,
-{
-    use ratatui::{layout::Rect, widgets::Paragraph};
-    let start = std::time::Instant::now();
-    let mut activity = activity_rx.borrow_and_update().clone();
-    let mut fut = Box::pin(fut);
-    let mut tick = tokio::time::interval(std::time::Duration::from_millis(250));
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut shown: Option<String> = None;
-    loop {
-        tokio::select! {
-            biased;
-            out = &mut fut => return out,
-            _ = tick.tick() => {
-                if activity_rx.has_changed().unwrap_or(false) { activity = activity_rx.borrow_and_update().clone(); }
-                let secs = start.elapsed().as_secs();
-                let phase = if activity.is_empty() { String::new() } else { format!(" · {activity}") };
-                let text = format!(" Helix 工作中{phase} · 已等待 {secs}s ");
-                if shown.as_deref() != Some(text.as_str()) {
-                    let _ = terminal.draw(|f| {
-                        if let Some(prev) = last_screen { f.buffer_mut().clone_from(prev); }
-                        let a = f.size();
-                        let r = Rect { x: a.x, y: a.y + a.height.saturating_sub(1), width: a.width, height: 1 };
-                        f.render_widget(Paragraph::new(text.clone()), r);
-                    });
-                    shown = Some(text);
-                }
-            }
-        }
-    }
 }

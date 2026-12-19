@@ -13,4 +13,12 @@ pub type TransportStream = Pin<Box<dyn Stream<Item = Result<AgentEvent, Transpor
 pub trait CapTransport: Send + Sync {
     async fn connect(&mut self) -> Result<(CapabilityManifest, TransportStream), TransportError>;
     async fn send_action(&mut self, request: ActionRequest) -> Result<ActionResponse, TransportError>;
+    /// Begin an action without waiting for its response. The UI loop can then keep
+    /// processing agent events and poll `try_take_action_response` itself.
+    async fn start_action(&mut self, request: ActionRequest) -> Result<(), TransportError> {
+        let _ = request;
+        Err(TransportError::NotImplemented("start_action not implemented".into()))
+    }
+    fn try_take_action_response(&mut self) -> Option<Result<ActionResponse, TransportError>> { None }
+    fn supports_pending_action(&self) -> bool { false }
 }
