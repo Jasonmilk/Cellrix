@@ -427,10 +427,11 @@ pub struct HttpAnaphaseClient {
 impl HttpAnaphaseClient {
     /// 创建客户端（base_url 形如 `http://127.0.0.1:28330`）
     pub fn new(base_url: impl Into<String>) -> Self {
-        HttpAnaphaseClient {
-            base_url: base_url.into(),
-            client: reqwest::Client::new(),
-        }
+        // This client talks to the local Anaphase HTTP endpoint. Do not consult system/environment
+        // proxies here: on macOS that lookup can block Client::new for tens of seconds before any
+        // request is sent (measured: the 4s tokio timeout did not help because the block is sync).
+        let client = reqwest::Client::builder().no_proxy().build().expect("local anaphase http client");
+        HttpAnaphaseClient { base_url: base_url.into(), client }
     }
 
     pub fn base_url(&self) -> &str {
