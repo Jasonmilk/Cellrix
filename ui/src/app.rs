@@ -783,6 +783,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                 crate::app::writers::set_error(&mut self.state, Some("Connection lost: No heartbeat received within the timeout budget".to_string()));
             }
 
+            let mut just_finished = false;
             if let Some(aid) = pending_action.clone() {
                 if let Some(res) = self.transport.try_take_action_response() {
                     InputHandler::complete_send_response(&mut self.state, &aid, res.map_err(UiError::from));
@@ -792,7 +793,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                     if self.state.last_response().map(|r| r.starts_with("[chat:reply]") || r.starts_with('✗')).unwrap_or(false) {
                         self.lifecycles.close_all();
                     }
-                    pending_action = None; action_started = None;
+                    pending_action = None; action_started = None; just_finished = true;
                 }
             }
             if pending_action.is_some() && action_started.map(|t| t.elapsed().as_millis() as u64 >= cellrix_transport::protocol::action_timeout_ms()).unwrap_or(false) {
@@ -800,8 +801,10 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                 self.request_in_flight = false; self.state.set_last_heartbeat_now(); reliability_dirty = true; action_started = None;
                 InputHandler::complete_send_response(&mut self.state, &aid, Err(UiError::RequestTimeout));
                 self.lifecycles.close_all();
+                just_finished = true;
             }
             tokio::select! {
+                _ = std::future::ready(()), if just_finished => {}
                 event = self.event_rx.recv() => {
                     if std::env::var("CELLRIX_LOOP_TRACE").is_ok() {
                         eprintln!("[loop-recv] {}", match &event { Some(_) => "some", None => "none" });
