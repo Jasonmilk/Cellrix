@@ -753,6 +753,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
     ) -> Result<(), UiError> {
         /* 水位：**循环局部派生值**，AppState 零新增（禁令 1）。 */
         let mut last_identity: Option<u64> = None;
+        let mut last_screen: Option<ratatui::buffer::Buffer> = None;
         let mut input_dirty = true; // 首帧必画
         let mut cockpit_dirty = true; // 首帧必画
         let mut reliability_dirty = true; // 首帧必画
@@ -1238,6 +1239,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                     self.request_in_flight = true;
                                     let result = await_with_busy_screen(
                                         terminal,
+                                        &last_screen,
                                         &mut self.activity_rx,
                                         InputHandler::handle_key(
                                             &mut self.state,
@@ -1416,7 +1418,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
             {
                 self.renderer.process_collapsed = true;
             }
-            terminal.draw(|f| {
+            let completed = terminal.draw(|f| {
                 let size = f.size();
                 
                 // The whole screen belongs to the semantic tree (nodes in
@@ -1900,6 +1902,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                 }
 
             })?;
+            last_screen = Some(completed.buffer.clone());
         }
         
         let _ = (draw_count, drain_count, self.fetch_call_count);
@@ -1976,6 +1979,7 @@ fn a_chat_only_change_is_a_view_change() {
 /// takes minutes) turns into this screen. No phase/percentage is invented.
 async fn await_with_busy_screen<F, T, B>(
     terminal: &mut ratatui::Terminal<B>,
+    last_screen: &Option<ratatui::buffer::Buffer>,
     activity_rx: &mut tokio::sync::watch::Receiver<String>,
     fut: F,
 ) -> T
@@ -1998,12 +2002,10 @@ where
                 let secs = start.elapsed().as_secs();
                 let phase = if activity.is_empty() { String::new() } else { format!(" · {activity}") };
                 let _ = terminal.draw(|f| {
+                    if let Some(prev) = last_screen { f.buffer_mut().clone_from(prev); }
                     let a = f.size();
-                    f.render_widget(Clear, a);
-                    let w = a.width.min(60); let h = 5.min(a.height);
-                    let r = Rect { x: a.x + (a.width - w) / 2, y: a.y + (a.height - h) / 2, width: w, height: h };
-                    f.render_widget(Paragraph::new(format!("Helix 工作中{phase} · 已等待 {secs}s\n（事件仍会记录；等待本轮回复）"))
-                        .block(Block::default().borders(Borders::ALL).title(" Helix ")), r);
+                    let r = Rect { x: a.x, y: a.y + a.height.saturating_sub(1), width: a.width, height: 1 };
+                    f.render_widget(Paragraph::new(format!(" Helix 工作中{phase} · 已等待 {secs}s ")), r);
                 });
             }
         }
