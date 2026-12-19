@@ -63,7 +63,7 @@ impl TuckAuditClient {
         TuckAuditClient {
             base_url: base_url.into(),
             key: key.into(),
-            client: reqwest::Client::new(),
+            client: reqwest::Client::builder().no_proxy().build().expect("local tuck audit client"),
         }
     }
 

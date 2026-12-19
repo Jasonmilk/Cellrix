@@ -100,7 +100,7 @@ enum BundleErr {
 async fn upstream_bundle(
     endpoint: &str,
 ) -> Result<(serde_json::Value, serde_json::Value, Option<cellrix_protocol::CapabilityManifest>), BundleErr> {
-    let resp = reqwest::Client::new()
+    let resp = reqwest::Client::builder().no_proxy().build().expect("local snapshot client")
         .get(format!("{endpoint}/v1/agent/snapshot"))
         .send()
         .await
@@ -457,7 +457,7 @@ async fn answer(
     job: Option<&str>,
     real_chain: bool,
 ) -> Result<String> {
-    let resp = reqwest::Client::new()
+    let resp = reqwest::Client::builder().no_proxy().build().expect("local chat client")
         .post(format!("{endpoint}/v1/chat"))
         .header("Accept", "text/event-stream")
         .json(&match job {
