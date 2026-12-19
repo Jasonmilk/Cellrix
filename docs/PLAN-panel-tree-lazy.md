@@ -111,3 +111,13 @@ C6/C7/C8 未量。下一步先补 C5（用隔离临时 store，不碰真实经�
   再 `alt+r` 得 6（缓存）。此前真实模型 TUI 选 p2 后新 period parent==p2 已验（22:48）。
 - 测试：`cellrix-ui --lib` 238 pass；`cellrix-cli --bin` 7 pass；`cargo check` ok。
   临时 50057/50063 已停；用户 50050/50052/50061 未动（跑旧二进制）。
+
+## 10. C6 错误态实测（2026-12-20 00:20）
+
+- 临时 50058（WebUI，`--anaphase-endpoint http://127.0.0.1:59999` 死端点）+ headless Chrome：
+  2 roots、默认 open=0；点第一个 root 后 open=1，root 数仍 2。
+  该 root 内显示：`取不到：连接失败: error sending request ...`
+  → 单个 root 失败没有清空/污染其它 roots，符合 C6。
+- 临时 50058/Chrome 已停；用户 50050/50052/50061 未动。
+- 三模式：重新跑 `resume_from_kth_period` 测，`cargo test --test run_cycle_pipeline` 通过
+  （包含 Drive/Partner/Survive 的 resume_period 选择断言）。
