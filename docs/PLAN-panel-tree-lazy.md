@@ -121,3 +121,15 @@ C6/C7/C8 未量。下一步先补 C5（用隔离临时 store，不碰真实经�
 - 临时 50058/Chrome 已停；用户 50050/50052/50061 未动。
 - 三模式：重新跑 `resume_from_kth_period` 测，`cargo test --test run_cycle_pipeline` 通过
   （包含 Drive/Partner/Survive 的 resume_period 选择断言）。
+
+## 11. C3 TUI 请求直接计数（2026-12-20 00:42）
+
+- 临时 Anaphase 50063 + 计数代理 50058；TUI 以 50058 为 `--anaphase-endpoint`（snapshot 仍走 stdio）。
+- 实测：
+  - 首次展开 root：`/v1/sessions?root=` 请求 1 次，出现 6 个 `↳` 行；
+  - 折叠：0 行；
+  - 再展开：请求仍是 1，6 行（TUI cache 生效）；
+  - 选第 2 轮并发新消息：1.0s 后新 period（第 8 个文件）；
+  - 发送后缓存失效并折叠：再选 root 展开 → 请求变 2，轮次变 7（新 turn 出现）；
+  - 最新 period 的 `context/inject.resume_from` 仍为 p2。
+- 这补齐了 TUI 侧的 C3/C4 直接计数。临时 50058/50063 已停；用户 50050/50052/50061 未动。
