@@ -87,6 +87,11 @@ pub struct App {
     pub force_all_zones: bool,
     /// 侧栏里选中的会话序号（0-based）。`None` ⇒ 没选（不静默用默认）。
     pub session_sel: Option<usize>,
+    /// Lazy session tree (view state): one root expanded at a time; its fetched turns.
+    pub session_expanded: Option<String>,
+    pub session_turns: Vec<(String, String)>,
+    pub session_turns_cache: HashMap<String, Vec<(String, String)>>,
+    pub anaphase_endpoint: Option<String>,
     /// **侧栏是否显示**（视图状态，不进 `AppState`，与 `chat_scroll` 同族）。
     pub sidebar_visible: bool,
     /// **焦点域**：`Main`（输入/对话）或 `Sidebar`（会话列表）。**Status 不进循环**（只读）。
@@ -621,6 +626,10 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
             current_height: 0,
             force_all_zones: false,
             session_sel: None,
+            session_expanded: None,
+            session_turns: Vec::new(),
+            session_turns_cache: HashMap::new(),
+            anaphase_endpoint: None,
             focus_domain: FocusDomain::Main,
             status_detail: false,
             focus_before_detail: FocusDomain::Main,
@@ -684,6 +693,81 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
     /// 健康检查通道的发送端（CLI 的轮询任务用它推最新检查结果）。
     pub fn health_handle(&self) -> mpsc::Sender<Vec<(String, bool)>> {
         self.health_tx.clone()
+    }
+
+    pub fn set_anaphase_endpoint(&mut self, ep: Option<String>) {
+        self.anaphase_endpoint = ep.filter(|s| !s.trim().is_empty());
+    }
+
+    /// Fetch only the selected root's turn slice and fold it into the local view snapshot.
+    /// Expansion is view state; it never writes back to the session event store.
+    async fn toggle_session_expand(&mut self, root: &str) {
+        if self.session_expanded.as_deref() == Some(root) {
+            self.session_expanded = None; self.apply_session_expansion(); return;
+        }
+        if let Some(rows) = self.session_turns_cache.get(root).cloned() {
+            self.session_expanded = Some(root.to_string()); self.session_turns = rows; self.apply_session_expansion(); return;
+        }
+        let Some(ep) = self.anaphase_endpoint.clone() else {
+            crate::app::writers::set_last_response(&mut self.state, Some("[session: 未配置 anaphase endpoint，无法展开轮次]".to_string()));
+            return;
+        };
+        match cellrix_transport::anaphase_client::HttpAnaphaseClient::new(ep).get_session_turns(root).await {
+            Ok(v) => {
+                let mut ps: Vec<(String, String, String)> = v.get("periods").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|p| Some((p.get("first_ts")?.as_str()?.to_string(), p.get("period_id")?.as_str()?.to_string(), p.get("preview").and_then(|x| x.as_str()).unwrap_or("").to_string()))).collect()).unwrap_or_default();
+                ps.sort_by(|a, b| a.0.cmp(&b.0));
+                self.session_turns = ps.iter().enumerate().map(|(i, (_, pid, prev))| (pid.clone(), format!("  ↳ {}. {}", i + 1, prev.chars().take(70).collect::<String>()))).collect();
+                self.session_turns_cache.insert(root.to_string(), self.session_turns.clone());
+                self.session_expanded = Some(root.to_string());
+                self.apply_session_expansion();
+            }
+            Err(e) => crate::app::writers::set_last_response(&mut self.state, Some(format!("[session: 展开失败：{e}]"))),
+        }
+    }
+
+    /// Rebuild the in-memory `sessions` node from root rows + (if expanded) its loaded turns.
+    fn apply_session_expansion(&mut self) {
+        let Some(snap) = self.state.snapshot().cloned() else { return; };
+        let Some(node) = snap.semantic_tree().iter().find(|n| n.id() == "sessions") else { return; };
+        let content = node.content().clone();
+        let Some(branches) = content.get("branches").and_then(|x| x.as_array()) else { return; };
+        let ids = content.get("conversation_ids").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+        let old_pids = content.get("period_ids").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+        let mut out_b = Vec::new(); let mut out_c = Vec::new(); let mut out_p = Vec::new();
+        for i in 0..branches.len() {
+            if !old_pids.is_empty() && old_pids.get(i).and_then(|x| x.as_str()).map(|s| !s.is_empty()).unwrap_or(false) { continue; }
+            let cid = ids.get(i).and_then(|x| x.as_str()).unwrap_or("").to_string();
+            out_b.push(branches[i].clone()); out_c.push(cid.clone()); out_p.push(String::new());
+            if self.session_expanded.as_deref() == Some(cid.as_str()) {
+                for (pid, label) in &self.session_turns { out_b.push(serde_json::json!(label)); out_c.push(cid.clone()); out_p.push(pid.clone()); }
+            }
+        }
+        let new_content = serde_json::json!({"branches": out_b, "conversation_ids": out_c, "period_ids": out_p});
+        if new_content == content { return; }
+        let mut snap = snap;
+        if snap.set_node_content("sessions", new_content) { crate::app::writers::set_snapshot(&mut self.state, Some(snap)); }
+    }
+
+    /// Enter/click the selected session row: root => expand/collapse; turn => resume that turn.
+    async fn activate_session_row(&mut self, idx: usize) {
+        let Some(id) = self.state.session_id_at(idx) else { return; };
+        let pid = self.state.session_period_at(idx).unwrap_or_default();
+        if !id.is_empty() && pid.is_empty() && self.anaphase_endpoint.is_some() {
+            self.toggle_session_expand(&id).await;
+            return;
+        }
+        InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id, &pid).await;
+        self.focus_domain = FocusDomain::Main;
+        crate::app::writers::set_focus_user_set(&mut self.state, false);
+        self.focus_chat_input();
+        self.chat_scroll = 0;
+    }
+
+    /// A new user turn may add a period to the expanded root; drop the cached slice and
+    /// collapse so the next expand fetches fresh rows (no stale tree).
+    fn invalidate_session_turns(&mut self) {
+        self.session_turns_cache.clear();
+        if self.session_expanded.is_some() { self.session_expanded = None; self.session_turns.clear(); self.apply_session_expansion(); }
     }
 
     pub fn attach_cockpit(&mut self, client: Arc<dyn AnaphaseClient>, poll_interval: Duration) {
@@ -1066,9 +1150,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                 if key.code == crossterm::event::KeyCode::Enter
                                     && self.focus_domain == FocusDomain::Sidebar
                                 {
-                                    if let Some(i) = self.session_sel { if let Some(id) = self.state.session_id_at(i) {
-                                        InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id, &self.state.session_period_at(i).unwrap_or_default()).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input(); self.chat_scroll = 0;
-                                    } }
+                                    if let Some(i) = self.session_sel { self.activate_session_row(i).await; }
                                     handled = true;
                                 }
                                 if key.code == crossterm::event::KeyCode::Esc && self.status_detail {
@@ -1139,9 +1221,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                         if std::env::var("CELLRIX_KEY_TRACE").is_ok() {
                                             eprintln!("[key] session_resume sel={:?}", self.session_sel);
                                         }
-                                        if let Some(idx) = self.session_sel { if let Some(id) = self.state.session_id_at(idx) {
-                                            InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id, &self.state.session_period_at(idx).unwrap_or_default()).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input(); self.chat_scroll = 0;
-                                        } } else {
+                                        if let Some(idx) = self.session_sel { self.activate_session_row(idx).await; } else {
                                             crate::app::writers::set_last_response(
                                                 &mut self.state,
                                                 Some("[session: 先用 ↑↓ 或 alt+j/k 选一段]".to_string()),
@@ -1265,7 +1345,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                     } else if self.transport.supports_pending_action() {
                                         while self.transport.try_take_action_response().is_some() {} // drop stale response from a timed-out action
                                         match InputHandler::begin_input_send(&mut self.state, &mut self.transport).await {
-                                            Ok(Some(aid)) => { self.request_in_flight = true; action_started = Some(Instant::now()); last_action_secs = 0; pending_action = Some(aid); }
+                                            Ok(Some(aid)) => { self.request_in_flight = true; action_started = Some(Instant::now()); last_action_secs = 0; pending_action = Some(aid); self.invalidate_session_turns(); }
                                             Ok(None) => {}
                                             Err(e) => return Err(e),
                                         }
@@ -1325,9 +1405,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                                     t.elapsed() < std::time::Duration::from_millis(400)
                                                         && c == mouse.column && r == mouse.row
                                                 }).unwrap_or(false);
-                                                if dbl { if let Some(id) = self.state.session_id_at(i) {
-                                                    InputHandler::send_resume_session(&mut self.transport, &self.req_map, &id, &self.state.session_period_at(i).unwrap_or_default()).await; self.focus_domain = FocusDomain::Main; crate::app::writers::set_focus_user_set(&mut self.state, false); self.focus_chat_input(); self.chat_scroll = 0;
-                                                } }
+                                                if dbl { self.activate_session_row(i).await; }
                                                 self.last_click = Some((std::time::Instant::now(), mouse.column, mouse.row));
                                             }
                                         }
@@ -1406,6 +1484,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
 
             /* 按需渲染：**以视图身份（grid hash）为唯一内容判据**，不看 `epoch_time`
              * 裸值（那会制造假变化）。首帧必画；输入与可靠性事件强制全画。 */
+            self.apply_session_expansion(); // local view rows only: root rows + one expanded root's fetched turns
             let (w, h) = terminal.size().map(|r| (r.width as usize, r.height as usize)).unwrap_or((80, 24));
             let current_identity = self
                 .state

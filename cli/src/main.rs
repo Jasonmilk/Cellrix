@@ -680,6 +680,7 @@ async fn main() -> anyhow::Result<()> {
                 None => create_transport(mode, exec, socket, UdsRole::Server).await?,
             };
             let mut app = App::new(transport).await?;
+            app.set_anaphase_endpoint(anaphase_endpoint.clone());
             /* 格 B：确认落点**显式注入**（不读 env、不读钟）。三件必须同时给；
              * 缺一就报错而不是悄悄不落行 —— 静默不落行与"确认了"无法区分。 */
             // 供模式事件复用（`--intent-*` 被 move 进 intent_sink 之前先留一份）

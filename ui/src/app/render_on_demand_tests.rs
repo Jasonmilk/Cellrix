@@ -265,6 +265,10 @@ fn test_app() -> (super::App, mpsc::Sender<AgentEvent>, mpsc::Sender<Event>) {
         current_height: 0,
         force_all_zones: false,
         session_sel: None,
+        session_expanded: None,
+        session_turns: Vec::new(),
+        session_turns_cache: HashMap::new(),
+        anaphase_endpoint: None,
         /* 夹具引用默认值的**唯一源**，不写字面量：默认值一改，夹具跟着走（否则会静静地测另一件事）。 */
         sidebar_visible: super::DEFAULT_SIDEBAR_VISIBLE,
         status_detail: false,

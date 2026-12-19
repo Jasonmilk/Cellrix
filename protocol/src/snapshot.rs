@@ -152,6 +152,11 @@ impl SemanticSnapshot {
     pub(crate) fn set_metrics(&mut self, v: serde_json::Value) { self.metrics = v; }
     pub(crate) fn push_node_inner(&mut self, n: SemanticNode) { self.semantic_tree.push(n); }
     pub(crate) fn set_active_focus_inner(&mut self, v: Option<String>) { self.active_focus = v; }
+    /// View-only local patch (e.g. the TUI expands a session tree from a fetched slice).
+    /// It replaces one node content in this in-memory snapshot; it is never persisted.
+    pub fn set_node_content(&mut self, id: &str, content: serde_json::Value) -> bool {
+        if let Some(n) = self.semantic_tree.iter_mut().find(|n| n.id() == id) { n.set_content_inner(content); true } else { false }
+    }
     pub(crate) fn set_layout_overrides_inner(&mut self, v: Option<LayoutHints>) { self.layout_overrides = v; }
     /// 创建新的语义快照（默认无 PFP/SAP）
     pub fn new(epoch_time: u64, status: String) -> Self {
