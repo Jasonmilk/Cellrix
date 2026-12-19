@@ -1260,6 +1260,7 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                                     if pending_action.is_some() {
                                         handled = true; // one action at a time; do not send concurrently
                                     } else if self.transport.supports_pending_action() {
+                                        while self.transport.try_take_action_response().is_some() {} // drop stale response from a timed-out action
                                         match InputHandler::begin_input_send(&mut self.state, &mut self.transport).await {
                                             Ok(Some(aid)) => { self.request_in_flight = true; action_started = Some(Instant::now()); last_action_secs = 0; pending_action = Some(aid); }
                                             Ok(None) => {}

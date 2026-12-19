@@ -133,6 +133,7 @@ impl InputHandler {
             }
             Ok(ActionResponse::Failure { error, recoverable }) => crate::app::writers::record_failure(state, &error, recoverable),
             Ok(ActionResponse::Pending { .. }) => crate::app::writers::set_last_response(state, Some("… 处理中 (pending)".to_string())),
+            Err(UiError::RequestTimeout) => crate::app::writers::record_failure(state, "等待 agent 响应超时", true),
             Err(_) => crate::app::writers::record_failure(state, "无法连接 agent", false),
         }
         crate::app::writers::set_input_action(state, Some(action_id.to_string()));
