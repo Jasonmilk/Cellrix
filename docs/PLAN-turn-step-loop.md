@@ -296,3 +296,19 @@ Owner 要的不只是把 thinking 展示出来，而是 **所有东西都要有�
 - `.htag` 现在带 `role=button tabindex=0 data-h="@rN"`；processHtml 的 `.mprocs` 带 `data-period`。
 - 点击或 Enter/Space 一个 `@rN` → `showTrace(period)` 打开该轮证轨。
 - 仍未做：按 handle 精确定位到该 lode/该 hit（当前只到证轨）；不改变 raw JSON 中 handle 的原文。
+
+## 16. 输入契约第一刀：receipt + Steer 下一 Step（2026-12-20 18:52）
+
+- `send_message` 的 stdio handler 立即返回 `accepted`；Turn 在 `tokio::spawn` 后台执行（用 OwnedMutexGuard），
+  run_loop 继续读取下一条动作，不再被整轮阻塞。
+- 新 action `steer_message`（manifest 已声明）只在 agent 忙时入队；否则返回 `no active turn`。
+- AgentContext 增加 `steer_inbox: Arc<Mutex<Vec<String>>>` + `steer_messages`；在 state loop 进入 Reasoning 前 claim，
+  以 `user/message {steer:true}` 事件写入并在该 Step / 后续 Step prompt 中出现（`[user messages sent while this Turn was running]`）。
+- Reflection finalize prompt 使用含 steer 的 `steered_input`；否则虽在 Reasoning 收到 Steer，最终化仍用原问题（实测会违背 Steer）。
+- Cellrix 忙时输入框 send → `steer_message` action，不再是 sendQueue；note「已 Steer：下一个 Step 生效」。
+  `runSend` 在 accepted 后轮询状态直到出现新 Helix 消息才释放 `sending` / 发下一次。
+- 对话流 + 证轨：`user/message {steer:true}` → `[用户] [Steer] 文本` 节点，仍在 Step 流里。
+- 实测（Tuck up, Mind degraded Noop）：weather turn 第1步运行中发 steer「只回复收到」→ 第二 Step think 看到，
+  **最终回答 = 收到**（修复前最终化只回原问题天气）；receipt 立即返回，未再等 15s。
+- 未做：Queue next turn 标签/按钮；Stop；pending 行富样式；未 claim 的 steer 在无工具 Step 结束后的处置。
+  另外验证时发现 Mind 50052 无法重启：WAL hash chain broken at segment 0 record 15017——需要单独处理，不是本功能改动导致的代码问题。
