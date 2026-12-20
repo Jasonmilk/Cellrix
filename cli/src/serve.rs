@@ -359,7 +359,7 @@ function showTrace(period){
 function closeTrace(){ $('traceMask').hidden=true; document.body.style.overflow=''; }
 function renderTrace(j,period){
  const evs=(j&&j.events)||[]; let mem=null;
- for(const e of evs){ if(e.type==='context/inject'&&e.data&&e.data.memory_retrieval) mem=e.data.memory_retrieval; }
+ for(const e of evs){ const d=e.data||{}; const m=d.memory_retrieval||(d.choice&&d.choice.memory_retrieval); if(e.type==='context/inject'&&m) mem=m; }
  $('traceMeta').innerHTML='<code>'+esc(period)+'</code> · '+evs.length+' 个事件';
  if(j&&j.error){ $('traceBody').innerHTML='<div class="trwarn">'+esc(j.error)+'</div>'; return; }
  if(!mem){ $('traceBody').innerHTML='<div class="empty">这一轮没有 memory_retrieval。可能是升级前的会话，或本轮没有检索。</div>'; return; }

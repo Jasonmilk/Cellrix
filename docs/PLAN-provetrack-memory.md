@@ -111,3 +111,11 @@ Cellrix 证轨要沿同一根事件流再长出证明层：
 ### 记录路径 / GitHub
 - 唯一事实写入现有 session stream（路径由 `session_events_path` 配置，当前 `~/.helix/anaphase-sessions`）。
 - 未新增任何被 git track 的记录文件；三个仓库 `data/` 都在 `.gitignore`；tracked 的只有 fixtures。
+
+## 6. 修复：证轨抽屉“没信息”（2026-12-20 11:46）
+
+- 事实：`memory_retrieval` 在 `context/inject.data.choice.memory_retrieval`（因为 memory_choice_detail 被放进 choice），
+  WebUI 之前找 `data.memory_retrieval` → 什么都看不到。数据在：最新轮 6 nodes / 15 edges / query / trace。
+- 修：同时读 `data.memory_retrieval || data.choice.memory_retrieval`；用最新真实轮验证：
+  query「我具体什么时间告诉你我喜欢橙子的?」、6 节点、15 Temporal 边显示；node --check pass、CLI 7 pass。
+- 需要重启/刷新 `cellrix-cli serve`（50050）才能加载新页面；anaphase 50061 不用重启。
