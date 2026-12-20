@@ -183,3 +183,29 @@ DSH 的要点（已读 `llm-streaming` / `conversation` 文档）：
 - 浏览器 QA/QB 忙碌发送：queue=1→自动发送成功，最终 4 条消息，note 回 `已发送`。
 - live 边界注入：开头 think A + 新 call think B → `思考过程 2 段 / 调用 1, 调用 2`，stream 旧文本被清掉。
 - 真实 SSE：一次调用看到 `start stream`、`start thinking` 与对应 end；多工具调用前 gate 仍抑制 JSON 计划。
+
+## 11. 主对话改成事件流，而不是类别桶 (2026-12-20 16:40)
+
+Owner 纠正：不要提前规定「思考过程 / 工具调用 / 记忆」的预设形状；Helix 调用 think 就在它的
+时间位置显示 think，调用 tool 就显示 tool。DSH 的 flow 是按事件顺序的 Node 流，不是分类卡片。
+
+- 新增 `buildTimeline(evs)`：按 `seq` 顺序把
+  `context/inject(memory)` → `assistant/think` → `tool/call` → `tool/result` → 下一次 think …
+  组成 `steps[]`；`assistant/usage` 只用于调用号/用量，不参与分类展示。
+- 主对话 `processHtml(p)` 不再有「思考过程 / 工具调用 / 记忆」三个聚合 section；
+  它按 `p.timeline` 顺序渲染一个个独立 `<details class="mproc">`：
+  - `记忆检索`（在事件发生位置，点击它是 memory 详情/chips）
+  - `思考 · 调用 N`
+  - `工具 · weather ✓`
+  - 下一次 `思考 · 调用 N+1`
+  - 最后才是答案 .md
+  点任何一步只展开这一步；不存在点“思考”把记忆也展开。
+- live 流也用 `live.steps[]`，同一顺序：thinking start/content → tool start/end → 下一次 thinking。
+  `renderLive` 用同一个 `processHtml(..., liveMode=true)`，所以实时与定稿的可见顺序一致。
+- 旧 localStorage 里的 `p.think/tools/memory` 只作为短过渡 fallback；reload 后 latest-trace
+  会重建 timeline。 
+- 实测 temp 真链路（weather）的事件顺序：
+  `记忆检索 25 片 → 思考·调用1 144字 → 工具·weather ✓ → 思考·调用2 425字 → 回答 → 用量`。
+  Live synthetic：`思考 2字 → 工具 weather ✓ → 思考 2字`。
+- 本轮未把证轨的深层 detail sections（记忆连接/组装/raw JSON）重排；它们是诊断 draw，
+  主对话事件流不再受它们影响。若 owner 要把证轨也变同构 flow，下一步可把 timeline 作为证轨首屏。
