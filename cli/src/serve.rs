@@ -268,6 +268,7 @@ main#chat{min-width:0;min-height:0;display:flex;flex-direction:column}
 .msg{max-width:86%;margin:12px 0;padding:10px 13px;border:1px solid var(--line);border-radius:10px;background:var(--panel);white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.user{margin-left:auto;background:#172740;border-color:#2a4369}.msg .who{font-size:11px;color:var(--dim);margin-bottom:3px;letter-spacing:.4px}
 #live .msg.live{border-color:#31557d;background:#0e1b2ade}.lthink{margin:4px 0 8px;border-left:2px solid var(--line);padding-left:8px;color:var(--dim);font-size:12px}.lthink summary{cursor:pointer}.lthink pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,Menlo,monospace;margin:4px 0}.ltxt{white-space:pre-wrap;overflow-wrap:anywhere}.lcur{color:var(--blue);animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:.15}}
+.ltools{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0}.ltool{font-size:12px;border:1px solid var(--line);border-radius:5px;padding:2px 7px;color:var(--dim)}.ltool.run{color:var(--violet);border-color:#51456a}.ltool.ok{color:var(--green)}.ltool.bad{color:var(--red)}
 .empty{color:var(--dim);text-align:center;padding:44px 16px}.hintline{max-width:860px;margin:0 auto 8px;font-size:12px;color:var(--dim)}
 #process{max-width:860px;margin:0 auto 10px}#process>summary{cursor:pointer;color:var(--dim);font-size:12px}#process .node{margin:4px 0;color:var(--dim);font-size:12px}#process pre{color:#b8c7dc;white-space:pre-wrap;margin:3px 0 8px;font:12px/1.45 ui-monospace,Menlo,monospace}
 #working{max-width:860px;width:100%;margin:0 auto;padding:3px 24px;color:var(--violet);font-size:12px;min-height:22px}
@@ -333,9 +334,9 @@ function renderMessages(v){
  $('messages').innerHTML=h; const t=$('transcript'); t.scrollTop=t.scrollHeight;
 }
 function helixCount(v){ return ((v&&v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix').length; }
-function renderLive(){ const el=$('live'); if(!el) return; if(!live){ el.innerHTML=''; return; } let h='<div class="msg live"><div class="who">Helix · '+(live.answered?'等待定稿…':'生成中…')+'</div>'; if(live.think) h+='<details class="lthink" open><summary>思考</summary><pre>'+esc(live.think)+'</pre></details>'; h+='<div class="ltxt">'+esc(live.text||'')+(live.text?'<span class="lcur">▍</span>':'<span class="hint">等待模型输出…</span>')+'</div></div>'; el.innerHTML=h; const t=$('transcript'); if(t.scrollHeight-t.scrollTop-t.clientHeight<180) t.scrollTop=t.scrollHeight; }
+function renderLive(){ const el=$('live'); if(!el) return; if(!live){ el.innerHTML=''; return; } let h='<div class="msg live"><div class="who">Helix · '+(live.answered?'等待定稿…':'生成中…')+'</div>'; if(live.think) h+='<details class="lthink" open><summary>思考</summary><pre>'+esc(live.think)+'</pre></details>'; if(live.tools&&live.tools.length) h+='<div class="ltools">'+live.tools.map(t=>'<div class="ltool '+(t.ok===null||t.ok===undefined?'run':t.ok?'ok':'bad')+'">工具 '+esc(t.tool||'?')+' · '+(t.ok===null||t.ok===undefined?'进行中':t.ok?'成功':'失败')+'</div>').join('')+'</div>'; h+='<div class="ltxt">'+esc(live.text||'')+(live.text?'<span class="lcur">▍</span>':'<span class="hint">等待模型输出…</span>')+'</div></div>'; el.innerHTML=h; const t=$('transcript'); if(t.scrollHeight-t.scrollTop-t.clientHeight<180) t.scrollTop=t.scrollHeight; }
 function scheduleLive(){ if(liveRaf) return; liveRaf=requestAnimationFrame(()=>{ liveRaf=0; renderLive(); }); }
-function onLiveEvent(m){ let ev; try{ev=JSON.parse(m.data)}catch(e){return;} if(ev.event!=='text_message_content') return; const d=ev.data||{}; const id=d.message_id||''; if(id!=='stream'&&id!=='thinking') return; if(!live) return; if(id==='thinking') live.think+=d.delta||''; else live.text+=d.delta||''; scheduleLive(); }
+function onLiveEvent(m){ let ev; try{ev=JSON.parse(m.data)}catch(e){return;} const d=ev.data||{}; if(ev.event==='tool_call_start'){ if(!live) return; live.tools.push({call_id:d.call_id||'',tool:d.tool||'?',ok:null}); scheduleLive(); return; } if(ev.event==='tool_call_end'){ if(!live) return; let t=live.tools.find(x=>x.call_id===d.call_id); if(!t){ t={call_id:d.call_id||'',tool:'?',ok:null}; live.tools.push(t); } t.ok=d.ok; scheduleLive(); return; } if(ev.event!=='text_message_content') return; const id=d.message_id||''; if(id!=='stream'&&id!=='thinking') return; if(!live) return; if(id==='thinking') live.think+=d.delta||''; else live.text+=d.delta||''; scheduleLive(); }
 function renderProcess(v){
  const nodes=(v.nodes||[]).filter(n=>n.type!=='ActionButton'&&n.id!=='sessions'&&n.id!=='history'&&n.id!=='status');
  $('procN').textContent=nodes.length;
@@ -405,7 +406,7 @@ function renderSessions(sn){
 }
 async function sendAction(){
  if(sending) return; const el=$('inp'); const text=el.value.trim(); if(!text) return;
- sending=true; localEcho=text; live={text:'',think:'',baseHelix:helixCount(lastState)}; el.value=''; $('send').disabled=true; $('note').textContent='发送中…'; if(lastState) renderMessages(lastState); renderLive();
+ sending=true; localEcho=text; live={text:'',think:'',tools:[],baseHelix:helixCount(lastState)}; el.value=''; $('send').disabled=true; $('note').textContent='发送中…'; if(lastState) renderMessages(lastState); renderLive();
  try{ const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'send_message',parameters:{message:text}})}); const j=await r.json();
   if(j.ok){ turnCache={}; selectedTurn=''; $('note').textContent='已发送，等待回复…'; lastStable=''; if(live){ live.answered=true; scheduleLive(); } }
   else { live=null; renderLive(); localEcho=null; el.value=text; $('note').textContent='发送失败：'+(j.error||'?'); }
