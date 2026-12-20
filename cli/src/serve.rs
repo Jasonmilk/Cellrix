@@ -269,6 +269,7 @@ main#chat{min-width:0;min-height:0;display:flex;flex-direction:column}
 .msg.user{margin-left:auto;background:#172740;border-color:#2a4369}.msg .who{font-size:11px;color:var(--dim);margin-bottom:3px;letter-spacing:.4px}
 #live .msg.live{border-color:#31557d;background:#0e1b2ade}.lthink{margin:4px 0 8px;border-left:2px solid var(--line);padding-left:8px;color:var(--dim);font-size:12px}.lthink summary{cursor:pointer}.lthink pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,Menlo,monospace;margin:4px 0}.ltxt{white-space:pre-wrap;overflow-wrap:anywhere}.lcur{color:var(--blue);animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:.15}}
 .ltools{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0}.ltool{font-size:12px;border:1px solid var(--line);border-radius:5px;padding:2px 7px;color:var(--dim)}.ltool.run{color:var(--violet);border-color:#51456a}.ltool.ok{color:var(--green)}.ltool.bad{color:var(--red)}
+.mproc{margin:5px 0 8px;border-left:2px solid var(--line);padding-left:8px;color:var(--dim);font-size:12px}.mproc summary{cursor:pointer}.mthink,.tpre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,Menlo,monospace}.mtools{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}.mproc .ltool{font-size:11px}
 .empty{color:var(--dim);text-align:center;padding:44px 16px}.hintline{max-width:860px;margin:0 auto 8px;font-size:12px;color:var(--dim)}
 #process{max-width:860px;margin:0 auto 10px}#process>summary{cursor:pointer;color:var(--dim);font-size:12px}#process .node{margin:4px 0;color:var(--dim);font-size:12px}#process pre{color:#b8c7dc;white-space:pre-wrap;margin:3px 0 8px;font:12px/1.45 ui-monospace,Menlo,monospace}
 #working{max-width:860px;width:100%;margin:0 auto;padding:3px 24px;color:var(--violet);font-size:12px;min-height:22px}
@@ -301,7 +302,7 @@ button{background:#1a2a42;color:#cfe3ff;border:1px solid #304766;border-radius:7
 const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let lastStable='', lastState=null, openRoots=new Set(), turnCache={}, loading={}, sending=false, localEcho=null, selectedTurn='', treeSig='';
-let live=null, liveRaf=0;
+let live=null, liveRaf=0, processByAnchor={}; try{ processByAnchor=JSON.parse(localStorage.getItem('cellrix.proc.v1')||'{}'); }catch(e){}
 const phaseCN={Perception:'感知',PreAssessment:'预评估',MemoryRetrieval:'检索记忆',Reasoning:'推理',ReflexCheck:'自检',Execution:'执行',Reflection:'反思',HITL:'等待确认'};
 const modeCN={partner:'协作',driving:'直驱',survival:'自主'};
 function activityCN(a){ if(!a) return ''; if(a.startsWith('tool:')) return '调用 '+a.slice(5).trim(); return phaseCN[a]||a; }
@@ -322,11 +323,13 @@ function renderStatus(v){
  const act=activityCN(v.activity||'');
  $('working').textContent=(sending||act)?('Helix 正在工作'+(act?' · '+act:'')+(sending?' …':'')):'';
 }
+function mkey(it){ return (it.anchor||'')+'|'+String(it.text||'').slice(0,80); }
+function processHtml(p){ if(!p||(!p.think&&!(p.tools||[]).length)) return ''; let s=''; if(p.think) s+='思考'; if(p.tools&&p.tools.length) s+=(s?' · ':'')+'工具 '+p.tools.length; let h='<details class="mproc"><summary>过程 · '+s+'</summary>'; if(p.think) h+='<pre class="mthink">'+esc(p.think)+'</pre>'; if(p.tools&&p.tools.length) h+='<div class="mtools">'+p.tools.map(t=>'<div class="ltool '+(t.ok===null||t.ok===undefined?'run':t.ok?'ok':'bad')+'">工具 '+esc(t.tool||'?')+' · '+(t.ok===null||t.ok===undefined?'进行中':t.ok?'成功':'失败')+'</div>').join('')+'</div>'; return h+'</details>'; }
 function renderMessages(v){
  const items=(v.messages&&v.messages.items)||[]; let h='';
  for(const it of items){
   const cls=it.role==='driver'?' user':''; const who=it.role==='driver'?'你':it.role==='helix'?'Helix':(it.role||'消息');
-  h+='<div class="msg'+cls+'"><div class="who">'+esc(who)+'</div>'+esc(it.text||'')+'</div>';
+  h+='<div class="msg'+cls+'"><div class="who">'+esc(who)+'</div>'+(it.role==='helix'?processHtml(processByAnchor[mkey(it)]):'')+esc(it.text||'')+'</div>';
  }
  if(localEcho){ h+='<div class="msg user"><div class="who">你 · 发送中…</div>'+esc(localEcho)+'</div>'; }
  if(!items.length && !localEcho) h='<div class="empty">还没有对话。在下方写下你的问题，Enter 发送。</div>';
@@ -363,16 +366,25 @@ function showTrace(period){
  fetch('/api/trace?period='+encodeURIComponent(period),{cache:'no-store'}).then(r=>r.json()).then(j=>renderTrace(j,period)).catch(e=>{ $('traceBody').innerHTML='<div class="trwarn">取不到证轨：'+esc(String(e))+'</div>'; });
 }
 function closeTrace(){ $('traceMask').hidden=true; document.body.style.overflow=''; }
+function traceProcessHtml(evs){
+ const thinks=evs.filter(e=>e.type==='assistant/think').map(e=>(e.data||{}).text||'').filter(Boolean);
+ const calls=evs.filter(e=>e.type==='tool/call'); const results=evs.filter(e=>e.type==='tool/result');
+ let h='';
+ if(thinks.length) h+='<h3>思考过程</h3><pre class="tpre">'+esc(thinks.join('\n\n---\n\n'))+'</pre>';
+ if(calls.length){ h+='<h3>工具调用</h3>'; for(const c of calls){ const d=c.data||{}; const r=results.find(x=>(x.data||{}).index===d.index); const ok=r&&r.data.ok; h+='<div class="edge">'+esc(d.tool||'?')+' '+(ok===true?'✓':ok===false?'✗':'?')+(r&&r.data.duration_ms!==undefined?' · '+esc(r.data.duration_ms)+'ms':'')+'</div>'; } }
+ return h;
+}
 function renderTrace(j,period){
  const evs=(j&&j.events)||[]; let mem=null;
  for(const e of evs){ const d=e.data||{}; const m=d.memory_retrieval||(d.choice&&d.choice.memory_retrieval); if(e.type==='context/inject'&&m) mem=m; }
  $('traceMeta').innerHTML='<code>'+esc(period)+'</code> · '+evs.length+' 个事件';
  if(j&&j.error){ $('traceBody').innerHTML='<div class="trwarn">'+esc(j.error)+'</div>'; return; }
- if(!mem){ $('traceBody').innerHTML='<div class="empty">这一轮没有 memory_retrieval。可能是升级前的会话，或本轮没有检索。</div>'; return; }
+ const ph=traceProcessHtml(evs);
+ if(!mem){ $('traceBody').innerHTML=ph+'<div class="empty">这一轮没有 memory_retrieval。可能是升级前的会话，或本轮没有检索。</div>'; return; }
  const nodes=mem.nodes||[]; const byId={}; for(const n of nodes) byId[n.id]=n;
  const nm=(id)=>{ const n=byId[id]; if(!n) return '<code>'+esc(id)+'</code>'; let t=String(n.content||'').replace(/\s+/g,' ').trim().slice(0,36); return '<span title="'+esc(id)+'">'+esc(t||id)+'</span>'; };
  const val=(v)=>v===null||v===undefined?'absent':String(v);
- let h='<div class="trsub">query: '+esc(mem.query||'—')+'</div><div class="trsub">trace_id <code>'+esc(val(mem.trace_id))+'</code> · latency '+esc(val(mem.latency_ms))+'ms · partial '+esc(val(mem.is_partial))+' · returned '+nodes.length+'</div>';
+ let h=ph+'<h3>记忆检索</h3><div class="trsub">query: '+esc(mem.query||'—')+'</div><div class="trsub">trace_id <code>'+esc(val(mem.trace_id))+'</code> · latency '+esc(val(mem.latency_ms))+'ms · partial '+esc(val(mem.is_partial))+' · returned '+nodes.length+'</div>';
  if(mem.exhaustion_reason) h+='<div class="trwarn">exhaustion: '+esc(mem.exhaustion_reason)+'</div>';
  h+='<h3>检索命中 · '+nodes.length+' 个节点</h3>';
  for(const n of nodes){ h+='<details class="tnode"><summary><b>'+esc(String(n.id||'').slice(0,8))+'…</b> · '+esc(n.tier||'')+' · act '+esc(String(n.activation??'—'))+' · '+esc(n.phase||'')+(n.recessive?' · recessive':'')+'</summary><pre>'+esc(n.content||'')+'</pre></details>'; }
@@ -417,7 +429,7 @@ async function tick(){
  try{
   const r=await fetch('/api/state',{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); const raw=await r.text(); const v=JSON.parse(raw);
   const stable=JSON.stringify([v.status,v.activity,v.nodes,v.actions,v.messages]); if(stable===lastStable) return; lastStable=stable; lastState=v;
-  if(live&&helixCount(v)>live.baseHelix){ live=null; renderLive(); }
+  if(live&&helixCount(v)>live.baseHelix){ const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const m=hs[hs.length-1]; processByAnchor[mkey(m)]={think:live.think,tools:(live.tools||[]).slice()}; try{ const ks=Object.keys(processByAnchor); for(const k of ks.slice(0,Math.max(0,ks.length-120))) delete processByAnchor[k]; localStorage.setItem('cellrix.proc.v1',JSON.stringify(processByAnchor)); }catch(e){} } live=null; renderLive(); }
   renderStatus(v); renderSessions(v.nodes.find(n=>n.id==='sessions')); renderMessages(v); renderProcess(v);
  }catch(e){ $('note').textContent='连接不上：'+String(e); }
 }

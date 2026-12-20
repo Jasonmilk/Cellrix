@@ -120,3 +120,16 @@ DSH 的要点（已读 `llm-streaming` / `conversation` 文档）：
   之后 stream 出 `\n\n11`；ActionResponse 5553ms。WebUI CDP：看到工具 pill → 看到 13 → durable 13 出现、
   live 清空、无重复。ci144_transport 9 pass；anaphase lib 343 pass；line ratchet pass。
 - 仍未做：TUI 截图式验证、TextMessageStart、RunStarted/Finished、tool arguments delta、增量 Markdown。
+
+## 7. 修订：过程不能随 final 消失（2026-12-20 13:00）
+
+- 反馈：live 思考/工具在 final 后消失，不符合 DSH（过程是可持续查看的 committed cells）。
+- WebUI：
+  - live 结束时把 `{think, tools}` 提为 `processByAnchor[anchor|text前缀]` 的 **committed process block**；
+    `renderMessages` 在该 Helix 消息的正文前渲染 `<details class="mproc">`（默认收起，随时可看）。
+  - 同一份 process 以 `cellrix.proc.v1` 缓存在 localStorage（限 120 条），刷新后仍显示。
+  - `证轨` 抽屉现在也解析并显示 `assistant/think`、`tool/call`+`tool/result`（工具名 ✓/✗ 耗时），
+    旧轮次/任意轮次都能从 session 事件重现；即使没有 memory_retrieval 也能看思考与工具。
+- 实测（CDP）：calc 7+8 → final 后 messages 出现「过程 · 思考 · 工具 1」；Page.reload 后仍存在；
+  真实 event 注入 `renderTrace` 显示 思考过程 / 工具调用 calc ✓ 81ms / 记忆检索。
+- 仍未做：新版浏览器（非同一 localStorage）下的最新过程自动重建；TUI 过程折叠；TextMessageStart/Run。
