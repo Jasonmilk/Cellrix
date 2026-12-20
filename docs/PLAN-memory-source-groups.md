@@ -30,3 +30,16 @@
 - 当前 store 19 个 periods、6 个 conversation root；分组后显示根 preview（如「我回来了,记得我吗?哈哈」），
   片段带 2026-12-20 13:37 等时间。测试期间污染 Mind 的临时 Session 无索引，显示「来源已不在当前列表」。
 - 历史超过 limit=1000 的 period 会落入上述 fallback；不会错挂根。
+
+## 再修订：区分「本经历」与「本经历外」
+
+- 用户要求：记忆追溯必须先分本经历 / 本经历外，否则来源根交叉会混淆。
+- 当前经历根来源：
+  - `enrichLatestProcess` 用 latest-trace 的 period_id 经 session-index 映射到 conversation root，并写入 `currentRoot`；
+  - 选中某轮 `selectTurn(root,period)` 时 `currentRoot=root`；新会话清空，发送后重新由 latest-trace 解析。
+  - 新 period 尚未进 session index 时，enrich 会刷新一次索引（否则当前经历根为空）。
+- 过程块/证轨的记忆小节按顺序：**本经历 → 本经历外 → 来源未知**（无 currentRoot 时只展示来源经历组）。
+  找不到根的组归「来源未知」，不冒充本经历外。
+- 过程摘要：`记忆 N（本经历 a / 本经历外 b / 来源未知 c）`（c=0 不显示）。
+- 实测：两轮同一经历 SCOPE3→SCOPE4：currentRoot 正确；第二轮出现 `mscope local`（本经历 1）与 external/unknown；
+  摘要 `记忆 22（本经历 1 / 本经历外 21）`。
