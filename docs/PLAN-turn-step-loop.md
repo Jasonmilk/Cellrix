@@ -290,3 +290,9 @@ Owner 要的不只是把 thinking 展示出来，而是 **所有东西都要有�
 - 焦点定位：processHtml 的 tool details 带 `data-tool`，`traceFocus` 优先找同一节点。
 - 标签、@rN chip、Step 顺序在对话流与证轨复用同一渲染器。
 - 未做：运行器策略事件（禁止再调工具/最终整理）仍无独立事件；@rN 暂只 tooltip 不可点击；inbox/receipt/Steer 仍未做。
+
+## 15. @rN handle 标签可操作（2026-12-20 18:45）
+
+- `.htag` 现在带 `role=button tabindex=0 data-h="@rN"`；processHtml 的 `.mprocs` 带 `data-period`。
+- 点击或 Enter/Space 一个 `@rN` → `showTrace(period)` 打开该轮证轨。
+- 仍未做：按 handle 精确定位到该 lode/该 hit（当前只到证轨）；不改变 raw JSON 中 handle 的原文。
