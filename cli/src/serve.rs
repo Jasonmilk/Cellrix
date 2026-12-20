@@ -373,7 +373,7 @@ function renderStatus(v){
  $('pill').textContent=(st?phaseCN[st]||st:'空闲')+(mode?' · '+(modeCN[mode]||mode):'');
  $('pill').className='pill'+(st&&st!=='Perception'?' busy':'');
  $('round').textContent='第 '+(c.episode_step??'—')+' 步 · 账本 '+(c.ledger_entries??'—')+' 条';
- const cb=c.context_budget; const ctx=$('ctx'); if(ctx){ if(cb){const left=Math.max(0,Math.round(cb.remaining_tokens/100)/10); ctx.textContent='上下文 '+cb.used_percent+'% · 余 '+left+'k tok'; ctx.style.color=cb.warning?'var(--red)':''; ctx.title='输入预算估算：'+(cb.used_tokens_est)+' / '+cb.budget_tokens+' tokens，'+cb.used_chars+' 字；不是供应商账单'+(cb.over?' · 已超预算':''); } else { ctx.textContent=''; ctx.style.color=''; ctx.title=''; } }
+ const cb=c.context_budget; const ctx=$('ctx'); if(ctx){ if(cb){const left=Math.max(0,Math.round(cb.remaining_tokens/100)/10); let ct='预算 '+cb.used_percent+'% · 余 '+left+'k tok'; if(cb.model_window_tokens) ct+=' · 窗余 '+Math.max(0,Math.round(cb.model_remaining_tokens/1000))+'k tok'; ctx.textContent=ct; ctx.style.color=cb.warning?'var(--red)':''; ctx.title='输入预算估算：'+(cb.used_tokens_est)+' / '+cb.budget_tokens+' tokens，'+cb.used_chars+' 字；模型窗：'+(cb.model_window_tokens?cb.model_window_tokens+' tokens':'未知/未声明')+(cb.model_window_tokens?'，余≈'+cb.model_remaining_tokens:'')+'；不是供应商账单'+(cb.over?' · 已超预算':''); } else { ctx.textContent=''; ctx.style.color=''; ctx.title=''; } }
  const act=activityCN(v.activity||'');
  $('working').textContent=(sending||act)?('Helix 正在工作'+(act?' · '+act:'')+(sending?' …':'')):'';
 }
