@@ -90,3 +90,24 @@ Cellrix 证轨要沿同一根事件流再长出证明层：
 - 不在 UI 层重算检索；
 - 记忆内容可能进入事件流，必须能由用户清除（否则重演 77/1219 的残留）；
 - 本轮只到这个计划和清理，不开始实现。
+
+## 5. 进展（2026-12-20 11:35）
+
+- P1 已做：`QueryResult` 新增 `edges: Option<Vec<MemoryEdge>>`、`trace_id`、`latency_ms`、`is_partial`、`exhaustion_reason`；
+  `GrpcMindAdapter` 从 `HelixQueryResult.edges` 等接线；`AgentContext` 记住本次检索。
+- 证轨事实：`context/inject.data.memory_retrieval` 现有 query / trace_id / latency_ms / is_partial /
+  exhaustion_reason / nodes（完整返回节点，含 content、tier、activation、phase、concentration）/ edges /
+  edges_absent / nodes_returned / assembly 摘要 / injected_chars。全部节点保留，不截 top3；
+  `edges` 缺失具名 `edges_absent:true`（不是 0 条）。
+- P2 已做（WebUI）：左栏每个 turn 新增「证轨」按钮 → `/api/trace?period=`（代理 `/v1/events`）→ 右侧抽屉：
+  query、trace、命中节点（可展开正文）、`source —relation weight→ target` 连接、assembly 计数、原始 JSON。
+- 判据：`tests/mind_integration.rs` 的 gRPC mock 断言 edges/trace 到达 QueryResult；`run_cycle/tests.rs`
+  断言 retrieval detail 含 2 个节点、边、trace 元数据、edges_absent 语义。anaphase lib 343 pass；
+  Cellrix CLI 7 pass；line budget pass。WebUI 页面 JS node --check pass；旧 period 无 retrieval 显示取名；
+  CDP 注入 sample 验证节点/edge 渲染和截图。
+- 仍需：per-node kept/dropped（AssembleDropped 目前未从 Mind 传；只到 counts）；新版本的用户栈重启后才有
+  新事件；旧会话没有 memory_retrieval（显示 "没有" 而不是伪造）。
+
+### 记录路径 / GitHub
+- 唯一事实写入现有 session stream（路径由 `session_events_path` 配置，当前 `~/.helix/anaphase-sessions`）。
+- 未新增任何被 git track 的记录文件；三个仓库 `data/` 都在 `.gitignore`；tracked 的只有 fixtures。
