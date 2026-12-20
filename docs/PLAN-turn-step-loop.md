@@ -234,3 +234,19 @@ Turn
 - 这些 recall/read 是真实 tool call：按 Step 进对话流和证轨，展示查了什么、命中哪一片、来源；正文默认折叠。
 - 这同时改了「自动 memory context 先于 reasoning」的默认假设：主题卡内容由 Helix 在需要时主动取，
   不是系统每轮预先替它取好一堆。
+
+## 11. 实施记录 · Helix 自主按需回忆（2026-12-20 17:59）
+
+- Anaphase `lodestone` 新增 `op=recall`（无新 gRPC 字段）：`query` 或 `queries[]`，可选 `card/limit/max_chars`。
+  - 服务端只读扫主题卡 lodes，按本问题词项打分；只把命中 lode 的**单行摘要**放进结果，不把整卡正文注入 context；
+  - 返回 `hits[{card,slug,title,status,handle,snippet,score}]` + `queries/total_hits/omitted/used_chars/truncated/scanned_cards/scanned_lodes`；
+  - 无命中只返回空 hits + hint，不自动加载整卡；没有命中就明确无记录。
+  - 一次调用可带多个 query（水果+过敏），看结果后可同 Turn 下一步再 recall；要正文再 `read(slug)`。
+- prompt（main.rs）把 recall 放在首选：只有不知道 card 名才 list，不再先 list/read 全卡。
+- Cellrix 对话流程、证轨工具列表不再显示泛称「工具 · lodestone」，而显示语义操作：
+  `主题卡 · 按需回忆 · 喜欢的水果 / 过敏` / `主题卡 · 建卡 · themes/jason.md` / `主题卡 · 读取 · ...`；
+  参数、完整结果仍可展开。
+- 真实测试：`queries:["喜欢的水果","过敏"]` 一次回忆 → 只命中 `喜欢的水果：橙子`（`used_chars:33`，扫描 2 lodes），没有过敏记录；
+  Helix 回答橙子并明确说无过敏记录，没有把整卡塞入也**没有编造**；耗时 7.6s，1 个 Turn。
+- 未做：真正的语义检索/向量或索引加速（当前是服务端关键词打分扫 lode）；来源 memory evidence_id 的强 provenance、冲突边、保管规则；
+  `recall` 结果暂没有 matched_queries 分组。
