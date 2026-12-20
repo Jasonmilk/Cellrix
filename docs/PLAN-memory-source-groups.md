@@ -53,3 +53,12 @@
 - `showTrace(period, focus)` 进入时会把目标节点的所有 `<details>` 祖先打开，再滚动并 highlight，
   所以从过程 chip 点击仍能直接看到目标节点/工具。实测 focus deep-link 打开 tsec/mgroup/tnode 各一层。
 - 关键词是浏览器端按“默认 stopwords”复刻的分词显示；若 Mind 配置覆盖 stopwords，显示需以 Mind 侧为准（可改为由 Mind 直接回传）。
+
+## 后续：关键词改为 Mind 回传（2026-12-20）
+
+- 增加 `QueryKeywords` RPC（请求 query → `repeated string keywords`），由 Mind 的 `RetrievalEngine::keywords_for_query` 使用**当前 config.stopwords** 调同一个 tokenizer 返回精确 FTS 词。
+- 没有给 `HelixQueryResult` 加字段：它 `reserved 15 to max`（append-only 封死），不违反 schema 约定；走独立只读 RPC（失败就 fallback，不影响主 query）。
+- `QueryResponse`（Layer1/2）的 append-only field 9 也返回 retrieval_keywords；主 Anaphase 路径用 QueryKeywords RPC。
+- Anaphase: `QueryResult.retrieval_keywords: Option<Vec<String>>` → `AgentContext.memory_keywords` → `memory_retrieval.keywords`；None 表示旧事件/无此事实。
+- WebUI: `mem.keywords` 数组存在则直接用（`data-keywords-source="mind"`），否则兼容旧事件按默认 stopwords 复算并 title 标明 fallback。
+- 重启要求：Mind 50052（新 RPC）、Anaphase 50061（新事件字段）、Cellrix 50050（显示）都要加载新构建；旧 Mind/旧事件不报错，自动 fallback。

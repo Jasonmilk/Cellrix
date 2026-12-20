@@ -56,7 +56,10 @@ Cellrix 是 **长会话 + 可视证轨** 工作台。主题的目的不是"更�
 ## 5. 交互/结构决策
 
 - 主题：`auto | light | dark`；默认 auto，localStorage `cellrix.theme`；head 里同步设 `data-theme` 避免闪白；切换按钮 `#themeBtn` 走 auto→light→dark；系统主题变化在 auto 下即时响应。
-- 所有 `<button>` 与 `.tracebtn` min-height 44px（P-010）；focus-visible 2px 实线 + offset（不得 outline:none）；`.memchip` 的浮层在 `:focus-visible` 也可显示（hover 不是唯一入口）。
+- 热区：`--hit-min:44px` 用于 `button`、`summary`、`.turn`、`.tracebtn`；`summary`/行均为 44px 高（P-010）。
+- 单一瞬时状态：`data-state = focus | active | hover | default`，优先级 focus > active > hover > default；CSS 中所有 `:hover` 已移除，改为 `[data-state='hover']`；`.memchip` 浮层在 focus 也可显示（hover 不是唯一入口）；`:focus-visible` 仅保留为无 JS 的 outline fallback。
+- 几何：加入 `--space-1..5`（4/8/12/16/24）与 `--radius-sm/md/lg`（4/8/12）；padding/margin/gap 的数值声明已替换为 token（余 1px hairline 与 empty-state 44px 例外），border-radius 全部 token 化（999px pill 例外）。
+- .turn 有 role=button/tabindex=0，可用 Enter/Space 选轮；有 aria-current；原生 details 提供 aria-expanded；关闭证轨把焦点还给触发元素。
 - `prefers-reduced-motion` 禁用 blink/过渡/平滑滚动。
 - 大方向保留：证轨仍默认折叠 + 本经历/本经历外/来源未知 + 时间戳 + hover 详情/click 定位。
 - 新增 `--shadow` 仅浮层；不引入环境辉光/背景动画；"果从因的位置长出"的波纹是可选 L3，本轮未做。
@@ -66,15 +69,13 @@ Cellrix 是 **长会话 + 可视证轨** 工作台。主题的目的不是"更�
 - `cargo check -p cellrix-cli` / `cargo test -p cellrix-cli --bin cellrix-cli`（7 pass）。
 - 用 CDP 加载页面：切换按钮存在、data-theme 在 auto/light/dark 能切、色值随主题变化（见测试记录）。
 - 所有硬编码 hex 已收成两套 token；只有 token 块里保留 literal。
-- **未做**：没有跑 Lumtract 的 verify/build（不同代码库）；没有全量键盘/读屏测试；布局间距与圆角仍部分使用旧硬编码，不是 4/8/12 全量兑换；状态数据属性模型（data-state）未完全迁移，见下 debt。
+- **未做**：没有跑 Lumtract 的 verify/build（不同代码库）；没有全量键盘/读屏测试；未做自动化截图基线。
 
 ## 7. Debt / 下一步（诚实清单）
 
-1. 当前仍在用 `:hover`/`:focus-visible` 伪类，未按 Lumtract 的单一 `data-state` 状态栈迁移。
-2. 44px 热区只改了 button 与 tracebtn；`summary`/行点击目标还需统一 44px 与 aria-expanded 检查。
-3. 间距/圆角 token 未全量替换（旧 5/6/7/9/13px 仍在），未做视觉回归图基线。
-4. 关键词显示是 WebUI 用默认 stopwords 复算（见 `PLAN-memory-source-groups.md`）；若 Mind 改 stopwords 需由 Mind 回传或共享单源。
-5. 本轮不引入 Lumtract 的波纹物理；避免把 demo 皮肤误当约束或先做装饰。
+1. Lumtract 的 verify/build 未跑（不是同仓的依赖）；未做自动化键盘/读屏测试。
+2. padding/margin 中仅余 1px hairline 与 empty-state 的 44px 垂直留白未换成网格 token；无截图基线。
+3. 本轮不引入 Lumtract 的波纹物理；避免把 demo 皮肤误当约束或先做装饰。
 
 ## 8. CDP 验证（2026-12-20）
 
@@ -85,3 +86,12 @@ Cellrix 是 **长会话 + 可视证轨** 工作台。主题的目的不是"更�
 - 空会话提示随发送键变化：默认显示「Ctrl+Enter 发送」。
 - 证轨仍能由 showTrace 打开：关键 tags=我最喜欢/数字/多少，5 个 tsec 默认折叠、focus 才展开，无 JS 异常。
 - 截图人工查看（1280x820, light/dark）完成；不是截图基线测试。
+
+## 9. 继续完成（同日）
+
+- `data-state` 挂到 button/summary/.turn/.memchip/textarea；pointerover→hover、pointerdown→active、pointerup→回 hover、pointerout→default 已用 Chrome 验证；
+  单 attr 保证 focus 与 hover 不叠加；disabled 时回 default（语义属性仍保留）。CSS 中已搜不到 `:hover`。
+- 44px：`details.tsec > summary` 实测 44px；全局 summary 与 .turn 使用 `--hit-min`；按钮/主题按钮沿用 44。
+- 键盘：`.turn` 获得 role=button、tabindex=0、aria-current，Enter/Space 选择；证轨关闭后 `document.activeElement` 回到触发它的 `#themeBtn`（实测）。
+- 间距/圆角：所有 padding/margin/gap 数值已换算到 4/8/12/16/24 token（余 1px hairline 与 empty-state 44px 垂直留白）；border-radius 只剩 999px pill 是字面值。
+- 焦点：showTrace 后焦点进关闭按钮；Tab/Shift+Tab 在 dialog 内循环；Esc/关闭后焦点回到触发点。未做自动化键盘/读屏测试。`cargo test -p cellrix-cli --bin cellrix-cli` 7 passed。
