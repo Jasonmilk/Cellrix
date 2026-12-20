@@ -29,6 +29,7 @@ struct Live {
     manifest: cellrix_protocol::CapabilityManifest,
     latest: Arc<tokio::sync::Mutex<Option<SemanticSnapshot>>>,
     dead: Arc<AtomicBool>,
+    events: tokio::sync::broadcast::Sender<AgentEvent>,
 }
 
 async fn connect_live(
@@ -49,23 +50,21 @@ async fn connect_live(
     };
     let latest = Arc::new(tokio::sync::Mutex::new(Some(first)));
     let dead = Arc::new(AtomicBool::new(false));
-    let (latest2, dead2) = (Arc::clone(&latest), Arc::clone(&dead));
+    let (event_tx, _event_rx) = tokio::sync::broadcast::channel::<AgentEvent>(256);
+    let (latest2, dead2, event_tx2) = (Arc::clone(&latest), Arc::clone(&dead), event_tx.clone());
     tokio::spawn(async move {
         while let Some(item) = stream.next().await {
             match item {
-                Ok(AgentEvent::Snapshot(s)) => *latest2.lock().await = Some(s),
-                Ok(_) => {}
+                Ok(ev) => {
+                    if let AgentEvent::Snapshot(s) = &ev { *latest2.lock().await = Some(s.clone()); }
+                    let _ = event_tx2.send(ev);
+                }
                 Err(_) => break,
             }
         }
         dead2.store(true, Ordering::Relaxed);
     });
-    Ok(Arc::new(Live {
-        transport: tokio::sync::Mutex::new(transport),
-        manifest,
-        latest,
-        dead,
-    }))
+    Ok(Arc::new(Live { transport: tokio::sync::Mutex::new(transport), manifest, latest, dead, events: event_tx }))
 }
 
 /// **读数原语**（与 TUI 状态栏**同一批函数**，只是在这里排版成一行文本）：
@@ -265,9 +264,10 @@ header{height:54px;flex:none;display:flex;align-items:center;gap:12px;padding:0 
 #sess .dim{color:var(--dim);font-size:12px;padding:4px 8px}#sess .warn{color:var(--red);font-size:12px;padding:4px 8px}
 main#chat{min-width:0;min-height:0;display:flex;flex-direction:column}
 #transcript{flex:1;min-height:0;overflow:auto;padding:18px 24px 8px;scroll-behavior:smooth}
-#messages{max-width:860px;margin:0 auto}
+#messages,#live{max-width:860px;margin:0 auto}
 .msg{max-width:86%;margin:12px 0;padding:10px 13px;border:1px solid var(--line);border-radius:10px;background:var(--panel);white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.user{margin-left:auto;background:#172740;border-color:#2a4369}.msg .who{font-size:11px;color:var(--dim);margin-bottom:3px;letter-spacing:.4px}
+#live .msg.live{border-color:#31557d;background:#0e1b2ade}.lthink{margin:4px 0 8px;border-left:2px solid var(--line);padding-left:8px;color:var(--dim);font-size:12px}.lthink summary{cursor:pointer}.lthink pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,Menlo,monospace;margin:4px 0}.ltxt{white-space:pre-wrap;overflow-wrap:anywhere}.lcur{color:var(--blue);animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:.15}}
 .empty{color:var(--dim);text-align:center;padding:44px 16px}.hintline{max-width:860px;margin:0 auto 8px;font-size:12px;color:var(--dim)}
 #process{max-width:860px;margin:0 auto 10px}#process>summary{cursor:pointer;color:var(--dim);font-size:12px}#process .node{margin:4px 0;color:var(--dim);font-size:12px}#process pre{color:#b8c7dc;white-space:pre-wrap;margin:3px 0 8px;font:12px/1.45 ui-monospace,Menlo,monospace}
 #working{max-width:860px;width:100%;margin:0 auto;padding:3px 24px;color:var(--violet);font-size:12px;min-height:22px}
@@ -289,7 +289,7 @@ button{background:#1a2a42;color:#cfe3ff;border:1px solid #304766;border-radius:7
 <div id="app">
 <aside id="sess" aria-label="经历与轮次"></aside>
 <main id="chat">
- <div id="transcript"><details id="process"><summary>工作过程 · <span id="procN">0</span> 项</summary><div id="proc"></div></details><div id="messages" role="log" aria-live="polite"></div></div>
+ <div id="transcript"><details id="process"><summary>工作过程 · <span id="procN">0</span> 项</summary><div id="proc"></div></details><div id="messages" role="log" aria-live="polite"></div><div id="live" aria-live="polite"></div></div>
  <div id="working" aria-live="polite"></div>
  <div id="composer"><textarea id="inp" rows="2" placeholder="给 Helix 发消息…"></textarea><button id="send">发送</button></div>
  <div id="foot"><span id="note">Enter 发送 · Shift+Enter 换行</span><span>点左侧经历展开 → 点一轮继续</span></div>
@@ -300,6 +300,7 @@ button{background:#1a2a42;color:#cfe3ff;border:1px solid #304766;border-radius:7
 const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let lastStable='', lastState=null, openRoots=new Set(), turnCache={}, loading={}, sending=false, localEcho=null, selectedTurn='', treeSig='';
+let live=null, liveRaf=0;
 const phaseCN={Perception:'感知',PreAssessment:'预评估',MemoryRetrieval:'检索记忆',Reasoning:'推理',ReflexCheck:'自检',Execution:'执行',Reflection:'反思',HITL:'等待确认'};
 const modeCN={partner:'协作',driving:'直驱',survival:'自主'};
 function activityCN(a){ if(!a) return ''; if(a.startsWith('tool:')) return '调用 '+a.slice(5).trim(); return phaseCN[a]||a; }
@@ -331,6 +332,10 @@ function renderMessages(v){
  if(v.messages&&v.messages.unprojected) h+='<div class="hintline">对话记录尚未投影到快照；以上可能不完整。</div>';
  $('messages').innerHTML=h; const t=$('transcript'); t.scrollTop=t.scrollHeight;
 }
+function helixCount(v){ return ((v&&v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix').length; }
+function renderLive(){ const el=$('live'); if(!el) return; if(!live){ el.innerHTML=''; return; } let h='<div class="msg live"><div class="who">Helix · '+(live.answered?'等待定稿…':'生成中…')+'</div>'; if(live.think) h+='<details class="lthink" open><summary>思考</summary><pre>'+esc(live.think)+'</pre></details>'; h+='<div class="ltxt">'+esc(live.text||'')+(live.text?'<span class="lcur">▍</span>':'<span class="hint">等待模型输出…</span>')+'</div></div>'; el.innerHTML=h; const t=$('transcript'); if(t.scrollHeight-t.scrollTop-t.clientHeight<180) t.scrollTop=t.scrollHeight; }
+function scheduleLive(){ if(liveRaf) return; liveRaf=requestAnimationFrame(()=>{ liveRaf=0; renderLive(); }); }
+function onLiveEvent(m){ let ev; try{ev=JSON.parse(m.data)}catch(e){return;} if(ev.event!=='text_message_content') return; const d=ev.data||{}; const id=d.message_id||''; if(id!=='stream'&&id!=='thinking') return; if(!live) return; if(id==='thinking') live.think+=d.delta||''; else live.text+=d.delta||''; scheduleLive(); }
 function renderProcess(v){
  const nodes=(v.nodes||[]).filter(n=>n.type!=='ActionButton'&&n.id!=='sessions'&&n.id!=='history'&&n.id!=='status');
  $('procN').textContent=nodes.length;
@@ -400,22 +405,24 @@ function renderSessions(sn){
 }
 async function sendAction(){
  if(sending) return; const el=$('inp'); const text=el.value.trim(); if(!text) return;
- sending=true; localEcho=text; el.value=''; $('send').disabled=true; $('note').textContent='发送中…'; if(lastState) renderMessages(lastState);
+ sending=true; localEcho=text; live={text:'',think:'',baseHelix:helixCount(lastState)}; el.value=''; $('send').disabled=true; $('note').textContent='发送中…'; if(lastState) renderMessages(lastState); renderLive();
  try{ const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'send_message',parameters:{message:text}})}); const j=await r.json();
-  if(j.ok){ turnCache={}; selectedTurn=''; $('note').textContent='已发送，等待回复…'; lastStable=''; }
-  else { localEcho=null; el.value=text; $('note').textContent='发送失败：'+(j.error||'?'); }
- } catch(e){ localEcho=null; el.value=text; $('note').textContent='发送失败：'+String(e); }
- finally { sending=false; $('send').disabled=false; localEcho=null; try{ await tick(); }catch(e){} if($('note').textContent==='已发送，等待回复…') $('note').textContent='已发送'; }
+  if(j.ok){ turnCache={}; selectedTurn=''; $('note').textContent='已发送，等待回复…'; lastStable=''; if(live){ live.answered=true; scheduleLive(); } }
+  else { live=null; renderLive(); localEcho=null; el.value=text; $('note').textContent='发送失败：'+(j.error||'?'); }
+ } catch(e){ live=null; renderLive(); localEcho=null; el.value=text; $('note').textContent='发送失败：'+String(e); }
+ finally { sending=false; $('send').disabled=false; localEcho=null; try{ await tick(); }catch(e){} if(lastState) renderStatus(lastState); if($('note').textContent==='已发送，等待回复…') $('note').textContent='已发送'; if(live){ const pending=live; setTimeout(()=>{ if(live===pending){ live=null; renderLive(); } },6000); } }
 }
 async function tick(){
  try{
   const r=await fetch('/api/state',{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); const raw=await r.text(); const v=JSON.parse(raw);
   const stable=JSON.stringify([v.status,v.activity,v.nodes,v.actions,v.messages]); if(stable===lastStable) return; lastStable=stable; lastState=v;
+  if(live&&helixCount(v)>live.baseHelix){ live=null; renderLive(); }
   renderStatus(v); renderSessions(v.nodes.find(n=>n.id==='sessions')); renderMessages(v); renderProcess(v);
  }catch(e){ $('note').textContent='连接不上：'+String(e); }
 }
 $('send').onclick=sendAction;
 $('inp').addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); sendAction(); } });
+try{ const es=new EventSource('/api/events'); es.onmessage=onLiveEvent; }catch(e){}
 tick(); setInterval(tick,__REFRESH_MS__);
 </script>
 </html>"##;
@@ -553,6 +560,22 @@ async fn handle(
         let ctype = "application/json; charset=utf-8";
         let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}", body.len());
         let _ = sock.write_all(resp.as_bytes()).await; let _ = sock.flush().await; let _ = sock.shutdown().await; return;
+    }
+    /* DSH-style transient live stream: AgentEvent frames (text/thinking deltas) from the SAME
+     * stdio connection. EventSource reads this; /api/state remains the durable truth. */
+    if method == "GET" && path.split('?').next().unwrap_or("/") == "/api/events" {
+        let live = match ctx.live().await { Ok(l) => l, Err(e) => { let b = serde_json::json!({"error": e.to_string()}).to_string(); let r = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()); let _ = sock.write_all(r.as_bytes()).await; return; } };
+        let mut rx = live.events.subscribe();
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\nConnection: close\r\n\r\n";
+        if sock.write_all(head.as_bytes()).await.is_err() || sock.flush().await.is_err() { return; }
+        let mut ping = tokio::time::interval(std::time::Duration::from_secs(15));
+        loop {
+            tokio::select! {
+                ev = rx.recv() => { match ev { Ok(ev) => { if !matches!(ev, AgentEvent::Snapshot(_) | AgentEvent::Heartbeat { .. } | AgentEvent::Manifest(_)) { if let Ok(j) = serde_json::to_string(&ev) { if sock.write_all(format!("data: {j}\n\n").as_bytes()).await.is_err() || sock.flush().await.is_err() { break; } } } }, Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue, Err(_) => break } }
+                _ = ping.tick() => { if live.dead.load(Ordering::Relaxed) || sock.write_all(b": ping\n\n").await.is_err() || sock.flush().await.is_err() { break; } }
+            }
+        }
+        let _ = sock.shutdown().await; return;
     }
     /* ProveTrack memory evidence: one period's session events, proxied so the WebUI
      * (same origin) can render retrieval nodes/edges without CORS or a second port. */

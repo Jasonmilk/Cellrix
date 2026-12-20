@@ -79,3 +79,25 @@ DSH 的要点（已读 `llm-streaming` / `conversation` 文档）：
 
 - 计划提交后按 P1→P2→P3 推进；每步有测试；
 - 最终给：首 token 时间、delta 总量、final 一致性、WebUI/TUI 真机截图/记录。
+
+## 5. 已落地与实测（2026-12-20 12:20）
+
+- **Anaphase**: CI-144 stdio 的 send_message 现在接 stream_tx：标准流/思考流作为
+  `TextMessageContent{message_id:"stream"|"thinking"}` 经新的 outbound mpsc 送入 run_loop；
+  action 等待期间 select 写出；ActionResponse 前 drain 并在 sender 清空、bridge await 之后发送
+  `TextMessageEnd`。不写 durable 事件，不改 session 格式。
+- **Cellrix serve**: `Live` 的广播总线发送 AgentEvent；`GET /api/events` 是同源 EventSource；
+  只转流事件，忽略 Snapshot/Heartbeat/Manifest；15s 注释心跳；旧 `/api/state` `/api/action` 不变。
+- **WebUI**: EventSource 收 content 更新 `live`；rAF 合并；正文/思考分离（思考可折叠）；
+  live 只放独立 #live active cell；`/api/state.messages` 出现新的 helix 记录后 live 自动撤掉；
+  ActionResponse 后 6s 兜底超时；失败清 live 恢复草稿；持久气泡仍只来自 /api/state。
+- **实测（临时 50057 + 独立 Mind 副本 50053，无共享写入）**:
+  - 发送 STREAM_REAL_OK：`TextMessageContent` 10 条、答案 delta 16 chars、thinking 119 chars；
+    首 delta 1121ms，ActionResponse 1226ms；`/api/state` 之后出现 driver+helix 两条。
+  - WebUI CDP：发出后 live 气泡出现；约 1.75s 后 live 消失，messages 中有最终 `STREAM_UI2_OK`，
+    无重复气泡；`localEcho` 正确消失。
+  - CI-144 新判据 `live_stream_event_precedes_action_response` pass；ci144_transport 9 pass；
+    anaphase lib 343 pass；Cellrix CLI 7 pass；line ratchet pass（未动基线）。
+- 未做：tool-call 流（只 text/thinking）、markdown 增量重排、TextMessageStart/RunFinished 显式段。
+- **需要重启 50050 serve 才加载新页面与新 SSE；重启 50061 anaphase 才有 stdio live 事件**。
+  我没有重启用户 live stack。
