@@ -300,7 +300,12 @@ button{min-height:var(--hit-min);background:var(--chip-bg);color:var(--fg);borde
 #tracePanel{width:min(640px,100vw);height:100%;overflow:auto;background:var(--panel2);border-left:1px solid var(--line);padding:var(--space-4) var(--space-5)}
 .trhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-2)}.trsub,.trwarn{font-size:12px;color:var(--dim);margin:var(--space-1) 0;overflow-wrap:anywhere}.trwarn{color:var(--amber)}
 #traceBody h3{font-size:12px;color:var(--dim);font-weight:500;margin:var(--space-4) 0 var(--space-2)}.tnode{margin:var(--space-1) 0;border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-1) var(--space-2)}.tnode summary{cursor:pointer;font-size:12px;color:var(--dim)}.tnode pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,Menlo,monospace;color:var(--fg)}.edge{font-size:12px;padding:var(--space-1) 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.edge code{color:var(--fg)}.trnode{color:var(--dim);font-size:12px}
-@media(max-width:760px){#app{grid-template-columns:1fr}#side{border-right:0;border-bottom:1px solid var(--line);max-height:52vh}#sess{max-height:30vh}#lode{max-height:22vh}#transcript{padding:var(--space-4)}.msg{max-width:96%}#working,#composer,#foot{padding-left:var(--space-4);padding-right:var(--space-4)}}
+#modelbar{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap;max-width:var(--composer-col);width:100%;margin:0 auto;padding:var(--space-2) var(--space-5) 0;font-size:12px;color:var(--dim)}
+#modelbar label{flex:none;color:var(--dim)}
+#modelbar select{min-height:var(--hit-min);background:var(--chip-bg);color:var(--fg);border:1px solid var(--line-strong);border-radius:var(--radius-md);padding:var(--space-1) var(--space-2);font:inherit;max-width:min(100%,360px)}
+#modelbar button{min-height:var(--hit-min);padding:0 var(--space-3);font-size:12px;background:transparent;color:var(--dim)}
+#modelbar #modelNow{flex:1;min-width:220px;overflow-wrap:anywhere}
+@media(max-width:760px){#app{grid-template-columns:1fr}#side{border-right:0;border-bottom:1px solid var(--line);max-height:52vh}#sess{max-height:30vh}#lode{max-height:22vh}#transcript{padding:var(--space-4)}.msg{max-width:96%}#working,#modelbar,#composer,#foot{padding-left:var(--space-4);padding-right:var(--space-4)}}
 
 :focus-visible,[data-state='focus']{outline:2px solid var(--blue);outline-offset:2px}
 button[data-state='active']{filter:brightness(.94)}.turn[data-state='active']{background:var(--selected)}.memchip[data-state='active']{border-color:var(--blue)}
@@ -314,6 +319,7 @@ button,summary,.memchip,textarea{transition:background-color 120ms ease,border-c
 <main id="chat">
  <div id="transcript"><details id="process"><summary>工作过程 · <span id="procN">0</span> 项</summary><div id="proc"></div></details><div id="messages" role="log" aria-live="polite"></div><div id="live" aria-live="polite"></div></div>
  <div id="working" aria-live="polite"></div>
+ <div id="modelbar"><label for="modelSel">模型</label><select id="modelSel" aria-label="模型选择"><option value="default">默认（当前配置的模型）</option></select><button id="modelRefresh" type="button" title="重新读取 FlowModus 契约">刷新列表</button><span id="modelNow" class="hint"></span></div>
  <div id="composer"><textarea id="inp" rows="2" placeholder="给 Helix 发消息…"></textarea><button id="queueBtn" type="button" title="不打断当前 Step；排到本轮结束后发送">下一轮</button><button id="send">发送</button></div>
  <div id="foot"><span id="note">Enter 发送 · Shift+Enter 换行</span><span>点左侧经历展开 → 点一轮继续</span></div>
 </main>
@@ -324,6 +330,7 @@ const $=(id)=>document.getElementById(id);
 const SEND_KEY='__SEND_KEY__';
 const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let lastStable='', lastState=null, openRoots=new Set(), turnCache={}, loading={}, sending=false, sendQueue=[], pendingSteers=[], localEcho=null, selectedTurn='', treeSig=''; let lodestone=null, lodeLoading=false, lodeOpen=new Set(), lodeBodyCache={};
+let llmOptions=null, llmLoading=false, modelPending=false, modelDraftChoice='', modelDraftUntil=0;
 let live=null, liveRaf=0, processByAnchor={}, latestEnrichTried='', sessionIndex=null, sessionIndexP=null, currentRoot=''; try{ processByAnchor=JSON.parse(localStorage.getItem('cellrix.proc.v2')||'{}'); }catch(e){}
 /* IX-03 single transient state: focus > active > hover > default (disabled/busy stay semantic attributes). */
 const STATE_SEL='button,summary,.turn,.memchip,textarea';
@@ -367,13 +374,51 @@ function mdBlocks(src){
 }
 const mdCache=new Map();
 function md(src){ const key=String(src||''); if(mdCache.has(key)) return mdCache.get(key); let html=''; try{ html=mdBlocks(key); }catch(e){ html='<pre>'+esc(key)+'</pre>'; } if(mdCache.size>120) mdCache.delete(mdCache.keys().next().value); mdCache.set(key,html); return html; }
+function statusContent(v){ const n=v&&v.nodes&&v.nodes.find(x=>x.id==='status'); return (n&&n.content)||{}; }
+function prefValue(p){ if(!p||!p.mode) return 'default'; if(p.mode==='auto') return 'auto'; if(p.mode==='group') return 'group|'+(p.group_id||''); if(p.mode==='manual') return 'manual|'+(p.supplier_id||'')+'|'+(p.model_id||''); return 'default'; }
+function modelOptionLabel(m){ const win=m.capabilities&&m.capabilities.context_window; const name=(m.display_name&&m.display_name!==m.model_id)?(m.display_name+' ('+m.model_id+')'):m.model_id; return name+' · '+(win?Math.round(win/1024)+'K':'窗口未知'); }
+function renderModelOptions(){ const sel=$('modelSel'); if(!sel) return; const cur=sel.value; sel.innerHTML=''; const d=document.createElement('option'); d.value='default'; d.textContent='默认（当前配置的模型）'; sel.appendChild(d);
+ if(llmOptions&&llmOptions.ok){
+  const a=document.createElement('option'); a.value='auto'; a.textContent='自动（FlowModus 按真实问题选文本模型）'; sel.appendChild(a);
+  const gs=(llmOptions.routing_groups||[]); if(gs.length){ const og=document.createElement('optgroup'); og.label='偏好组'; for(const g of gs){ const o=document.createElement('option'); o.value='group|'+g.id; o.textContent=(g.display_name||g.id); o.title=g.description||''; og.appendChild(o); } sel.appendChild(og); }
+  const by=new Map(); for(const m of (llmOptions.models||[])){ const k=m.supplier_id||'?'; if(!by.has(k)) by.set(k,[]); by.get(k).push(m); }
+  for(const [sup,ms] of by){ const og=document.createElement('optgroup'); og.label='指定模型 · '+sup; for(const m of ms){ const o=document.createElement('option'); o.value='manual|'+sup+'|'+m.model_id; o.textContent=modelOptionLabel(m); o.title=(m.verified?'已验证':'未验证')+(m.tier?' · '+m.tier:'')+' · 窗口 '+(m.capabilities&&m.capabilities.context_window?m.capabilities.context_window:'未知')+' · 输出预留 '+(m.capabilities&&m.capabilities.max_output_tokens?m.capabilities.max_output_tokens:'未知'); og.appendChild(o); } sel.appendChild(og); }
+ } else if(llmOptions&&llmOptions.ok===false){ const o=document.createElement('option'); o.value='__unavailable'; o.disabled=true; o.textContent='FlowModus 不可用：'+(llmOptions.error||'未连接'); sel.appendChild(o); }
+ if(cur&&[...sel.options].some(o=>o.value===cur)) sel.value=cur;
+}
+function renderModelBar(c){ const sel=$('modelSel'); const now=$('modelNow'); if(!sel||!now) return; const pref=(c&&c.model_preference)||null; const saved=prefValue(pref); let val=saved; if(modelDraftChoice&&Date.now()<modelDraftUntil){ if(saved===modelDraftChoice) modelDraftChoice=''; else val=modelDraftChoice; }
+ if(document.activeElement!==sel&&!modelPending){ if(![...sel.options].some(o=>o.value===val)){ const o=document.createElement('option'); o.value=val; o.textContent='当前偏好（列表未载入）'; sel.appendChild(o); } sel.value=val; }
+ const act=(c&&c.active_model)||null; const cb=(c&&c.context_budget)||null; const bits=[];
+ bits.push(pref?('偏好 '+saved.replace(/\|/g,' / ')+' · 下一 Turn 生效'+(pref.updated_at?' · 保存于 '+fmtWhen(pref.updated_at):'')):'默认（当前配置的模型）');
+ if(act) bits.push('实际 '+(act.supplier_id?act.supplier_id+' / ':'')+act.model+(act.policy?' · '+act.policy:''));
+ if(cb&&cb.model_window_tokens) bits.push('窗口 '+fmtN(cb.model_window_tokens)+(cb.model_output_reserve_tokens?'（预留输出 '+fmtN(cb.model_output_reserve_tokens)+'）':'')+' · 剩≈'+fmtN(Math.max(0,cb.model_remaining_tokens)));
+ else bits.push('窗口未知');
+ now.textContent=bits.join(' · ');
+ now.title='按 conversation 持久化；选择只在下一个 Turn 的第一次推理前生效，当前 Turn/Step 不换模型。'+(act&&act.contract_digest?'\ncontract_digest: '+act.contract_digest:'')+(cb&&cb.model_window_tokens?'\n模型窗 '+cb.model_window_tokens+' tokens；输出预留 '+(cb.model_output_reserve_tokens||0)+' tokens；窗口剩余≈'+cb.model_remaining_tokens:'\n窗口：未知/未声明');
+}
+async function loadLlmOptions(){ if(llmLoading) return; llmLoading=true; try{ const r=await fetch('/api/llm-options',{cache:'no-store'}); llmOptions=await r.json(); }catch(e){ llmOptions={ok:false,error:String(e),models:[],routing_groups:[]}; } llmLoading=false; renderModelOptions(); if(lastState) renderModelBar(statusContent(lastState)); }
+async function onModelChange(){ const sel=$('modelSel'); if(!sel) return; const val=sel.value; const p={};
+ if(val==='default') p.mode='default';
+ else if(val==='auto') p.mode='auto';
+ else if(val.startsWith('group|')){ p.mode='group'; p.group_id=val.slice(6); }
+ else if(val.startsWith('manual|')){ const ps=val.split('|'); p.mode='manual'; p.supplier_id=ps[1]||''; p.model_id=ps.slice(2).join('|'); }
+ else return;
+ const root=(lastState&&statusContent(lastState).conversation_root)||currentRoot||''; if(root) p.conversation_id=root;
+ modelPending=true; sel.disabled=true; $('note').textContent='正在保存模型选择…';
+ try{ const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'set_model_preference',parameters:p})}); const j=await r.json();
+  if(j.ok){ modelDraftChoice=val; modelDraftUntil=Date.now()+6000; $('note').textContent='模型选择已保存；下一个 Turn 生效（当前 Turn 不受影响）'; lastStable=''; }
+  else { $('note').textContent='模型选择失败：'+(j.error||j.detail||'?'); const cur=lastState?prefValue(statusContent(lastState).model_preference):'default'; if([...sel.options].some(o=>o.value===cur)) sel.value=cur; }
+ }catch(e){ $('note').textContent='模型选择失败：'+String(e); }
+ modelPending=false; sel.disabled=false; if(lastState) renderModelBar(statusContent(lastState));
+}
 function renderStatus(v){
  const node=v.nodes.find(n=>n.id==='status'); const c=(node&&node.content)||{};
  const st=c.state||''; const mode=c.mode||v.status||'';
  $('pill').textContent=(st?phaseCN[st]||st:'空闲')+(mode?' · '+(modeCN[mode]||mode):'');
  $('pill').className='pill'+(st&&st!=='Perception'?' busy':'');
  $('round').textContent='第 '+(c.episode_step??'—')+' 步 · 账本 '+(c.ledger_entries??'—')+' 条';
- const cb=c.context_budget; const ctx=$('ctx'); if(ctx){ if(cb){const left=Math.max(0,Math.round(cb.remaining_tokens/100)/10); let ct='预算 '+cb.used_percent+'% · 余 '+left+'k tok'; if(cb.model_window_tokens) ct+=' · 窗余 '+Math.max(0,Math.round(cb.model_remaining_tokens/1000))+'k tok'; ctx.textContent=ct; ctx.style.color=cb.warning?'var(--red)':''; ctx.title='输入预算估算：'+(cb.used_tokens_est)+' / '+cb.budget_tokens+' tokens，'+cb.used_chars+' 字；模型窗：'+(cb.model_window_tokens?cb.model_window_tokens+' tokens':'未知/未声明')+(cb.model_window_tokens?'，余≈'+cb.model_remaining_tokens:'')+'；不是供应商账单'+(cb.over?' · 已超预算':''); } else { ctx.textContent=''; ctx.style.color=''; ctx.title=''; } }
+ const cb=c.context_budget; const ctx=$('ctx'); if(ctx){ if(cb){const left=Math.max(0,Math.round(cb.remaining_tokens/100)/10); let ct='预算 '+cb.used_percent+'% · 余 '+left+'k tok'; if(cb.model_window_tokens) ct+=' · 窗余 '+Math.max(0,Math.round(cb.model_remaining_tokens/1000))+'k tok'; else ct+=' · 窗口未知'; ctx.textContent=ct; ctx.style.color=cb.warning?'var(--red)':''; ctx.title='输入预算估算：'+(cb.used_tokens_est)+' / '+cb.budget_tokens+' tokens，'+cb.used_chars+' 字；模型窗：'+(cb.model_window_tokens?cb.model_window_tokens+' tokens':'未知/未声明')+(cb.model_window_tokens?'，输出预留 '+(cb.model_output_reserve_tokens||0)+' tokens，窗口剩余≈'+cb.model_remaining_tokens:'')+'（按总窗口-估算输入-输出预留；不是供应商账单）'+(cb.over?' · 已超预算':''); } else { ctx.textContent=''; ctx.style.color=''; ctx.title=''; } }
+ renderModelBar(c);
  const act=activityCN(v.activity||'');
  $('working').textContent=(sending||act)?('Helix 正在工作'+(act?' · '+act:'')+(sending?' …':'')):'';
 }
@@ -546,6 +591,9 @@ applyTheme(themePref);
 if(SEND_KEY==='ctrl-enter') $('note').textContent='Ctrl+Enter 发送 · Shift+Enter 换行';
 ensureSessionIndex().then(()=>{ if(lastState) renderMessages(lastState); });
 loadLodestone();
+$('modelSel').onchange=onModelChange;
+$('modelRefresh').onclick=()=>loadLlmOptions();
+loadLlmOptions();
 tick(); setInterval(tick,__REFRESH_MS__);
 </script>
 </html>"##;
@@ -644,7 +692,9 @@ async fn handle(
                             };
                             let res = live.transport.lock().await.send_action(req_action).await.map_err(|e| e.to_string());
                             match res {
-                                Ok(resp) => ("200 OK", serde_json::json!({"ok": true, "action_id": aid, "response": format!("{resp:?}")})),
+                                Ok(cellrix_protocol::ActionResponse::Success { message }) => ("200 OK", serde_json::json!({"ok": true, "action_id": aid, "message": message})),
+                                Ok(cellrix_protocol::ActionResponse::Failure { error, recoverable }) => ("200 OK", serde_json::json!({"ok": false, "action_id": aid, "error": error, "recoverable": recoverable})),
+                                Ok(cellrix_protocol::ActionResponse::Pending { poll_id }) => ("200 OK", serde_json::json!({"ok": true, "action_id": aid, "pending": poll_id})),
                                 Err(e) => ("200 OK", serde_json::json!({"ok": false, "error": "send_failed", "detail": e})),
                             }
                         }
@@ -663,6 +713,19 @@ async fn handle(
         let _ = sock.flush().await;
         let _ = sock.shutdown().await;
         return;
+    }
+    /* FlowModus contract bridge for the model picker. The browser only talks to
+     * Cellrix; this endpoint derives the same digest and returns text models only. */
+    if method == "GET" && path.split('?').next().unwrap_or("/") == "/api/llm-options" {
+        let v = match ctx.flowmodus_contract_endpoint.as_deref() {
+            None => serde_json::json!({"ok": false, "error": "flowmodus contract endpoint not configured", "models": [], "routing_groups": []}),
+            Some(ep) => match cellrix_transport::flowmodus_client::fetch_contract(ep).await {
+                Ok(j) => llm_options_from_contract(&j),
+                Err(e) => serde_json::json!({"ok": false, "error": e, "models": [], "routing_groups": []}),
+            },
+        };
+        let body = v.to_string(); let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}", body.len());
+        let _ = sock.write_all(resp.as_bytes()).await; let _ = sock.flush().await; let _ = sock.shutdown().await; return;
     }
     /* Lazy 经历 tree: /api/sessions?root=<root> fetches ONLY that root's period slice.
      * The default /api/state still carries roots only; expanding one root is the only load. */
@@ -851,6 +914,7 @@ struct Ctx {
     height: u16,
     live: tokio::sync::Mutex<Option<Arc<Live>>>,
     anaphase_endpoint: Option<String>,
+    flowmodus_contract_endpoint: Option<String>,
     send_key: String,
 }
 
@@ -892,6 +956,72 @@ fn anaphase_endpoint_from_env() -> Option<String> {
     Some(format!("http://127.0.0.1:{port}"))
 }
 
+/// FlowModus read-model endpoint: explicit env (set by `up` from ecosystem/chain.json)
+/// or the `flowmodus_contract_endpoint` key in the Anaphase config file. The
+/// browser never receives this URL; only the Cellrix backend calls it.
+fn flowmodus_endpoint_from_env() -> Option<String> {
+    for key in ["ANAPHASE_FLOWMODUS_CONTRACT_ENDPOINT", "FLOWMODUS_CONTRACT_ENDPOINT"] {
+        if let Ok(v) = std::env::var(key) {
+            if !v.trim().is_empty() { return Some(v.trim().to_string()); }
+        }
+    }
+    let cfg = std::env::var("ANAPHASE_CONFIG").ok()?;
+    let text = std::fs::read_to_string(cfg).ok()?;
+    text.lines().find_map(|l| {
+        let (k, v) = l.split_once('=')?;
+        (k.trim() == "flowmodus_contract_endpoint")
+            .then(|| v.trim().trim_matches('"').trim()).filter(|v| !v.is_empty()).map(str::to_string)
+    })
+}
+
+fn contract_models_are_text(m: &serde_json::Value) -> bool {
+    let mut text = false;
+    let mut nontext = false;
+    if let Some(tags) = m.get("capability_tags").and_then(|v| v.as_array()) {
+        for t in tags.iter().filter_map(|v| v.as_str()) {
+            if t == "modality:text" { text = true; }
+            else if t.starts_with("modality:") { nontext = true; }
+        }
+    }
+    if let Some(mods) = m.get("capabilities").and_then(|c| c.get("modalities")).and_then(|v| v.as_array()) {
+        for x in mods.iter().filter_map(|v| v.as_str()) {
+            if x == "text" { text = true; } else if !x.is_empty() { nontext = true; }
+        }
+    }
+    text && !nontext
+}
+
+/// Project FlowModus `/api/contract` into the picker shape. Only text models
+/// are offered (the route API's auto constraint); unknown capabilities stay
+/// `null` — never coerced to 0.
+fn llm_options_from_contract(v: &serde_json::Value) -> serde_json::Value {
+    let models: Vec<serde_json::Value> = v.get("models").and_then(|x| x.as_array()).map(|arr| arr.iter().filter(|m| contract_models_are_text(m)).map(|m| {
+        let caps = m.get("capabilities");
+        let val = |k: &str| caps.and_then(|c| c.get(k)).and_then(|x| x.as_u64()).filter(|n| *n > 0);
+        serde_json::json!({
+            "supplier_id": m.get("supplier_id").and_then(|x| x.as_str()).unwrap_or(""),
+            "model_id": m.get("model_id").and_then(|x| x.as_str()).unwrap_or(""),
+            "display_name": m.get("display_name").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).or_else(|| m.get("model_id").and_then(|x| x.as_str())).unwrap_or(""),
+            "tier": m.get("tier").and_then(|x| x.as_str()).unwrap_or(""),
+            "verified": m.get("verified").and_then(|x| x.as_bool()).unwrap_or(false),
+            "capability_tags": m.get("capability_tags").cloned().unwrap_or(serde_json::json!([])),
+            "capabilities": { "context_window": val("context_window"), "max_output_tokens": val("max_output_tokens") },
+        })
+    }).collect()).unwrap_or_default();
+    let groups: Vec<serde_json::Value> = v.get("routing_groups").and_then(|x| x.as_array()).map(|arr| arr.iter().filter_map(|g| Some(serde_json::json!({
+        "id": g.get("id")?.as_str()?,
+        "display_name": g.get("display_name").and_then(|x| x.as_str()).unwrap_or(""),
+        "description": g.get("description").and_then(|x| x.as_str()).unwrap_or(""),
+    }))).collect()).unwrap_or_default();
+    serde_json::json!({
+        "ok": true,
+        "contract_version": v.get("contract_version").and_then(|x| x.as_u64()).unwrap_or(0),
+        "registry_digest": v.get("registry_digest").and_then(|x| x.as_str()).unwrap_or(""),
+        "models": models,
+        "routing_groups": groups,
+    })
+}
+
 /// 起面。**只允许回环地址**；非回环直接拒（跨机可达就该先有鉴权，那是另一件事）。
 pub async fn serve(
     mode: TransportMode,
@@ -925,7 +1055,8 @@ pub async fn serve(
     let addr = listener.local_addr()?;
     println!("[serve] 界面（半成品）已在 http://{addr}/ · 只绑回环 · 无鉴权 · 读=/api/state · 动作=/api/action（仅 manifest 已声明） · 每 {refresh_ms}ms 重取");
     let anaphase_endpoint = anaphase_endpoint.filter(|s| !s.trim().is_empty()).or_else(anaphase_endpoint_from_env);
-    let ctx = Arc::new(Ctx { mode, exec, socket, refresh_ms, width, height, live: tokio::sync::Mutex::new(None), anaphase_endpoint, send_key });
+    let flowmodus_contract_endpoint = flowmodus_endpoint_from_env();
+    let ctx = Arc::new(Ctx { mode, exec, socket, refresh_ms, width, height, live: tokio::sync::Mutex::new(None), anaphase_endpoint, flowmodus_contract_endpoint, send_key });
     loop {
         let (sock, _peer) = listener.accept().await?;
         let ctx = Arc::clone(&ctx);
@@ -1069,4 +1200,65 @@ mod projection_note_tests {
         assert!(p.contains("const SEND_KEY='ctrl-enter'") && p.contains("if(SEND_KEY==='enter')") && p.contains("e.ctrlKey||e.metaKey"), "send key defaults to Ctrl/Cmd+Enter and can be configured to Enter");
     }
 
+}
+
+#[cfg(test)]
+mod llm_options_tests {
+    use super::{contract_models_are_text, llm_options_from_contract};
+
+    #[test]
+    fn projects_only_text_models_and_keeps_unknown_capabilities_null() {
+        let contract = serde_json::json!({
+            "contract_version": 1,
+            "registry_digest": "sha256:test",
+            "models": [
+                {"supplier_id":"agnes-ai","model_id":"agnes-3.0-flash","display_name":"Agnes 3.0 Flash","tier":"fast","verified":true,
+                 "capability_tags":["modality:text"],"capabilities":{"context_window":524288,"max_output_tokens":65536}},
+                {"supplier_id":"agnes-ai","model_id":"agnes-2.5-flash","display_name":"Agnes 2.5 Flash","tier":"fast","verified":false,
+                 "capability_tags":["modality:text"],"capabilities":null},
+                {"supplier_id":"agnes-ai","model_id":"agnes-video-2.5","display_name":"Agnes Video","tier":"video","verified":true,
+                 "capability_tags":["modality:non-text"],"capabilities":null},
+                {"supplier_id":"mixed","model_id":"text+image","display_name":"Mixed","tier":"x","verified":true,
+                 "capability_tags":["modality:text","modality:image"],"capabilities":null},
+                {"supplier_id":"nogod","model_id":"undeclared","display_name":"Undeclared","tier":"x","verified":false,
+                 "capability_tags":[],"capabilities":null}
+            ],
+            "routing_groups": [{"id":"all-text","display_name":"全部文本模型","description":"所有文本模型","endpoints":[]}]
+        });
+        let out = llm_options_from_contract(&contract);
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["registry_digest"], "sha256:test");
+        let models = out["models"].as_array().unwrap();
+        assert_eq!(models.len(), 2, "only pure text models may be offered: {models:?}");
+        assert_eq!(models[0]["model_id"], "agnes-3.0-flash");
+        assert_eq!(models[0]["capabilities"]["context_window"], 524288);
+        assert_eq!(models[0]["capabilities"]["max_output_tokens"], 65536);
+        assert_eq!(models[1]["model_id"], "agnes-2.5-flash");
+        assert!(models[1]["capabilities"]["context_window"].is_null(), "unknown stays null, never 0");
+        assert!(models[1]["capabilities"]["max_output_tokens"].is_null());
+        let groups = out["routing_groups"].as_array().unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0]["id"], "all-text");
+        assert!(groups[0].get("endpoints").is_none(), "group endpoints/policy stay backend-side");
+    }
+
+    #[test]
+    fn text_detection_requires_explicit_text_and_no_nontext_modality() {
+        assert!(contract_models_are_text(&serde_json::json!({"capability_tags":["modality:text"]})));
+        assert!(!contract_models_are_text(&serde_json::json!({"capability_tags":["modality:non-text"]})));
+        assert!(!contract_models_are_text(&serde_json::json!({"capability_tags":[]})));
+        assert!(contract_models_are_text(&serde_json::json!({"capability_tags":[],"capabilities":{"modalities":["text"]}})));
+        assert!(!contract_models_are_text(&serde_json::json!({"capability_tags":["modality:text"],"capabilities":{"modalities":["image"]}})));
+    }
+
+    #[test]
+    fn picker_page_exposes_model_selector_and_window_copy() {
+        let p = super::page(1000, "ctrl-enter");
+        assert!(p.contains("id=\"modelSel\""), "model picker exists");
+        assert!(p.contains("/api/llm-options"), "cellrix backend bridge is used (browser never calls FlowModus)");
+        assert!(p.contains("set_model_preference"), "selection posts the CAP action");
+        assert!(p.contains("下一个 Turn 生效"), "effective time is shown");
+        assert!(p.contains("窗口未知"), "unknown window is shown honestly");
+        assert!(!p.contains("http://127.0.0.1:60053"), "FlowModus URL must not be embedded in browser page");
+    }
 }

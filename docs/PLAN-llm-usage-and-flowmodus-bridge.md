@@ -30,7 +30,11 @@
 - 证轨新增顶层「模型用量」section（同样内容），不改思考/工具/记忆的独立展开状态。
 - 旧事件没有 usage 时，没有该行（不伪造 0）。历史轮目前仅最近一轮会被 enrich（已有 process 机制限制）。
 
-## 3. FlowModus 契约桥（下一阶段候选，未实现）
+## 3. FlowModus 契约桥（2026-12-21 已实现，见 ADR-0051 / anaphase ADR-0056）
+
+> 以下保留 2026-12-20 的设计事实与边界；实现形状以 `docs/decisions/ADR-0051-model-selection-consumption.md` 为准。
+
+
 
 原则：FlowModus 不是网关、不存 key；它只返回**事实 + 路由裁决**；真正调用仍由 Anaphase/已配置凭证完成。
 不要重新启用 M5 已退役的盲目转发。
@@ -45,9 +49,14 @@
 | 用户选 auto 还是指定 model | Cellrix 设置 → Anaphase 会话级偏好 |
 | API key | Tuck/本地 secrets，不进 Cellrix 或模型列表 |
 
-### 3.2 契约形（候选）
+### 3.2 契约形（已落地：FlowModus `GET /api/contract` v1 + `POST /api/route`，见 flowmodus ADR-0109）
 
-在 FlowModus 增加只读 `GET /api/contract`（v1），把现有 status/suppliers 收成稳定版：
+FlowModus 已提供只读 `GET /api/contract`（v1）与 `POST /api/route` 纯裁决；Cellrix 通过后端
+`GET /api/llm-options` 读取契约（只投影纯文本模型与 routing_groups，能力未知保持 null），
+选择通过 Anaphase CAP `set_model_preference`（mode: default/auto/manual/group）保存，按 conversation root
+持久化，下一个 Turn 首次推理前锁定并走 `POST /api/route` 校验；`assistant/model_route` 记录审计，
+`assistant/usage.model` 继续记录上游实际模型。窗口显示为 `context_window - 估算输入 - max_output_tokens 预留`，
+未知显示「窗口未知」。原候选契约形（历史）：
 ```
 { contract_version: 1,
   units: { token: "upstream token count", ste: "comparison only", cost: "USD|null" },
