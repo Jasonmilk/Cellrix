@@ -312,3 +312,12 @@ Owner 要的不只是把 thinking 展示出来，而是 **所有东西都要有�
   **最终回答 = 收到**（修复前最终化只回原问题天气）；receipt 立即返回，未再等 15s。
 - 未做：Queue next turn 标签/按钮；Stop；pending 行富样式；未 claim 的 steer 在无工具 Step 结束后的处置。
   另外验证时发现 Mind 50052 无法重启：WAL hash chain broken at segment 0 record 15017——需要单独处理，不是本功能改动导致的代码问题。
+
+## 17. Pending Steer + 显式 Queue next turn（2026-12-20 19:38）
+
+- 忙时提交仍走 Steer：接受后在 live 消息上方显示 `[用户] [Steer · 等待下一个 Step] 原文`，Step 定稿后由 tick 清除。
+- 新增 composer「下一轮」按钮/queueDraft：不打断当前 Step，写入 sendQueue；live 显示 `[用户] [Queue · 下一轮] 原文`；
+  当前 turn 完成后 runSend 自动按 FIFO 启动下一条。
+- Queue 与 Steer 都只是接受后的 pending 展示，真正 Steer claim 仍只在 Step 边界（含 Reflection 前 no-tool 的 re-entry）。
+- 按 owner：**不把 @rN 标签化扩展到回答正文 Markdown**（避免和 markdown 高亮张力）；仅工具结果/证轨里已有 htag 不动。
+- 未完成：Stop（还需后端 cancellation）。
