@@ -95,3 +95,29 @@ Cellrix 是 **长会话 + 可视证轨** 工作台。主题的目的不是"更�
 - 键盘：`.turn` 获得 role=button、tabindex=0、aria-current，Enter/Space 选择；证轨关闭后 `document.activeElement` 回到触发它的 `#themeBtn`（实测）。
 - 间距/圆角：所有 padding/margin/gap 数值已换算到 4/8/12/16/24 token（余 1px hairline 与 empty-state 44px 垂直留白）；border-radius 只剩 999px pill 是字面值。
 - 焦点：showTrace 后焦点进关闭按钮；Tab/Shift+Tab 在 dialog 内循环；Esc/关闭后焦点回到触发点。未做自动化键盘/读屏测试。`cargo test -p cellrix-cli --bin cellrix-cli` 7 passed。
+
+## 10. 参考 DSH 0.3.0-rc.4 的对话布局（2026-12-20）
+
+读取了当前安装的 `dsh-client-ui-chat` / `dsh-client-ui-conversation` README 与 `MessageItem.module.css`：
+
+- DSH 的 userRow 是 `align-items:flex-end`，bubble 在右；这是本次“名字 + 输入右对齐”的直接依据。
+- DSH 的 main transcript 在 Conversation body 的 64% 宽、680–880px 区间，composer 比 transcript 宽 32px。
+- DSH 的 process/reasoning 组各自拥有 local disclosure state，折叠/展开不互相污染（README Turn Process Folding）。
+
+Cellrix 采用：
+
+- **过程块不再是一个总开关**。替代为同一 `.mprocs` 容器下三个独立 `<details class="mproc">`：
+  `思考过程` / `工具调用` / `记忆`；它们各自 open 状态互不影响。
+  - 记忆摘要仍带 `本经历 / 本经历外 / 来源未知` 计数；
+  - 工具与记忆 chip 的 hover/click 逻辑不变。
+- 用户气泡整体 `text-align:right`，`.who` 也右对齐；`margin-left:auto` 保留；最大宽度从 86% 收到 `min(70%, 620px)`，参考 DSH 的 userStack 上限但不直接复制比例。
+- 内容列：`--chat-col:760px`；`--composer-col:calc(760px + 32px)=792px`（宽度参考 DSH 的“composer 比 transcript 宽 32px”）。在本机 1280 宽下实测：消息列 760、composer 792、无横向溢出。
+- 说明：未照搬 DSH 的 64% 动态比例与 680–880 区间，采用固定 760 的稳定阅读列；小屏媒体查询仍按原样 100% 收缩。
+
+验证（Chrome/CDP）：
+
+- 合成过程数据：3 个 `.mproc`；点开第一个后 `open=[true,false,false]`，标题为
+  `思考过程 5 字 / 工具调用 1 / 记忆 1 片`；
+- 证轨的 `tsec` 点开“思考过程”后：`[true,false,false,false,false]`，记忆检索没有跟着打开；
+- 用户消息：`text-align:right`、`.who` 同值；bubble 右边 1160 = messages 列右边 1160；bubble 宽 532；
+- `.msg` 宽 760、composer 宽 792、`scrollWidth-innerWidth` = 0。
