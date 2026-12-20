@@ -281,3 +281,12 @@ Owner 要的不只是把 thinking 展示出来，而是 **所有东西都要有�
   （按现有事件序）；工具栏 lodeOpName 的 HTML 转义已修，不会把 `<span class=…>` 当文本显示。
 - 未做：完整证轨按 Step 重排（仍是旧 tsec 分类区）；运行器“不允许再调用工具/最终整理”仍没有成为独立事件；
   handle 标签暂只有 tooltip、没有点击定位到 lode/证轨。
+
+## 14. 证轨按 Step 事件流（2026-12-20 18:37）
+
+- `renderTrace` 顶部现在也用 `buildTimeline(evs)` + `processHtml`，按同一 Step 顺序展示：
+  think / framework attempt / tool op / memory；旧的「思考过程」「工具调用」两个分类汇总区已删除。
+- 证轨保留深层面板：原始 memory_retrieval、记忆连接、组装读数、模型用量、原始 JSON；这些是证据附件，不是主信息流。
+- 焦点定位：processHtml 的 tool details 带 `data-tool`，`traceFocus` 优先找同一节点。
+- 标签、@rN chip、Step 顺序在对话流与证轨复用同一渲染器。
+- 未做：运行器策略事件（禁止再调工具/最终整理）仍无独立事件；@rN 暂只 tooltip 不可点击；inbox/receipt/Steer 仍未做。
