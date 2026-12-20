@@ -308,7 +308,7 @@ button,summary,.memchip,textarea{transition:background-color 120ms ease,border-c
 
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}.lcur{animation:none}}
 </style>
-<header><span class="brand">Cellrix<small>Helix 工作台</small></span><span id="pill" class="pill">连接中…</span><span class="spacer"></span><span id="round" class="hint"></span><button id="themeBtn" type="button" class="themetoggle" aria-label="切换主题">◐ 自动</button><span class="hint">只读观察 + 动作桥</span></header>
+<header><span class="brand">Cellrix<small>Helix 工作台</small></span><span id="pill" class="pill">连接中…</span><span class="spacer"></span><span id="ctx" class="hint"></span><span id="round" class="hint"></span><button id="themeBtn" type="button" class="themetoggle" aria-label="切换主题">◐ 自动</button><span class="hint">只读观察 + 动作桥</span></header>
 <div id="app">
 <div id="side"><aside id="sess" aria-label="经历与轮次"></aside><section id="lode" aria-label="主题卡"></section></div>
 <main id="chat">
@@ -373,6 +373,7 @@ function renderStatus(v){
  $('pill').textContent=(st?phaseCN[st]||st:'空闲')+(mode?' · '+(modeCN[mode]||mode):'');
  $('pill').className='pill'+(st&&st!=='Perception'?' busy':'');
  $('round').textContent='第 '+(c.episode_step??'—')+' 步 · 账本 '+(c.ledger_entries??'—')+' 条';
+ const cb=c.context_budget; const ctx=$('ctx'); if(ctx){ if(cb){const left=Math.max(0,Math.round(cb.remaining_tokens/100)/10); ctx.textContent='上下文 '+cb.used_percent+'% · 余 '+left+'k tok'; ctx.style.color=cb.warning?'var(--red)':''; ctx.title='输入预算估算：'+(cb.used_tokens_est)+' / '+cb.budget_tokens+' tokens，'+cb.used_chars+' 字；不是供应商账单'+(cb.over?' · 已超预算':''); } else { ctx.textContent=''; ctx.style.color=''; ctx.title=''; } }
  const act=activityCN(v.activity||'');
  $('working').textContent=(sending||act)?('Helix 正在工作'+(act?' · '+act:'')+(sending?' …':'')):'';
 }
