@@ -327,7 +327,7 @@ const $=(id)=>document.getElementById(id);
 const SEND_KEY='__SEND_KEY__';
 const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let lastStable='', lastState=null, openRoots=new Set(), turnCache={}, loading={}, sending=false, sendQueue=[], pendingSteers=[], localEcho=null, selectedTurn='', treeSig=''; let lodestone=null, lodeLoading=false, lodeOpen=new Set(), lodeBodyCache={};
-let llmOptions=null, llmLoading=false, modelPending=false, modelDraftChoice='', modelDraftUntil=0;
+let llmOptions=null, llmLoading=false, modelPending=false, modelDraftChoice='', modelDraftUntil=0, modelSupplier='';
 let live=null, liveRaf=0, processByAnchor={}, latestEnrichTried='', sessionIndex=null, sessionIndexP=null, currentRoot=''; try{ processByAnchor=JSON.parse(localStorage.getItem('cellrix.proc.v2')||'{}'); }catch(e){}
 /* IX-03 single transient state: focus > active > hover > default (disabled/busy stay semantic attributes). */
 const STATE_SEL='button,summary,.turn,.memchip,textarea';
@@ -376,16 +376,16 @@ function prefValue(p){ if(!p||!p.mode) return 'default'; if(p.mode==='auto') ret
 function modelOptionLabel(m){ const win=m.capabilities&&m.capabilities.context_window; const name=(m.display_name&&m.display_name!==m.model_id)?(m.display_name+' ('+m.model_id+')'):m.model_id; return name+' · '+(win?Math.round(win/1024)+'K':'窗口未知'); }
 function modelGroupName(id){ const g=((llmOptions&&llmOptions.routing_groups)||[]).find(x=>x.id===id); return g?(g.display_name||g.id):id; }
 function modelChoiceLabel(val){ if(val==='default') return '默认'; if(val==='auto') return '自动'; if(val.startsWith('group|')) return '组 · '+modelGroupName(val.slice(6)); if(val.startsWith('manual|')){ const ps=val.split('|'); const mid=ps.slice(2).join('|'); const m=((llmOptions&&llmOptions.models)||[]).find(x=>(x.supplier_id||'')===ps[1]&&x.model_id===mid); return (m&&m.display_name)||mid; } return val; }
-function renderModelOptions(){ const menu=$('modelMenu'); if(!menu) return; const cur=(lastState&&statusContent(lastState).model_preference)?prefValue(statusContent(lastState).model_preference):'default'; const val=(modelDraftChoice&&Date.now()<modelDraftUntil)?modelDraftChoice:cur; menu.innerHTML=''; const mk=(v,label,sub,disabled)=>{ const b=document.createElement('button'); b.type='button'; b.className='modelopt'+(v===val?' on':''); b.dataset.choice=v; b.disabled=!!disabled; b.setAttribute('role','menuitemradio'); b.setAttribute('aria-checked',v===val?'true':'false'); const l=document.createElement('span'); l.textContent=label; b.appendChild(l); if(sub){ const sm=document.createElement('small'); sm.textContent=sub; b.appendChild(sm); } menu.appendChild(b); return b; }; const sec=t=>{ const d=document.createElement('div'); d.className='modelsec'; d.textContent=t; menu.appendChild(d); };
+function renderModelOptions(){ const menu=$('modelMenu'); if(!menu) return; const cur=(lastState&&statusContent(lastState).model_preference)?prefValue(statusContent(lastState).model_preference):'default'; const val=(modelDraftChoice&&Date.now()<modelDraftUntil)?modelDraftChoice:cur; const supAvail=modelSupplier||((lastState&&statusContent(lastState).active_model)||{}).supplier_id||''; menu.innerHTML=''; const mk=(v,label,sub,disabled)=>{ const b=document.createElement('button'); b.type='button'; b.className='modelopt'+(v===val?' on':''); b.dataset.choice=v; b.disabled=!!disabled; b.setAttribute('role','menuitemradio'); b.setAttribute('aria-checked',v===val?'true':'false'); const l=document.createElement('span'); l.textContent=label; b.appendChild(l); if(sub){ const sm=document.createElement('small'); sm.textContent=sub; b.appendChild(sm); } menu.appendChild(b); return b; }; const sec=t=>{ const d=document.createElement('div'); d.className='modelsec'; d.textContent=t; menu.appendChild(d); };
  mk('default','默认','当前配置的模型');
- if(llmOptions&&llmOptions.ok){ mk('auto','自动','按真实问题选文本模型'); const gs=(llmOptions.routing_groups||[]); if(gs.length){ sec('偏好组'); for(const g of gs) mk('group|'+g.id,(g.display_name||g.id),(g.description||'')); } const by=new Map(); for(const m of (llmOptions.models||[])){ const k=m.supplier_id||'?'; if(!by.has(k)) by.set(k,[]); by.get(k).push(m); } for(const [sup,ms] of by){ sec('指定模型 · '+sup); for(const m of ms) mk('manual|'+sup+'|'+m.model_id,modelOptionLabel(m),(m.verified?'已验证':'未验证')+(m.tier?' · '+m.tier:'')); } }
+ if(llmOptions&&llmOptions.ok){ mk('auto','自动','按真实问题选文本模型'); const gs=(llmOptions.routing_groups||[]); if(gs.length){ sec('偏好组'); for(const g of gs) mk('group|'+g.id,(g.display_name||g.id),(g.description||'')); } const by=new Map(); for(const m of (llmOptions.models||[])){ const k=m.supplier_id||'?'; if(!by.has(k)) by.set(k,[]); by.get(k).push(m); } for(const [sup,ms] of by){ sec('指定模型 · '+sup); const blocked=!!(supAvail&&sup!==supAvail); for(const m of ms) mk('manual|'+sup+'|'+m.model_id,modelOptionLabel(m),(blocked?'当前实例无凭据':(m.verified?'已验证':'未验证')+(m.tier?' · '+m.tier:'')),blocked); } }
  else if(llmOptions&&llmOptions.ok===false){ const d=document.createElement('div'); d.className='modelsec'; d.textContent='FlowModus 不可用：'+(llmOptions.error||'未连接'); menu.appendChild(d); }
  const foot=document.createElement('div'); foot.className='modelmenuFoot'; const rb=document.createElement('button'); rb.type='button'; rb.textContent='刷新列表'; rb.onclick=e=>{ e.preventDefault(); loadLlmOptions(); }; foot.appendChild(rb); menu.appendChild(foot);
 }
 function renderModelBar(c){ const now=$('modelNow'); if(!now) return; const pref=(c&&c.model_preference)||null; const saved=prefValue(pref); let val=saved; if(modelDraftChoice&&Date.now()<modelDraftUntil){ if(saved===modelDraftChoice) modelDraftChoice=''; else val=modelDraftChoice; }
  $('modelLabel').textContent=modelChoiceLabel(val); $('modelBtn').setAttribute('aria-label','模型选择：'+modelChoiceLabel(val));
  const menu=$('modelMenu'); if(menu) for(const b of menu.querySelectorAll('.modelopt')) b.classList.toggle('on', b.dataset.choice===val);
- const act=(c&&c.active_model)||null; const cb=(c&&c.context_budget)||null; const bits=[];
+ const act=(c&&c.active_model)||null; if(act&&act.supplier_id) modelSupplier=act.supplier_id; const cb=(c&&c.context_budget)||null; const bits=[];
  if(act) bits.push('实际 '+act.model); if(cb&&cb.model_window_tokens) bits.push('窗余 '+fmtN(Math.max(0,cb.model_remaining_tokens))); else bits.push('窗口未知');
  now.textContent=bits.join(' · ');
  const detail=(pref?('偏好 '+saved.replace(/\|/g,' / ')+' · 下一个 Turn 生效'):'默认（当前配置的模型）')+(act?' · 实际 '+(act.supplier_id?act.supplier_id+' / ':'')+act.model+(act.policy?' · '+act.policy:''):'')+(cb&&cb.model_window_tokens?' · 窗口 '+fmtN(cb.model_window_tokens)+(cb.model_output_reserve_tokens?'（预留输出 '+fmtN(cb.model_output_reserve_tokens)+'）':'')+' · 剩≈'+fmtN(Math.max(0,cb.model_remaining_tokens)):' · 窗口未知')+(act&&act.contract_digest?' · '+act.contract_digest:'');
@@ -587,6 +587,7 @@ if(SEND_KEY==='ctrl-enter') $('note').textContent='Ctrl+Enter 发送 · Shift+En
 ensureSessionIndex().then(()=>{ if(lastState) renderMessages(lastState); });
 loadLodestone();
 $('modelMenu').addEventListener('click', e=>{ const b=e.target&&e.target.closest&&e.target.closest('.modelopt'); if(!b||b.disabled||modelPending) return; e.preventDefault(); onModelSelect(b.dataset.choice); });
+$('modelDd').addEventListener('toggle', ()=>{ if($('modelDd').open) renderModelOptions(); });
 document.addEventListener('click', e=>{ const dd=$('modelDd'); if(dd&&dd.open&&!dd.contains(e.target)) dd.open=false; });
 loadLlmOptions();
 tick(); setInterval(tick,__REFRESH_MS__);
@@ -1252,6 +1253,7 @@ mod llm_options_tests {
         assert!(p.contains("id=\"modelDd\"") && p.contains("id=\"modelMenu\""), "compact model disclosure exists");
         assert!(!p.contains("id=\"modelSel\""), "old wide native select is gone");
         assert!(p.contains("class=\"mgroup memfold\""), "conversation-process memory is folded per source");
+        assert!(p.contains("当前实例无凭据"), "models without the instance credential are marked unavailable");
         assert!(p.contains("/api/llm-options"), "cellrix backend bridge is used (browser never calls FlowModus)");
         assert!(p.contains("set_model_preference"), "selection posts the CAP action");
         assert!(p.contains("下一个 Turn 生效"), "effective time is shown");
