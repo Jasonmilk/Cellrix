@@ -1,0 +1,181 @@
+# 白盒记忆检索 · 修订计划（待 Accountable 审查）
+
+状态：**待审，不实施**。2026-12-20。依据 owner 更新的 JW-Zen / JM-Zen 与已确认的“按需、省流、按需展示”方向。
+
+## 1. 实践起点（不是从框架出发）
+
+清空经历/长期记忆后，`themes/jason.md` 仍存在（2 个 lode），用户问：
+
+> 你了解我多少?说说看!
+
+证据：
+
+- `run-1548f345458fa422-p006b27cb58000001`：`context/inject` 的自动记忆为 0；
+- `assistant/attempt = no calls planned — answered directly`；
+- 回复说“我对你的了解非常有限……本轮没有检索到相关记忆”；
+- 同一时间 `/v1/lodestone` 能读到 `themes/jason.md`（@r1 / @r2）。
+
+**失败不是卡不存在，也不是 recall 不会执行；是两个检索入口分裂，自动检索的空结果被 Helix 当成了“没有可查的记忆”。**
+上一版“加 trigger prompt”只是补丁：它不能保证下次模型一定想起调用。此即哲学决策链-1 的“实践”起点。
+
+## 2. 不可违反的工程约束（JW-Zen）
+
+- **事实单源**：原始经历是事实源；L3 记忆条、主题卡 lode 都是从它派生出来的视图。派生笔须带来源，来源丢失则标记 `UNVERIFIED`，不冒充事实。当前清空记忆后留下的 `jason.md` 是孤儿视图，不能直接当证据。
+- **职责单一**：把“哪里存”和“怎么查”分开。检索契约隐藏“查原始经历 / 查记忆条 / 查主题卡”的变化；调用方不判断底层是谁。
+- **依赖解耦**：对外只认稳定 Read Model；内部适配 Mind / Lodestone。
+- **复用**：跨边界先复用契约，不先把两套存储合成一种状态。状态共享仅单源。
+- **按需**：每次检索由用户消息、自动记忆检索或 Helix 主动调用触发；不做后台全量索引，不做无触发定时重排。
+- **极致节能**：预算在调用前强制；返回 `used/omitted/truncated`；不能只报 token，还要报告检索次数与注入字符。
+- **克制**：先验证当前失败，不凭“前沿也这样做”新增图谱/服务/数据库。
+- **验收**：自洽不算；第一次验收是重放真实失败并得到外部证伪（调用发生 / 来源可查 / 结果正确）。不可测标 `UNMEASURABLE`。
+
+## 3. 确定性边界
+
+LLM 的生成不确定，但以下部分可以也必须由结构固定：
+
+| 可确定（机械保证） | 不可确定（只记录、不冒充确定） |
+|---|---|
+| 来源链：hit → record → source event（或明确 `UNVERIFIED`） | 模型此刻是否决定调用工具 |
+| scope 白名单 / 时间范围 / 状态过滤 | 模型生成的查询词是否合适 |
+| 预算、截断、omit 计数 | 语义相关性排序的“好” |
+| 同分时稳定 tie-break | 模型改写/摘要的表达 |
+| 同样存储快照 + 同样 query → 同样候选、顺序、用量 | 未来的语义 embedding 结果（模型/版本需固定并记账） |
+
+LLM 的查询在调用日志里留下原文、生成时间、模型；确定性内核只接受显式 `query[]/scope/time/limit/max_chars`，不得悄悄改写。
+
+## 4. 借鉴 = 来源 + 差异 + 缺口
+
+只作候选，不是权威。外文名称只作来源出处，不进我们的模块/契约名称。
+
+| 来源 | 借鉴的思想 | 我们的差异 | 缺口（为什么现在不照抄） |
+|---|---|---|---|
+| [CoALA](https://arxiv.org/abs/2309.02427) | 按功能分 working/episodic/semantic/procedural memory | 我们有经历事件、L3 记忆条、主题卡视图，边界还未形式化 | 未证明要新增四类存储/新服务；先把已有对象归类 |
+| [MemGPT](https://arxiv.org/abs/2310.08560) | Agent 主动把记忆换入换出上下文 | 我们同时有自动检索与显式 recall，入口分裂 | 未验证自动+主动的联合方案或成本；只借“显式分页”思想 |
+| [Zep / Graphiti](https://arxiv.org/abs/2501.13956) / [Facts](https://help.getzep.com/v4/facts) | 事实来自 episode；记录时间与有效时间分开（created/valid/invalid/expired） | 我们现在只有 `created_at`、弱 `when` | 没有本系统的数据证明现在要建时间图谱；候选为字段合同 |
+| [A-MEM](https://arxiv.org/abs/2502.12110) / [Mem0](https://arxiv.org/abs/2504.19413) | 提取—关联—整合—更新；noted links | 我们已有 lode 手工作用、status、compress/converge 等 | 未验证模型自动建链接的质量；可能生成假边 |
+| [LongMemEval](https://arxiv.org/abs/2410.10813) | 测多会话推理、时间推理、知识更新、abstention；分索引/检索/阅读 | 我们几乎没有可复现对照 | 只能先借“必须用外部失败测”的测试维度，不能直接声称成绩 |
+| [Anthropic: Contextual Retrieval](https://www.anthropic.com/engineering/contextual-retrieval) | 给 chunk 补上下文、混合检索、rerank | 我们当前是服务端关键词扫描 | 未做本地对照；暂不引入 embedding 服务或隐藏 rerank |
+
+## 5. 目标对象（用我们自己的词）
+
+- **经历事件**：session events（turn/start、user/message、assistant/reply、…）：时间、seq、period、actor。是“发生过什么”的事实源候选。
+- **记忆条**：Mind L3 里 `User said: …` 的 note；是“用户说过”的派生记录，应该回指 event。
+- **主题片 lode / 主题卡**：Helix 自己的归纳视图；有作者（Helix/用户）、状态（draft/converged/aligned）、操作审计。不是用户事实本身的同义词。
+- **依据边**：`主题片 → 记忆条 → 经历事件` 的可追溯路径，以及片间的 support/contradict/supersede 关系。每条边有来源、产生者、时间、状态；无来源的边不存在。
+- **方向**：依据边只能指向更原始的证据，不能环形自证。
+
+（注：目前 `record_conversation_turn` 还另写一份 Mind conversation JSON；它和 session events 都存“发生过什么”。本计划把 session events 定为经历事实源，conversation 文件/UI 读模型只能是从它派生的投影，或明确绑定一致性契约。P1 前再确认实际代码归属，禁止两套独立真相。）
+
+## 6. 统一读契约（core）
+
+一个 `memory_search` 入口，按来源分 lane，不混分：
+
+```text
+memory_search(
+  queries: string[],            // Helix 自己给的检索问题
+  scope?: ALL | EPISODES | MEMORY | CARDS,
+  time?: {from?, to?},
+  limit?: int, max_chars?: int   // 统一预算；有硬上限
+)
+```
+
+返回：
+
+```text
+{
+  query_id, snapshot_coord, scope,
+  lanes: {
+    episodes: [{event_ref, actor, text, at, ...}],
+    memory:   [{node_id, text_snippet, when, source_refs...}],
+    cards:    [{card, slug, title, status, handle, snippet, source_refs...}]
+  },
+  used_chars, omitted, truncated,
+  order: {per_lane_rank, tie_break, generated_queries[]?}
+}
+```
+
+- 默认 scope = ALL（用户要的“搜记忆也能命中主题卡”）。
+- `scope=EPISODES|MEMORY|CARDS` 允许 Helix 只看其中一种，满足“仅搜记忆 / 仅搜主题卡”。
+- **分数不跨 lane 比较**；各 lane 保留自己的相关性排序和来源标签。统一的是请求/预算/输出来源，不是把两种事实混成一种。
+- 无命中写 `no_hit`，不等同“没有记忆”；自动检索为空时仍可返回 **卡片目录（只有路径/标题/片数，不正文）**，让 Helix 知道可以按需查。
+- 自动 `MemoryRetrieval` 和显式 Helix 调用走同一个服务；自动那条只是 `query=用户原话, scope=ALL` 的默认请求，不是第二套扫描器。
+- 所有范围与过滤是可确定的：scope、time、状态、limit、max_chars、同分 tie-break。模型给的 query 只是输入；是否调用由 Step 的意图/事件记录，不能靠 prompt 宣称。
+
+## 7. 排序契约（回答“时序错乱”）
+
+| 层 | 排序 |
+|---|---|
+| 经历事件 | `(发生时间, seq)` | 
+| 经历内对话片段（skeleton） | parent 链 oldest → newest；只读从最新 leaf 回溯的链；现在已加 Helix 最终回复，但多轮 steer/中间文本仍需补 |
+| 检索命中 | 每个 lane 按自己的相关度 rank；同分按稳定 id；不按时间偷偷重排 |
+| UI | 显示 **实际返回顺序**；若另按时间展示必须写明“时间视图，不是模型看到顺序” |
+| 时间过滤 | `from/to` 在检索前过滤，不改变时间范围外的历史；无有效时间字段的记录不得猜 |
+
+当前 `memoryChips` 把节点按 `when` 重排，这是 UI 的视图排序，不能冒充模型注入顺序。P1 统一读模型时一起改/标。
+
+## 8. 来源与保管（白盒）
+
+- 每次 lode 创建/吸收/聚焦/压缩要记：actor、source event refs（至少 period_id+seq）、source memory node id、操作理由、时间、旧/新 revision。
+- 没有来源的 lode 允许存在，但标 `UNVERIFIED`，在回答里不能作为事实引用。
+- **清空经历/记忆后**，原 `themes/jason.md` 的来源已不存在 ⇒ 标记孤儿/待重建；不要让它继续充当有据的画像。
+- 清空是显式操作：留下操作记录（谁、何时、清空了哪个 scope）；用户说无备份就不留备份。`UNVERIFIED` 不是删除。
+- 冲突保留：不自动 merge 成“统一真相”；用关系边与状态表达未决/替代。
+- 经历事件/依据边 append-only；主题片修改用已有 Lodestone 状态机与事件日志，不原地无声改写，不手工补历史（本轮教训）。
+
+## 9. 分阶段实施（待审）
+
+### P0 · 契约与证伪夹具（不改变行为）
+
+- 写一个小的 `memory-search-contract`（字段、scope、预算、排序、affordance），不建新库。
+- 固定夹具：两条经历 + 一条 `User said` 记忆 + 一张含 2 lode 的卡；一个已有 source_ref，一个缺失。
+- 复现真实失败：问“你了解我多少”→ 目前会不调用工具；该测试应作为红。
+- 定下 `UNMEASURABLE` 项（语义 recall 质量/节能趋势）与补测责任/日期。
+
+### P1 · 一个 Read Model
+
+- 把现有 Mind `memory.query` 与 `lodestone recall` 放到同一个 adapter/contract：`memory_search` + scope lanes；自动 MemoryRetrieval 也调用它。
+- 自动请求带一个薄目录（仅 card path/title/片数）；不默认把正文塞进 context。
+- 默认 ALL；`scope=EPISODES|MEMORY|CARDS` 可显式选。
+- 记录 query、scope、候选数、预算截断、顺序；结果原样传给 UI（不再按 when 重排当成返回顺序）。
+- 验收：相同 snapshot + 相同 query → 同候选/同顺序/同 used_chars；自动检索不再把“无自动记忆”当“无卡”。
+
+### P2 · 来源边与孤儿标记
+
+- L3 写 note 时关联 `source_refs`（period/seq），主题片写来源边；主题卡现有的事件里补 source ref 字段。
+- 旧 jason.md 既然源已清空，标 `UNVERIFIED/lonely`；不追认。
+- 主题卡操作（create/add/absorb/converge/...) 的证轨事件必须有 actor、reason、source_refs（无来源则 `""` + unverified）。
+- 验收：每个 `CARDS` hit 可追溯至至少一个 source event 或显示 `UNVERIFIED`；不能静默通过。
+
+### P3 · 时间与排序
+
+- 把 `recorded_at` 与 `valid_at/valid_to`（若采用）分开；时间过滤和“目前有效”在检索层。
+- 时间范围检索（近期/指定/早年）用相同 scope 机制，不为时间另造一套工具。
+- 所有 UI 显示“按时间视图” vs “模型看到顺序”的标签；skeleton oldest→newest，检索 lane 按 rank。
+- 验收：时间过滤后无越界；同一查询排序稳定；UI 顺序可说明来源。
+
+### P4 · 外部验收 / 节能报告
+
+- 不靠自述。重放一次真实对话（可用清空后的“你了解我多少”现场）：
+  1) 自动检索在同一步给出具体 card lane hit 或薄目录；
+  2) Helix 实际使用它，回答可被事件证据支持；
+  3) 无 hit 时回答“没查到/不确定”，不编造。
+- 再跑 scope=EPISODES / CARDS 的分流测试；scope=ALL 不重复注入同一 lode。
+- 报告输入字符、memory_query 次数、模型次数、延迟：强度+总量；没测到就 `UNMEASURABLE`。
+- 保留第一验收为外部证伪（模型仍没调用，也算失败），不能靠改 prompt 自证。
+
+## 10. 本轮不做
+
+- 不立刻上向量库/embedding rerank（P4 之后才评估）；
+- 不新建通用“记忆服务”进程/数据库；
+- 不引入未知来源自动建边；
+- 不把所有记忆/卡片预先塞进上下文；
+- 不把外部项目的专有名称搬进我们的模块（借鉴表仅留 source 指针）。
+
+## 11. 需 Accountable 审的抉择
+
+1. 经历事件是否确定为唯一“发生过什么”的源，Mind conversation 文件改成派生投影？（影响最大）
+2. `memory_search` 默认 scope = ALL；自动 MemoryRetrieval 是否也搜 ALL（我建议是），还是只自动搜 EPISODES+MEMORY 而由 Helix 主动搜 CARDS？
+3. 本阶段是否只上“来源边→卡片”人工/操作来源，不先做自动抽取边（我建议先不自动抽取）。
+4. 时间字段 `valid_at` 是否现在引入，还是先做 recorded_at + 时间过滤（我建议先后者）。
+
+审后我把它落成实现计划/任务；现在不写运行代码。
