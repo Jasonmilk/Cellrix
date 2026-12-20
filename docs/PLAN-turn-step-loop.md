@@ -216,3 +216,21 @@ Turn
   因此不能宣称 P0 全绿；下一刀是输入契约（inbox + receipt）和 Step 身份。
 - 注：第一刀选择把 `period_id` 继续绑定一个**用户 Turn**（不是原计划里设想的 Step record），Step 暂由 usage/attempt 边界推导；
   这样无需把已有会话列表拆成多轮。若 P1 引入显式 step_id，需要同步更新 plan 的 3.1 与 UI 聚合。
+
+## 10. 按需主题卡检索：注意力预算（owner 17:49 确认）
+
+省流不只是 token 成本，也是注意力和专注度：给模型无关的童年经历、电脑配置，即使窗口装得下，
+也会稀释它当前要解决的问题。因此这次不是「摘要压缩整张卡」，而是 **Helix 自己决定查什么、
+只取最小充分证据**。
+
+- 检索单元 = **lode**（可独立取用的小片），不是 card 全文，也不是「lode 目录列表」。
+- `lodestone.recall` 接自由查询；可一次传多个 query（例如「喜欢的水果」+「过敏/忌口」），
+  也可以看结果后在同一个 Turn 的下一 Step 再补查（「不喜欢的水果」等），由 Helix 决定。
+- 返回：相关 lode 的摘要 + 稳定定位（card/slug）+ 来源/证据指针 + 状态；无关 lode 不返回。
+- 无命中就明确空结果；**不得自动退回整卡**填充。需要正文再由 Helix 精确 `read(card, slug)`。
+- 有 `limit/max_chars` 与 `used_chars / omitted / truncated` 读数；Helix 可根据读数决定继续或收手。
+- 顶层 card index 尽量轻：title / description / status / lode count；目录本身也按需读取，不常驻注入。
+- 质量目标：**precision > recall**，最小充分证据优于「尽量找全」；返回内容要短、分组去重、原因可见。
+- 这些 recall/read 是真实 tool call：按 Step 进对话流和证轨，展示查了什么、命中哪一片、来源；正文默认折叠。
+- 这同时改了「自动 memory context 先于 reasoning」的默认假设：主题卡内容由 Helix 在需要时主动取，
+  不是系统每轮预先替它取好一堆。
