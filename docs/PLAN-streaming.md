@@ -101,3 +101,22 @@ DSH 的要点（已读 `llm-streaming` / `conversation` 文档）：
 - 未做：tool-call 流（只 text/thinking）、markdown 增量重排、TextMessageStart/RunFinished 显式段。
 - **需要重启 50050 serve 才加载新页面与新 SSE；重启 50061 anaphase 才有 stdio live 事件**。
   我没有重启用户 live stack。
+
+## 6. 后续片：工具调用 live + finalize 也流（2026-12-20 12:45）
+
+- Anaphase: `AgentLoop.agent_events` 可选直接 AgentEvent 通道；Execution 在实际执行前发
+  `ToolCallStart { call_id:"tool#<i>", tool }`，成功记录/失败分支发 `ToolCallEnd { ok }`。
+  stdio send_message 设置/清空它；旧调用方不设则行为不变。
+- **发现并修**：tool 轮后的自然语言答复来自 Reflection 的 `reason()`（finalize），不走 `reason_stream`，
+  所以之前工具后只有最终 ActionResponse、没有 live answer。Reflection 现在在 `stream_tx` 存在时
+  用 `reason_stream` + reset。
+- **发现并修**：模型第一轮回答是 `{"calls":...}` 计划，不是给用户看的正文。`StreamDelta.reset`
+  在每个 reasoning/finalize attempt 前发；stdio bridge 按首非空字符决定 answer/plan（借用旧 live-agent
+  StreamGate 的判据）：plan 不外泄，下一次 attempt 重新判。**具名局限**：真正以 `{` 开头的 natural answer
+  会被当 plan 隐藏（阈值同旧 gate）；后续用更准的 structured protocol 再修。
+- WebUI: 处理 `tool_call_start/end` SSE，在 live 气泡显示 `工具 calc · 进行中/成功/失败`；
+  durable 到达后 live 整体撤掉（工具调用仍在证轨事件里）。
+- 实测（isolated）：prompt「用 calc 算 5+6，只回复结果」→ tool start/end 各一只；不再把 plan JSON 当正文；
+  之后 stream 出 `\n\n11`；ActionResponse 5553ms。WebUI CDP：看到工具 pill → 看到 13 → durable 13 出现、
+  live 清空、无重复。ci144_transport 9 pass；anaphase lib 343 pass；line ratchet pass。
+- 仍未做：TUI 截图式验证、TextMessageStart、RunStarted/Finished、tool arguments delta、增量 Markdown。
