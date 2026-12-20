@@ -50,3 +50,17 @@
 ## 非目标（本轮）
 - KaTeX 数学（DSH 也是 settle 后排版）、语法高亮、图片灯箱、原始 HTML、复杂脚注。
 - 不引入 React/第三方 CDN 依赖（WebUI 保持单页零外网）。
+
+## 已落地（2026-12-20 13:25）
+
+- `Cellrix` WebUI 新增 `mdInline` / `mdBlocks` / `md`：
+  - 先 `esc`；只允许自己生成的白名单 tag；链接仅 http/https；
+  - 支持 ATX heading、fenced code、ul/ol、blockquote、hr、paragraph、inline code、bold/italic/del、link、pipe table；
+  - `mdCache` 对同一文本缓存（max 120），避免重复解析已定稿消息；
+  - assistant durable 与 live 都走 md；user 和 thinking 保持 plain pre。
+- 安全/效果 CDP：`<script>` / `<img onerror>` 全部字面转义；`javascript:` link 不变成 href；
+  代码 spanning `**` 不粗体；heading/fence/strong/inline code 正确。
+- 真实 E2E：要求 Markdown 回答（标题/粗体/行内码/列表/python 代码块/2x2 表格），
+  最终渲染：h2 1、pre.mdcode 1、table 1、strong 1、inline code 2、list 1。
+- 与 DSH 差距：本轮用整段 `mdCache`，没有做 DSH 的“尾部两块再解析/按 source offset 冻结”；没有 KaTeX、
+  syntax highlight、图片灯箱、原始 HTML、复杂 reference/footnote。上述均列入后续。
