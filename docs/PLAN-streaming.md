@@ -155,3 +155,31 @@ DSH 的要点（已读 `llm-streaming` / `conversation` 文档）：
 - `cellrix-cli serve --send-key ctrl-enter`（默认；也接受 Cmd+Enter）或 `--send-key enter`。
   只有 `--send-key enter` 才是 Enter 发送、Shift+Enter 换行；Ctrl 模式下裸 Enter 换行。
 - 快捷键处理与页脚提示一起切换；这是 WebUI 输入配置，不改协议/记录。
+
+## 10. 忙碌时发送丢失 & 多调用实时分段（2026-12-20 16:00）
+
+审查结论（本轮未发现后端丢消息；根因在前端 busy-gate 与实时流边界）。DSH 的 busy composer 用 queue/steer 而不静默丢弃输入；本轮取最小可靠的 queue 语义：
+
+- **发送文字没发出去**：`sendAction()` 在 `sending=true` 时直接 return；但快捷键 handler 已经 preventDefault。
+  用户在上一轮长耗时（多 LLM 调用 + 工具）期间按发送，文字留在输入框，既不发送也无提示。
+  修：`sendQueue` + `runSend(text)`：
+  - busy 时按发送 → 文本入队、清空输入框、note 显示「已排队 N 条，当前回复完成后自动发送」；
+  - 当前 action 完整返回且 tick 完成后，自动 shift 队列并发送下一条（不丢、不覆盖新草稿）；
+  - 队列上限 20；失败时保留队列并给出 note。
+  - 实测：QA 忙碌期间发 QB → note 显示已排队 1 条，QA 完成后自动发送 QB，最终两条会话均有回复。
+- **多次调用的实时流没有边界**：`StreamDelta.reset` 只重置服务端 gate；虽然每轮 LLM 调用都会 reset，
+  `onLiveEvent` 没收到任何边界信号 → `live.think` 一直累加、`live.text` 跨调用拼接。
+  修：Anaphase 在每次 reset 时发 `TextMessageStart/End`（stream + thinking），Cellrix 收到 start：
+  - `stream`：清空 `live.text`（下一调用重新流式）；
+  - `thinking`：把已有思考推进 `thinkSegs`，新调用另起一段；
+  - `renderLive` 显示「思考过程 N 段」及每段；最终 durable 的 usage/think 分组仍是唯一事实。
+  - 旧 adapter 不发 start 时退回旧行为（兼容）。
+- **SSE 突发时丢增量**：broadcast 只有 256，并连 Snapshot/Heartbeat/Manifest 也塞进来，SSE 本身又过滤掉；
+  多调用 thinking 小 delta 突发时易 Lag，`rx.recv()` 的 `Lagged` 被 `continue` 吞掉（现象像断流）。
+  修：channel 256→2048；Snapshot 仍更新 `latest`，但不再送 broadcast；Heartbeat/Manifest 同样不入队。
+- TUI 现用 `AgentEvent` 既有 `TextMessageStart/End`，未新增变体；协议逐字段一致性未改。
+
+验证：
+- 浏览器 QA/QB 忙碌发送：queue=1→自动发送成功，最终 4 条消息，note 回 `已发送`。
+- live 边界注入：开头 think A + 新 call think B → `思考过程 2 段 / 调用 1, 调用 2`，stream 旧文本被清掉。
+- 真实 SSE：一次调用看到 `start stream`、`start thinking` 与对应 end；多工具调用前 gate 仍抑制 JSON 计划。

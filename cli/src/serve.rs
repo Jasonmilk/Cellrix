@@ -50,14 +50,16 @@ async fn connect_live(
     };
     let latest = Arc::new(tokio::sync::Mutex::new(Some(first)));
     let dead = Arc::new(AtomicBool::new(false));
-    let (event_tx, _event_rx) = tokio::sync::broadcast::channel::<AgentEvent>(256);
+    let (event_tx, _event_rx) = tokio::sync::broadcast::channel::<AgentEvent>(2048);
     let (latest2, dead2, event_tx2) = (Arc::clone(&latest), Arc::clone(&dead), event_tx.clone());
     tokio::spawn(async move {
         while let Some(item) = stream.next().await {
             match item {
                 Ok(ev) => {
                     if let AgentEvent::Snapshot(s) = &ev { *latest2.lock().await = Some(s.clone()); }
-                    let _ = event_tx2.send(ev);
+                    /* SSE already discards Snapshot/Heartbeat/Manifest; queueing them only
+                     * evicts tiny text deltas under a burst. Snapshot still updates `latest`. */
+                    if !matches!(ev, AgentEvent::Snapshot(_) | AgentEvent::Heartbeat { .. } | AgentEvent::Manifest(_)) { let _ = event_tx2.send(ev); }
                 }
                 Err(_) => break,
             }
@@ -321,7 +323,7 @@ button,summary,.memchip,textarea{transition:background-color 120ms ease,border-c
 const $=(id)=>document.getElementById(id);
 const SEND_KEY='__SEND_KEY__';
 const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let lastStable='', lastState=null, openRoots=new Set(), turnCache={}, loading={}, sending=false, localEcho=null, selectedTurn='', treeSig='';
+let lastStable='', lastState=null, openRoots=new Set(), turnCache={}, loading={}, sending=false, sendQueue=[], localEcho=null, selectedTurn='', treeSig='';
 let live=null, liveRaf=0, processByAnchor={}, latestEnrichTried='', sessionIndex=null, sessionIndexP=null, currentRoot=''; try{ processByAnchor=JSON.parse(localStorage.getItem('cellrix.proc.v1')||'{}'); }catch(e){}
 /* IX-03 single transient state: focus > active > hover > default (disabled/busy stay semantic attributes). */
 const STATE_SEL='button,summary,.turn,.memchip,textarea';
@@ -398,9 +400,9 @@ function renderMessages(v){
  $('messages').innerHTML=h; document.querySelectorAll('#messages .memchip').forEach(el=>el.onclick=e=>{ e.preventDefault(); e.stopPropagation(); showTrace(el.dataset.period, el.dataset.focus); }); const t=$('transcript'); t.scrollTop=t.scrollHeight;
 }
 function helixCount(v){ return ((v&&v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix').length; }
-function renderLive(){ const el=$('live'); if(!el) return; if(!live){ el.innerHTML=''; return; } let h='<div class="msg live"><div class="who">Helix · '+(live.answered?'等待定稿…':'生成中…')+'</div>'; if(live.think) h+='<details class="lthink" open><summary>思考</summary><pre>'+esc(live.think)+'</pre></details>'; if(live.tools&&live.tools.length) h+='<div class="ltools">'+live.tools.map(t=>'<div class="ltool '+(t.ok===null||t.ok===undefined?'run':t.ok?'ok':'bad')+'">工具 '+esc(t.tool||'?')+' · '+(t.ok===null||t.ok===undefined?'进行中':t.ok?'成功':'失败')+'</div>').join('')+'</div>'; h+='<div class="ltxt md">'+(live.text?md(live.text):'<span class="hint">等待模型输出…</span>')+(live.text?'<span class="lcur">▍</span>':'')+'</div></div>'; el.innerHTML=h; const t=$('transcript'); if(t.scrollHeight-t.scrollTop-t.clientHeight<180) t.scrollTop=t.scrollHeight; }
+function renderLive(){ const el=$('live'); if(!el) return; if(!live){ el.innerHTML=''; return; } let h='<div class="msg live"><div class="who">Helix · '+(live.answered?'等待定稿…':'生成中…')+'</div>'; const lsegs=(live.thinkSegs||[]).slice(); if(live.think) lsegs.push(live.think); if(lsegs.length) h+='<details class="lthink" open><summary>思考过程 <span class="hint">'+lsegs.length+' 段</span></summary>'+lsegs.map((t,i)=>'<div class="thinkseg"><div class="thinkmeta">调用 '+(i+1)+'</div><pre>'+esc(t)+'</pre></div>').join('')+'</details>'; if(live.tools&&live.tools.length) h+='<div class="ltools">'+live.tools.map(t=>'<div class="ltool '+(t.ok===null||t.ok===undefined?'run':t.ok?'ok':'bad')+'">工具 '+esc(t.tool||'?')+' · '+(t.ok===null||t.ok===undefined?'进行中':t.ok?'成功':'失败')+'</div>').join('')+'</div>'; h+='<div class="ltxt md">'+(live.text?md(live.text):'<span class="hint">等待模型输出…</span>')+(live.text?'<span class="lcur">▍</span>':'')+'</div></div>'; el.innerHTML=h; const t=$('transcript'); if(t.scrollHeight-t.scrollTop-t.clientHeight<180) t.scrollTop=t.scrollHeight; }
 function scheduleLive(){ if(liveRaf) return; liveRaf=requestAnimationFrame(()=>{ liveRaf=0; renderLive(); }); }
-function onLiveEvent(m){ let ev; try{ev=JSON.parse(m.data)}catch(e){return;} const d=ev.data||{}; if(ev.event==='tool_call_start'){ if(!live) return; live.tools.push({call_id:d.call_id||'',tool:d.tool||'?',ok:null}); scheduleLive(); return; } if(ev.event==='tool_call_end'){ if(!live) return; let t=live.tools.find(x=>x.call_id===d.call_id); if(!t){ t={call_id:d.call_id||'',tool:'?',ok:null}; live.tools.push(t); } t.ok=d.ok; scheduleLive(); return; } if(ev.event!=='text_message_content') return; const id=d.message_id||''; if(id!=='stream'&&id!=='thinking') return; if(!live) return; if(id==='thinking') live.think+=d.delta||''; else live.text+=d.delta||''; scheduleLive(); }
+function onLiveEvent(m){ let ev; try{ev=JSON.parse(m.data)}catch(e){return;} const d=ev.data||{}; if(ev.event==='text_message_start'){ if(!live) return; if(d.message_id==='stream'){ live.text=''; } else if(d.message_id==='thinking'){ if(live.think){ (live.thinkSegs||(live.thinkSegs=[])).push(live.think); live.think=''; } } scheduleLive(); return; } if(ev.event==='tool_call_start'){ if(!live) return; live.tools.push({call_id:d.call_id||'',tool:d.tool||'?',ok:null}); scheduleLive(); return; } if(ev.event==='tool_call_end'){ if(!live) return; let t=live.tools.find(x=>x.call_id===d.call_id); if(!t){ t={call_id:d.call_id||'',tool:'?',ok:null}; live.tools.push(t); } t.ok=d.ok; scheduleLive(); return; } if(ev.event!=='text_message_content') return; const id=d.message_id||''; if(id!=='stream'&&id!=='thinking') return; if(!live) return; if(id==='thinking') live.think+=d.delta||''; else live.text+=d.delta||''; scheduleLive(); }
 function renderProcess(v){
  const nodes=(v.nodes||[]).filter(n=>n.type!=='ActionButton'&&n.id!=='sessions'&&n.id!=='history'&&n.id!=='status');
  $('procN').textContent=nodes.length;
@@ -492,21 +494,27 @@ function renderSessions(sn){
  box.innerHTML=h;
  box.querySelectorAll('details.root').forEach(d=>{ d.addEventListener('toggle',()=>{ const root=d.dataset.root; if(d.open){openRoots.add(root); loadTurns(root);} else openRoots.delete(root); }); if(d.open) loadTurns(d.dataset.root); });
 }
-async function sendAction(){
- if(sending) return; const el=$('inp'); const text=el.value.trim(); if(!text) return;
- sending=true; localEcho=text; live={text:'',think:'',tools:[],baseHelix:helixCount(lastState)}; el.value=''; $('send').disabled=true; $('note').textContent='发送中…'; if(lastState) renderMessages(lastState); renderLive();
- try{ const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'send_message',parameters:{message:text}})}); const j=await r.json();
+function sendAction(){ const el=$('inp'); const text=el.value.trim(); if(!text) return; if(sending){ if(sendQueue.length>=20){ $('note').textContent='排队已满（最多 20 条）'; return; } sendQueue.push(text); el.value=''; $('note').textContent='已排队 '+sendQueue.length+' 条，当前回复完成后自动发送'; return; } el.value=''; runSend(text); }
+async function runSend(text){
+ sending=true; localEcho=text; live={text:'',think:'',thinkSegs:[],tools:[],baseHelix:helixCount(lastState)}; $('send').disabled=true; $('note').textContent='发送中…'; if(lastState) renderMessages(lastState); renderLive();
+ let failed=false;
+ try { const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'send_message',parameters:{message:text}})}); const j=await r.json();
   if(j.ok){ turnCache={}; selectedTurn=''; $('note').textContent='已发送，等待回复…'; lastStable=''; if(live){ live.answered=true; scheduleLive(); } }
-  else { live=null; renderLive(); localEcho=null; el.value=text; $('note').textContent='发送失败：'+(j.error||'?'); }
- } catch(e){ live=null; renderLive(); localEcho=null; el.value=text; $('note').textContent='发送失败：'+String(e); }
- finally { sending=false; $('send').disabled=false; localEcho=null; try{ await tick(); }catch(e){} if(lastState) renderStatus(lastState); if($('note').textContent==='已发送，等待回复…') $('note').textContent='已发送'; if(live){ const pending=live; setTimeout(()=>{ if(live===pending){ live=null; renderLive(); } },6000); } }
+  else { failed=true; live=null; renderLive(); localEcho=null; if(!$('inp').value.trim()) $('inp').value=text; $('note').textContent='发送失败：'+(j.error||'?'); }
+ } catch(e){ failed=true; live=null; renderLive(); localEcho=null; if(!$('inp').value.trim()) $('inp').value=text; $('note').textContent='发送失败：'+String(e); }
+ finally { localEcho=null; try{ await tick(); }catch(e){} if(lastState) renderStatus(lastState); if($('note').textContent==='已发送，等待回复…') $('note').textContent='已发送';
+  if(failed){ sending=false; $('send').disabled=false; if(sendQueue.length) $('note').textContent='发送失败；已排队 '+sendQueue.length+' 条尚未发送'; return; }
+  const next=sendQueue.shift(); if(next){ sending=false; await runSend(next); return; }
+  sending=false; $('send').disabled=false;
+  if(live){ const pending=live; setTimeout(()=>{ if(live===pending){ live=null; renderLive(); } },6000); }
+ }
 }
 async function enrichLatestProcess(key,replyText){ const cur=processByAnchor[key]; try{ await ensureSessionIndex(); const r=await fetch('/api/latest-trace',{cache:'no-store'}); const j=await r.json(); if(!j.period_id||!j.events) return; const last=[...j.events].reverse().find(e=>e.type==='assistant/reply'); const rt=last&&last.data&&last.data.text||''; if(rt.trim()!==String(replyText||'').trim()) return; if(!sessionIndex||!sessionIndex.periods[j.period_id]){ sessionIndex=null; sessionIndexP=null; await ensureSessionIndex(); } currentRoot=(sessionIndex&&sessionIndex.periods[j.period_id])||currentRoot; const mem=extractMemory(j.events); const ts=traceTools(j.events); const us=extractUsage(j.events); if(!mem&&!ts.length&&!us.length) return; const p=processByAnchor[key]||{think:'',tools:[]}; if(mem) p.memory=mem; if(ts.length) p.tools=ts; if(us.length) p.usage=us; p.period=j.period_id; p.enriched=true; processByAnchor[key]=p; try{ localStorage.setItem('cellrix.proc.v1',JSON.stringify(processByAnchor)); }catch(e){} if(lastState) renderMessages(lastState); }catch(e){} }
 async function tick(){
  try{
   const r=await fetch('/api/state',{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); const raw=await r.text(); const v=JSON.parse(raw);
   const stable=JSON.stringify([v.status,v.activity,v.nodes,v.actions,v.messages]); if(stable===lastStable) return; lastStable=stable; lastState=v;
-  if(live&&helixCount(v)>live.baseHelix){ const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const m=hs[hs.length-1]; processByAnchor[mkey(m)]={think:live.think,tools:(live.tools||[]).slice()}; try{ const ks=Object.keys(processByAnchor); for(const k of ks.slice(0,Math.max(0,ks.length-120))) delete processByAnchor[k]; localStorage.setItem('cellrix.proc.v1',JSON.stringify(processByAnchor)); }catch(e){} } live=null; renderLive(); }
+  if(live&&helixCount(v)>live.baseHelix){ const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const m=hs[hs.length-1]; processByAnchor[mkey(m)]={think:(live.thinkSegs||[]).concat(live.think?[live.think]:[]).join('\n\n'),tools:(live.tools||[]).slice()}; try{ const ks=Object.keys(processByAnchor); for(const k of ks.slice(0,Math.max(0,ks.length-120))) delete processByAnchor[k]; localStorage.setItem('cellrix.proc.v1',JSON.stringify(processByAnchor)); }catch(e){} } live=null; renderLive(); }
   renderStatus(v); renderSessions(v.nodes.find(n=>n.id==='sessions')); renderMessages(v); renderProcess(v); const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const mh=hs[hs.length-1]; const k=mkey(mh); if(latestEnrichTried!==k){ latestEnrichTried=k; enrichLatestProcess(k,mh.text); } }
  }catch(e){ $('note').textContent='连接不上：'+String(e); }
 }
@@ -1030,6 +1038,7 @@ mod projection_note_tests {
         assert!(p.contains("class=\"mprocs\"") && p.contains("思考过程 <span class=\"mcount\"") && p.contains("max-width:min(70%,620px);text-align:right") && p.contains("--composer-col:calc(var(--chat-col) + 32px)"), "process sections independent; user bubble right; DSH-like column widths");
         assert!(p.contains("function extractUsage") && p.contains("assistant/usage") && p.contains("class=\"uusage\"") && p.contains("合计 "), "model/token usage drawn from assistant/usage");
         assert!(p.contains("width:fit-content;max-width:min(70%,620px)") && p.contains("thinkItems(p)") && p.contains("thinkmissing"), "user bubble shrink-to-fit and segmented/missing-think rendering");
+        assert!(p.contains("sendQueue") && p.contains("已排队 ") && p.contains("text_message_start") && p.contains("thinkSegs"), "busy queue and per-call stream boundaries");
         assert!(p.contains("const SEND_KEY='ctrl-enter'") && p.contains("if(SEND_KEY==='enter')") && p.contains("e.ctrlKey||e.metaKey"), "send key defaults to Ctrl/Cmd+Enter and can be configured to Enter");
     }
 
