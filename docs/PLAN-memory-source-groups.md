@@ -1,0 +1,32 @@
+# 记忆片段按来源经历根分组 + 时间戳（2026-12-20）
+
+## 理解
+
+用户要的不是“检索排名一条条平铺”，而是**按记忆的来源经历来读**：
+
+- 先显示来源经历的**根/经历标题**（根可能没被这次检索命中，只作为分组标题，不是伪造的“被引用节点”）；
+- 下面挂这次真正命中的记忆片段；
+- 每个片段显示时间戳（MemoryNode.when）；
+- 保留原来的 hover→看清片段、click→证轨定位到该片段；工具 chip 也是同一套交互。
+
+## 数据来源（不改事实）
+
+- MemoryNode.content 自带 `Session: <period_id>`；取**最后**一个匹配（正文里可能带别处引用）。
+- `/api/session-index?limit=1000`（Anaphase `/v1/sessions?limit=` 的只读代理）给
+  `period_id → conversation_id（根）` 与根 period 的 preview/name；根标题取根行。
+- 找不到根时明确写「来源经历已不在当前列表（<短 id>…）」；完全不具名写「来源未标注」。不伪造根名。
+- 时间戳取 `MemoryNode.when`（created_at，RFC3339），按浏览器本地时区格式化为 `YYYY-MM-DD HH:mm`。
+
+## 展示
+
+- 过程块内：`来源经历 · <根标题> · N 片` 分组；每片一行 `时间 + chip`，按组内时间降序、组间按最新时间降序。
+- 证轨抽屉：记忆命中同样按来源根分组；节点 summary 带时间，便于点开核对原文；仍保留 edges。
+- hover：chip 浮层包含时间、来源根、完整片段（截 1200 字）；click：`showTrace(period, nodeId)` 聚焦节点。
+- tool chip 的 data-focus=`tool#i`，memory chip 的 data-focus=`<node id>`，两者都走相同的 showTrace 聚焦逻辑。
+- 根标题不是 chip；不是本次检索证据，避免假装它被检索到。
+
+## 验证 / 边界
+
+- 当前 store 19 个 periods、6 个 conversation root；分组后显示根 preview（如「我回来了,记得我吗?哈哈」），
+  片段带 2026-12-20 13:37 等时间。测试期间污染 Mind 的临时 Session 无索引，显示「来源已不在当前列表」。
+- 历史超过 limit=1000 的 period 会落入上述 fallback；不会错挂根。
