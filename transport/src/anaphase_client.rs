@@ -594,6 +594,21 @@ impl AnaphaseClient for HttpAnaphaseClient {
     }
 }
 
+impl HttpAnaphaseClient {
+    /// Newest period + its event stream. Used to attach memory fragments to a committed WebUI
+    /// process block without guessing a period from message order. Empty periods is a named absence.
+    pub async fn latest_session_events(&self) -> Result<serde_json::Value, ClientError> {
+        let url = format!("{}/v1/sessions?limit=1", self.base_url);
+        let resp = self.client.get(&url).send().await.map_err(|e| ClientError::ConnectionFailed(e.to_string()))?;
+        if !resp.status().is_success() { return Err(ClientError::ServerError(format!("latest session: HTTP {}", resp.status()))); }
+        let j = resp.json::<serde_json::Value>().await.map_err(|e| ClientError::ServerError(e.to_string()))?;
+        let pid = j.get("periods").and_then(|v| v.as_array()).and_then(|a| a.first()).and_then(|p| p.get("period_id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if pid.is_empty() { return Ok(serde_json::json!({"period_id": null, "events": [], "error": "no periods"})); }
+        let ev = <Self as AnaphaseClient>::get_session_events(self, &pid).await?;
+        Ok(serde_json::json!({"period_id": pid, "events": ev.get("events").cloned().unwrap_or_else(|| serde_json::json!([])), "error": ev.get("error").cloned().unwrap_or(serde_json::Value::Null)}))
+    }
+}
+
 // ============================================================================
 // Helper Functions
 // ============================================================================

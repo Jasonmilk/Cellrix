@@ -133,3 +133,19 @@ DSH 的要点（已读 `llm-streaming` / `conversation` 文档）：
 - 实测（CDP）：calc 7+8 → final 后 messages 出现「过程 · 思考 · 工具 1」；Page.reload 后仍存在；
   真实 event 注入 `renderTrace` 显示 思考过程 / 工具调用 calc ✓ 81ms / 记忆检索。
 - 仍未做：新版浏览器（非同一 localStorage）下的最新过程自动重建；TUI 过程折叠；TextMessageStart/Run。
+
+## 8. 记忆片段进入 committed 过程（2026-12-20 13:05）
+
+- committed process block 现在是 `{think, tools, memory, period}`：
+  - 最终 durable 消息出现后，用 `/api/latest-trace`（= `/v1/sessions?limit=1` → `/v1/events`）取本轮
+    `memory_retrieval`，仅当 `assistant/reply` 与最后一条 Helix 消息文本一致时挂到该消息（不按顺序乱猜）；
+  - 过程摘要含 `记忆 N`；打开过程后显示 memory chips（按 memory_retrieval.nodes，全部命中）；
+  - hover chip 弹出自定义浮层（正文最多 1200 字；标签省略号在 `.mlabel`，**button 本身不裁切浮层**）；
+  - click chip → `showTrace(period,nodeId)` 打开证轨，自动展开并滚动到对应 node（`data-node` + focus class）。
+- 新增 `HttpAnaphaseClient::latest_session_events()`（transport）和 `GET /api/latest-trace`（serve）。
+- 无 memory_retrieval 的旧轮次：过程仍显示 think/tools（证轨），没有伪造记忆。
+- 实测：MEMCHIP_OK 轮，committed process 显示 `过程 · 思考 · 记忆 23`（当前 store 全部命中），
+  23 个 chip；hover `.memtip` display:block、宽 520px 并越过 chip 下沿（没有裁切）；click → 证轨打开、
+  `details.tnode.focus=1`；reload 后仍可读。
+- 边界：localStorage 的 process 缓存属于当前浏览器；服务端事实仍由每轮「证轨」实时读取。换浏览器/清缓存时，
+  最新一轮会用 `/api/latest-trace` 重新补 memory。

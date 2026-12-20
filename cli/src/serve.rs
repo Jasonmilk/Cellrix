@@ -270,6 +270,7 @@ main#chat{min-width:0;min-height:0;display:flex;flex-direction:column}
 #live .msg.live{border-color:#31557d;background:#0e1b2ade}.lthink{margin:4px 0 8px;border-left:2px solid var(--line);padding-left:8px;color:var(--dim);font-size:12px}.lthink summary{cursor:pointer}.lthink pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,Menlo,monospace;margin:4px 0}.ltxt{white-space:pre-wrap;overflow-wrap:anywhere}.lcur{color:var(--blue);animation:blink 1s steps(1) infinite}@keyframes blink{50%{opacity:.15}}
 .ltools{display:flex;flex-wrap:wrap;gap:5px;margin:5px 0}.ltool{font-size:12px;border:1px solid var(--line);border-radius:5px;padding:2px 7px;color:var(--dim)}.ltool.run{color:var(--violet);border-color:#51456a}.ltool.ok{color:var(--green)}.ltool.bad{color:var(--red)}
 .mproc{margin:5px 0 8px;border-left:2px solid var(--line);padding-left:8px;color:var(--dim);font-size:12px}.mproc summary{cursor:pointer}.mthink,.tpre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,Menlo,monospace}.mtools{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}.mproc .ltool{font-size:11px}
+.mmems{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:6px}.mmems .dim{font-size:11px}.memchip{position:relative;display:inline-block;max-width:100%;white-space:nowrap;font-size:11px;color:#cbd8ea;background:#142235;border:1px solid #2c4565;border-radius:5px;padding:2px 7px;cursor:pointer}.memchip:hover{border-color:var(--blue)}.memchip .mlabel{display:inline-block;max-width:220px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}.memchip .memtip{display:none;position:absolute;left:0;top:calc(100% + 4px);z-index:30;width:min(520px,70vw);max-height:40vh;overflow:auto;white-space:pre-wrap;text-align:left;background:#0b121b;border:1px solid #36506f;border-radius:6px;padding:8px;color:var(--fg);font-size:12px;line-height:1.45;box-shadow:0 8px 24px #000a}.memchip:hover .memtip{display:block}#traceBody .tnode.focus{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
 .empty{color:var(--dim);text-align:center;padding:44px 16px}.hintline{max-width:860px;margin:0 auto 8px;font-size:12px;color:var(--dim)}
 #process{max-width:860px;margin:0 auto 10px}#process>summary{cursor:pointer;color:var(--dim);font-size:12px}#process .node{margin:4px 0;color:var(--dim);font-size:12px}#process pre{color:#b8c7dc;white-space:pre-wrap;margin:3px 0 8px;font:12px/1.45 ui-monospace,Menlo,monospace}
 #working{max-width:860px;width:100%;margin:0 auto;padding:3px 24px;color:var(--violet);font-size:12px;min-height:22px}
@@ -302,7 +303,7 @@ button{background:#1a2a42;color:#cfe3ff;border:1px solid #304766;border-radius:7
 const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let lastStable='', lastState=null, openRoots=new Set(), turnCache={}, loading={}, sending=false, localEcho=null, selectedTurn='', treeSig='';
-let live=null, liveRaf=0, processByAnchor={}; try{ processByAnchor=JSON.parse(localStorage.getItem('cellrix.proc.v1')||'{}'); }catch(e){}
+let live=null, liveRaf=0, processByAnchor={}, latestEnrichTried=''; try{ processByAnchor=JSON.parse(localStorage.getItem('cellrix.proc.v1')||'{}'); }catch(e){}
 const phaseCN={Perception:'感知',PreAssessment:'预评估',MemoryRetrieval:'检索记忆',Reasoning:'推理',ReflexCheck:'自检',Execution:'执行',Reflection:'反思',HITL:'等待确认'};
 const modeCN={partner:'协作',driving:'直驱',survival:'自主'};
 function activityCN(a){ if(!a) return ''; if(a.startsWith('tool:')) return '调用 '+a.slice(5).trim(); return phaseCN[a]||a; }
@@ -324,7 +325,8 @@ function renderStatus(v){
  $('working').textContent=(sending||act)?('Helix 正在工作'+(act?' · '+act:'')+(sending?' …':'')):'';
 }
 function mkey(it){ return (it.anchor||'')+'|'+String(it.text||'').slice(0,80); }
-function processHtml(p){ if(!p||(!p.think&&!(p.tools||[]).length)) return ''; let s=''; if(p.think) s+='思考'; if(p.tools&&p.tools.length) s+=(s?' · ':'')+'工具 '+p.tools.length; let h='<details class="mproc"><summary>过程 · '+s+'</summary>'; if(p.think) h+='<pre class="mthink">'+esc(p.think)+'</pre>'; if(p.tools&&p.tools.length) h+='<div class="mtools">'+p.tools.map(t=>'<div class="ltool '+(t.ok===null||t.ok===undefined?'run':t.ok?'ok':'bad')+'">工具 '+esc(t.tool||'?')+' · '+(t.ok===null||t.ok===undefined?'进行中':t.ok?'成功':'失败')+'</div>').join('')+'</div>'; return h+'</details>'; }
+function memoryChips(p){ const nodes=(p&&p.memory&&p.memory.nodes)||[]; if(!nodes.length||!p.period) return ''; return '<div class="mmems"><span class="dim">记忆命中 '+nodes.length+'</span>'+nodes.map(n=>{ const raw=String(n.content||'').trim(); const short=raw.replace(/\s+/g,' ').slice(0,42)||n.id||''; return '<button type="button" class="memchip" data-period="'+esc(p.period)+'" data-node="'+esc(n.id||'')+'"><span class="mlabel">'+esc(short)+'</span><span class="memtip">'+esc(raw.slice(0,1200))+'</span></button>'; }).join('')+'</div>'; }
+function processHtml(p){ if(!p) return ''; const hasMem=p.memory&&p.memory.nodes&&p.memory.nodes.length; if(!p.think&&!(p.tools||[]).length&&!hasMem) return ''; let s=''; if(p.think) s+='思考'; if(p.tools&&p.tools.length) s+=(s?' · ':'')+'工具 '+p.tools.length; if(hasMem) s+=(s?' · ':'')+'记忆 '+p.memory.nodes.length; let h='<details class="mproc"><summary>过程 · '+s+'</summary>'; if(p.think) h+='<pre class="mthink">'+esc(p.think)+'</pre>'; if(p.tools&&p.tools.length) h+='<div class="mtools">'+p.tools.map(t=>'<div class="ltool '+(t.ok===null||t.ok===undefined?'run':t.ok?'ok':'bad')+'">工具 '+esc(t.tool||'?')+' · '+(t.ok===null||t.ok===undefined?'进行中':t.ok?'成功':'失败')+'</div>').join('')+'</div>'; h+=memoryChips(p); return h+'</details>'; }
 function renderMessages(v){
  const items=(v.messages&&v.messages.items)||[]; let h='';
  for(const it of items){
@@ -334,7 +336,7 @@ function renderMessages(v){
  if(localEcho){ h+='<div class="msg user"><div class="who">你 · 发送中…</div>'+esc(localEcho)+'</div>'; }
  if(!items.length && !localEcho) h='<div class="empty">还没有对话。在下方写下你的问题，Enter 发送。</div>';
  if(v.messages&&v.messages.unprojected) h+='<div class="hintline">对话记录尚未投影到快照；以上可能不完整。</div>';
- $('messages').innerHTML=h; const t=$('transcript'); t.scrollTop=t.scrollHeight;
+ $('messages').innerHTML=h; document.querySelectorAll('#messages .memchip').forEach(el=>el.onclick=e=>{ e.preventDefault(); e.stopPropagation(); showTrace(el.dataset.period, el.dataset.node); }); const t=$('transcript'); t.scrollTop=t.scrollHeight;
 }
 function helixCount(v){ return ((v&&v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix').length; }
 function renderLive(){ const el=$('live'); if(!el) return; if(!live){ el.innerHTML=''; return; } let h='<div class="msg live"><div class="who">Helix · '+(live.answered?'等待定稿…':'生成中…')+'</div>'; if(live.think) h+='<details class="lthink" open><summary>思考</summary><pre>'+esc(live.think)+'</pre></details>'; if(live.tools&&live.tools.length) h+='<div class="ltools">'+live.tools.map(t=>'<div class="ltool '+(t.ok===null||t.ok===undefined?'run':t.ok?'ok':'bad')+'">工具 '+esc(t.tool||'?')+' · '+(t.ok===null||t.ok===undefined?'进行中':t.ok?'成功':'失败')+'</div>').join('')+'</div>'; h+='<div class="ltxt">'+esc(live.text||'')+(live.text?'<span class="lcur">▍</span>':'<span class="hint">等待模型输出…</span>')+'</div></div>'; el.innerHTML=h; const t=$('transcript'); if(t.scrollHeight-t.scrollTop-t.clientHeight<180) t.scrollTop=t.scrollHeight; }
@@ -361,11 +363,12 @@ function paintTurns(root){
  box.querySelectorAll('.turn').forEach(el=>el.onclick=()=>selectTurn(root,el.dataset.period));
  box.querySelectorAll('.tracebtn').forEach(el=>el.onclick=e=>{e.stopPropagation(); showTrace(el.dataset.period);});
 }
-function showTrace(period){
+function showTrace(period,focus){
  $('traceMask').hidden=false; document.body.style.overflow='hidden'; $('traceMeta').textContent='加载证轨…'; $('traceBody').innerHTML='';
- fetch('/api/trace?period='+encodeURIComponent(period),{cache:'no-store'}).then(r=>r.json()).then(j=>renderTrace(j,period)).catch(e=>{ $('traceBody').innerHTML='<div class="trwarn">取不到证轨：'+esc(String(e))+'</div>'; });
+ fetch('/api/trace?period='+encodeURIComponent(period),{cache:'no-store'}).then(r=>r.json()).then(j=>renderTrace(j,period,focus)).catch(e=>{ $('traceBody').innerHTML='<div class="trwarn">取不到证轨：'+esc(String(e))+'</div>'; });
 }
 function closeTrace(){ $('traceMask').hidden=true; document.body.style.overflow=''; }
+function extractMemory(evs){ let mem=null; for(const e of evs){ const d=e.data||{}; const m=d.memory_retrieval||(d.choice&&d.choice.memory_retrieval); if(e.type==='context/inject'&&m) mem=m; } return mem; }
 function traceProcessHtml(evs){
  const thinks=evs.filter(e=>e.type==='assistant/think').map(e=>(e.data||{}).text||'').filter(Boolean);
  const calls=evs.filter(e=>e.type==='tool/call'); const results=evs.filter(e=>e.type==='tool/result');
@@ -374,9 +377,8 @@ function traceProcessHtml(evs){
  if(calls.length){ h+='<h3>工具调用</h3>'; for(const c of calls){ const d=c.data||{}; const r=results.find(x=>(x.data||{}).index===d.index); const ok=r&&r.data.ok; h+='<div class="edge">'+esc(d.tool||'?')+' '+(ok===true?'✓':ok===false?'✗':'?')+(r&&r.data.duration_ms!==undefined?' · '+esc(r.data.duration_ms)+'ms':'')+'</div>'; } }
  return h;
 }
-function renderTrace(j,period){
- const evs=(j&&j.events)||[]; let mem=null;
- for(const e of evs){ const d=e.data||{}; const m=d.memory_retrieval||(d.choice&&d.choice.memory_retrieval); if(e.type==='context/inject'&&m) mem=m; }
+function renderTrace(j,period,focus){
+ const evs=(j&&j.events)||[]; const mem=extractMemory(evs);
  $('traceMeta').innerHTML='<code>'+esc(period)+'</code> · '+evs.length+' 个事件';
  if(j&&j.error){ $('traceBody').innerHTML='<div class="trwarn">'+esc(j.error)+'</div>'; return; }
  const ph=traceProcessHtml(evs);
@@ -387,7 +389,7 @@ function renderTrace(j,period){
  let h=ph+'<h3>记忆检索</h3><div class="trsub">query: '+esc(mem.query||'—')+'</div><div class="trsub">trace_id <code>'+esc(val(mem.trace_id))+'</code> · latency '+esc(val(mem.latency_ms))+'ms · partial '+esc(val(mem.is_partial))+' · returned '+nodes.length+'</div>';
  if(mem.exhaustion_reason) h+='<div class="trwarn">exhaustion: '+esc(mem.exhaustion_reason)+'</div>';
  h+='<h3>检索命中 · '+nodes.length+' 个节点</h3>';
- for(const n of nodes){ h+='<details class="tnode"><summary><b>'+esc(String(n.id||'').slice(0,8))+'…</b> · '+esc(n.tier||'')+' · act '+esc(String(n.activation??'—'))+' · '+esc(n.phase||'')+(n.recessive?' · recessive':'')+'</summary><pre>'+esc(n.content||'')+'</pre></details>'; }
+ for(const n of nodes){ h+='<details class="tnode" data-node="'+esc(n.id||'')+'"><summary><b>'+esc(String(n.id||'').slice(0,8))+'…</b> · '+esc(n.tier||'')+' · act '+esc(String(n.activation??'—'))+' · '+esc(n.phase||'')+(n.recessive?' · recessive':'')+'</summary><pre>'+esc(n.content||'')+'</pre></details>'; }
  h+='<h3>记忆片段连接</h3>';
  if(mem.edges_absent) h+='<div class="trwarn">edges: absent — Mind 没有返回边信息（不是 0 条边）。</div>';
  else if(!(mem.edges||[]).length) h+='<div class="trsub">Mind 返回了 edges 字段，本轮连接 0 条。</div>';
@@ -395,17 +397,17 @@ function renderTrace(j,period){
  if(mem.assembly) h+='<div class="trsub">assembly: kept '+esc(mem.assembly.nodes_kept??'absent')+' / total '+esc(mem.assembly.nodes_total??'absent')+' · dropped '+esc(mem.assembly.nodes_dropped??'absent')+' · budget '+esc(mem.assembly.used_chars??'absent')+'/'+esc(mem.assembly.budget_chars??'absent')+'</div>';
  else h+='<div class="trsub">assembly: absent</div>';
  h+='<details class="tnode"><summary>原始 memory_retrieval JSON</summary><pre>'+esc(JSON.stringify(mem,null,2))+'</pre></details>';
- $('traceBody').innerHTML=h;
+ $('traceBody').innerHTML=h; if(focus){ const el=[...document.querySelectorAll('#traceBody details.tnode')].find(x=>x.dataset.node===focus); if(el){ el.open=true; el.scrollIntoView({block:'center'}); el.classList.add('focus'); setTimeout(()=>el.classList.remove('focus'),1500); } }
 }
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeTrace(); });
 function selectTurn(root, period){
  fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'resume_session',parameters:{conversation_id:root,period_id:period}})}).then(r=>r.json()).then(j=>{
   const n=$('note'); if(n) n.textContent=j.ok?'已选择这一轮，可以继续发消息':('切换失败：'+(j.error||'?'));
-  if(j.ok){ selectedTurn=period; paintTurns(root); lastStable=''; tick(); }
+  if(j.ok){ selectedTurn=period; latestEnrichTried=''; paintTurns(root); lastStable=''; tick(); }
  }).catch(e=>{const n=$('note'); if(n) n.textContent='切换失败：'+String(e);});
 }
 function newChat(){
- fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'resume_session',parameters:{conversation_id:'',period_id:''}})}).then(r=>r.json()).then(j=>{ if(j.ok){selectedTurn=''; lastStable=''; tick();} });
+ fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'resume_session',parameters:{conversation_id:'',period_id:''}})}).then(r=>r.json()).then(j=>{ if(j.ok){selectedTurn=''; latestEnrichTried=''; lastStable=''; tick();} });
 }
 function renderSessions(sn){
  const box=$('sess'); if(!box) return;
@@ -425,12 +427,13 @@ async function sendAction(){
  } catch(e){ live=null; renderLive(); localEcho=null; el.value=text; $('note').textContent='发送失败：'+String(e); }
  finally { sending=false; $('send').disabled=false; localEcho=null; try{ await tick(); }catch(e){} if(lastState) renderStatus(lastState); if($('note').textContent==='已发送，等待回复…') $('note').textContent='已发送'; if(live){ const pending=live; setTimeout(()=>{ if(live===pending){ live=null; renderLive(); } },6000); } }
 }
+async function enrichLatestProcess(key,replyText){ if(processByAnchor[key]&&processByAnchor[key].memory) return; try{ const r=await fetch('/api/latest-trace',{cache:'no-store'}); const j=await r.json(); if(!j.period_id||!j.events) return; const last=[...j.events].reverse().find(e=>e.type==='assistant/reply'); const rt=last&&last.data&&last.data.text||''; if(rt.trim()!==String(replyText||'').trim()) return; const mem=extractMemory(j.events); if(!mem) return; const p=processByAnchor[key]||{think:'',tools:[]}; p.memory=mem; p.period=j.period_id; processByAnchor[key]=p; try{ localStorage.setItem('cellrix.proc.v1',JSON.stringify(processByAnchor)); }catch(e){} if(lastState) renderMessages(lastState); }catch(e){} }
 async function tick(){
  try{
   const r=await fetch('/api/state',{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); const raw=await r.text(); const v=JSON.parse(raw);
   const stable=JSON.stringify([v.status,v.activity,v.nodes,v.actions,v.messages]); if(stable===lastStable) return; lastStable=stable; lastState=v;
   if(live&&helixCount(v)>live.baseHelix){ const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const m=hs[hs.length-1]; processByAnchor[mkey(m)]={think:live.think,tools:(live.tools||[]).slice()}; try{ const ks=Object.keys(processByAnchor); for(const k of ks.slice(0,Math.max(0,ks.length-120))) delete processByAnchor[k]; localStorage.setItem('cellrix.proc.v1',JSON.stringify(processByAnchor)); }catch(e){} } live=null; renderLive(); }
-  renderStatus(v); renderSessions(v.nodes.find(n=>n.id==='sessions')); renderMessages(v); renderProcess(v);
+  renderStatus(v); renderSessions(v.nodes.find(n=>n.id==='sessions')); renderMessages(v); renderProcess(v); const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const mh=hs[hs.length-1]; const k=mkey(mh); if(latestEnrichTried!==k){ latestEnrichTried=k; if(!(processByAnchor[k]||{}).memory) enrichLatestProcess(k,mh.text); } }
  }catch(e){ $('note').textContent='连接不上：'+String(e); }
 }
 $('send').onclick=sendAction;
@@ -613,6 +616,16 @@ Cache-Control: no-store
 Connection: close
 
 {body}", body.len());
+        let _ = sock.write_all(resp.as_bytes()).await; let _ = sock.flush().await; let _ = sock.shutdown().await; return;
+    }
+    /* Latest response trace: used only to attach memory fragments to the newest committed
+     * process block (same /v1/events source as 证轨; no second fact). */
+    if method == "GET" && path.split('?').next().unwrap_or("/") == "/api/latest-trace" {
+        let v = if let Some(ep) = ctx.anaphase_endpoint.as_deref() {
+            use cellrix_transport::anaphase_client::HttpAnaphaseClient;
+            match HttpAnaphaseClient::new(ep).latest_session_events().await { Ok(v) => v, Err(e) => serde_json::json!({"error": e.to_string(), "events": []}) }
+        } else { serde_json::json!({"error": "anaphase endpoint not configured", "events": []}) };
+        let body = v.to_string(); let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}", body.len());
         let _ = sock.write_all(resp.as_bytes()).await; let _ = sock.flush().await; let _ = sock.shutdown().await; return;
     }
     let (status, ctype, body) = match path.split('?').next().unwrap_or("/") {
@@ -914,6 +927,7 @@ mod projection_note_tests {
         assert!(p.contains("const stable=JSON.stringify"), "unchanged state must not rebuild the DOM (took_ms excluded)");
         assert!(p.contains("renderSessions"), "tree is repainted from state");
         assert!(p.contains("/api/trace?period=") && p.contains("memory_retrieval"), "ProveTrack memory drawer is reachable from a turn");
+        assert!(p.contains("/api/latest-trace") && p.contains("memchip") && p.contains("memtip"), "committed process has memory chips with hover tips");
     }
 
 }
