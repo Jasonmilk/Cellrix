@@ -324,7 +324,7 @@ const $=(id)=>document.getElementById(id);
 const SEND_KEY='__SEND_KEY__';
 const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let lastStable='', lastState=null, openRoots=new Set(), turnCache={}, loading={}, sending=false, sendQueue=[], pendingSteers=[], localEcho=null, selectedTurn='', treeSig=''; let lodestone=null, lodeLoading=false, lodeOpen=new Set(), lodeBodyCache={};
-let live=null, liveRaf=0, processByAnchor={}, latestEnrichTried='', sessionIndex=null, sessionIndexP=null, currentRoot=''; try{ processByAnchor=JSON.parse(localStorage.getItem('cellrix.proc.v1')||'{}'); }catch(e){}
+let live=null, liveRaf=0, processByAnchor={}, latestEnrichTried='', sessionIndex=null, sessionIndexP=null, currentRoot=''; try{ processByAnchor=JSON.parse(localStorage.getItem('cellrix.proc.v2')||'{}'); }catch(e){}
 /* IX-03 single transient state: focus > active > hover > default (disabled/busy stay semantic attributes). */
 const STATE_SEL='button,summary,.turn,.memchip,textarea';
 function refreshState(el){ if(!el||!el.matches||!el.matches(STATE_SEL)) return; const s=(el.disabled||el.getAttribute('aria-busy')==='true')?'default':el._stActive?'active':el._stFocus?'focus':el._stHover?'hover':'default'; if(el.dataset.state!==s) el.dataset.state=s; }
@@ -511,18 +511,18 @@ async function runSend(text){
   else { failed=true; live=null; renderLive(); localEcho=null; if(!$('inp').value.trim()) $('inp').value=text; $('note').textContent='发送失败：'+(j.error||'?'); }
  } catch(e){ failed=true; live=null; renderLive(); localEcho=null; if(!$('inp').value.trim()) $('inp').value=text; $('note').textContent='发送失败：'+String(e); }
  finally { localEcho=null; try{ await tick(); }catch(e){} loadLodestone(); if(lastState) renderStatus(lastState); if($('note').textContent==='已发送，等待回复…') $('note').textContent='已发送';
-  if(failed){ sending=false; $('send').disabled=false; if(sendQueue.length) $('note').textContent='发送失败；已排队 '+sendQueue.length+' 条尚未发送'; return; }
+  if(failed){ sending=false; $('send').disabled=false; if(lastState) renderStatus(lastState); if(sendQueue.length) $('note').textContent='发送失败；已排队 '+sendQueue.length+' 条尚未发送'; return; }
   const next=sendQueue.shift(); if(next){ sending=false; await runSend(next); return; }
-  sending=false; $('send').disabled=false;
+  sending=false; $('send').disabled=false; if(lastState) renderStatus(lastState);
   if(live){ const pending=live; setTimeout(()=>{ if(live===pending){ live=null; renderLive(); } },6000); }
  }
 }
-async function enrichLatestProcess(key,replyText){ const cur=processByAnchor[key]; try{ await ensureSessionIndex(); const r=await fetch('/api/latest-trace',{cache:'no-store'}); const j=await r.json(); if(!j.period_id||!j.events) return; const last=[...j.events].reverse().find(e=>e.type==='assistant/reply'); const rt=last&&last.data&&last.data.text||''; if(rt.trim()!==String(replyText||'').trim()) return; if(!sessionIndex||!sessionIndex.periods[j.period_id]){ sessionIndex=null; sessionIndexP=null; await ensureSessionIndex(); } currentRoot=(sessionIndex&&sessionIndex.periods[j.period_id])||currentRoot; const us=extractUsage(j.events); const tl=buildTimeline(j.events); if(!tl.length&&!us.length) return; const p=processByAnchor[key]||{}; p.timeline=tl; if(us.length) p.usage=us; p.period=j.period_id; p.enriched=true; processByAnchor[key]=p; try{ localStorage.setItem('cellrix.proc.v1',JSON.stringify(processByAnchor)); }catch(e){} if(lastState) renderMessages(lastState); }catch(e){} }
+async function enrichLatestProcess(key,replyText){ const cur=processByAnchor[key]; try{ await ensureSessionIndex(); const r=await fetch('/api/latest-trace',{cache:'no-store'}); const j=await r.json(); if(!j.period_id||!j.events) return; const last=[...j.events].reverse().find(e=>e.type==='assistant/reply'); const rt=last&&last.data&&last.data.text||''; if(rt.trim()!==String(replyText||'').trim()) return; if(!sessionIndex||!sessionIndex.periods[j.period_id]){ sessionIndex=null; sessionIndexP=null; await ensureSessionIndex(); } currentRoot=(sessionIndex&&sessionIndex.periods[j.period_id])||currentRoot; const us=extractUsage(j.events); const tl=buildTimeline(j.events); if(!tl.length&&!us.length) return; const p=processByAnchor[key]||{}; p.timeline=tl; if(us.length) p.usage=us; p.period=j.period_id; p.enriched=true; processByAnchor[key]=p; try{ localStorage.setItem('cellrix.proc.v2',JSON.stringify(processByAnchor)); }catch(e){} if(lastState) renderMessages(lastState); }catch(e){} }
 async function tick(){
  try{
   const r=await fetch('/api/state',{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); const raw=await r.text(); const v=JSON.parse(raw);
   const stable=JSON.stringify([v.status,v.activity,v.nodes,v.actions,v.messages]); if(stable===lastStable) return; lastStable=stable; lastState=v;
-  if(live&&helixCount(v)>live.baseHelix){ const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const m=hs[hs.length-1]; processByAnchor[mkey(m)]={timeline:(live.steps||[]).slice()}; try{ const ks=Object.keys(processByAnchor); for(const k of ks.slice(0,Math.max(0,ks.length-120))) delete processByAnchor[k]; localStorage.setItem('cellrix.proc.v1',JSON.stringify(processByAnchor)); }catch(e){} } live=null; pendingSteers=[]; renderLive(); }
+  if(live&&helixCount(v)>live.baseHelix){ const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const m=hs[hs.length-1]; processByAnchor[mkey(m)]={timeline:(live.steps||[]).slice()}; try{ const ks=Object.keys(processByAnchor); for(const k of ks.slice(0,Math.max(0,ks.length-120))) delete processByAnchor[k]; localStorage.setItem('cellrix.proc.v2',JSON.stringify(processByAnchor)); }catch(e){} } live=null; pendingSteers=[]; renderLive(); }
   renderStatus(v); renderSessions(v.nodes.find(n=>n.id==='sessions')); renderMessages(v); renderProcess(v); const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const mh=hs[hs.length-1]; const k=mkey(mh); if(latestEnrichTried!==k){ latestEnrichTried=k; enrichLatestProcess(k,mh.text); } }
  }catch(e){ $('note').textContent='连接不上：'+String(e); }
 }
