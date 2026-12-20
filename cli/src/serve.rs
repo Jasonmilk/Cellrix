@@ -511,7 +511,7 @@ async function runSend(text){
   if(j.ok){ turnCache={}; selectedTurn=''; $('note').textContent='已发送，等待回复…'; lastStable=''; const base=(live&&live.baseHelix)||helixCount(lastState); if(live){ live.answered=true; scheduleLive(); } for(let wait=0; wait<240; wait++){ if(!sending || helixCount(lastState)>base) break; await new Promise(r=>setTimeout(r,500)); } }
   else { failed=true; live=null; renderLive(); localEcho=null; if(!$('inp').value.trim()) $('inp').value=text; $('note').textContent='发送失败：'+(j.error||'?'); }
  } catch(e){ failed=true; live=null; renderLive(); localEcho=null; if(!$('inp').value.trim()) $('inp').value=text; $('note').textContent='发送失败：'+String(e); }
- finally { localEcho=null; try{ await tick(); }catch(e){} loadLodestone(); if(lastState) renderStatus(lastState); if($('note').textContent==='已发送，等待回复…') $('note').textContent='已发送';
+ finally { localEcho=null; try{ await tick(); }catch(e){} if(lastState) renderMessages(lastState); loadLodestone(); if(lastState) renderStatus(lastState); if($('note').textContent==='已发送，等待回复…') $('note').textContent='已发送';
   if(failed){ sending=false; $('send').disabled=false; if(lastState) renderStatus(lastState); if(sendQueue.length) $('note').textContent='发送失败；已排队 '+sendQueue.length+' 条尚未发送'; return; }
   const next=sendQueue.shift(); if(next){ sending=false; await runSend(next); return; }
   sending=false; $('send').disabled=false; if(lastState) renderStatus(lastState);
@@ -522,7 +522,7 @@ async function enrichLatestProcess(key,replyText){ const cur=processByAnchor[key
 async function tick(){
  try{
   const r=await fetch('/api/state',{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); const raw=await r.text(); const v=JSON.parse(raw);
-  const stable=JSON.stringify([v.status,v.activity,v.nodes,v.actions,v.messages]); if(stable===lastStable) return; lastStable=stable; lastState=v;
+  const stable=JSON.stringify([v.status,v.activity,v.nodes,v.actions,v.messages,localEcho]); if(stable===lastStable) return; lastStable=stable; lastState=v;
   if(live&&helixCount(v)>live.baseHelix){ const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const m=hs[hs.length-1]; processByAnchor[mkey(m)]={timeline:(live.steps||[]).slice()}; try{ const ks=Object.keys(processByAnchor); for(const k of ks.slice(0,Math.max(0,ks.length-120))) delete processByAnchor[k]; localStorage.setItem('cellrix.proc.v2',JSON.stringify(processByAnchor)); }catch(e){} } live=null; pendingSteers=[]; renderLive(); }
   renderStatus(v); renderSessions(v.nodes.find(n=>n.id==='sessions')); renderMessages(v); renderProcess(v); const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const mh=hs[hs.length-1]; const k=mkey(mh); if(latestEnrichTried!==k){ latestEnrichTried=k; enrichLatestProcess(k,mh.text); } }
  }catch(e){ $('note').textContent='连接不上：'+String(e); }
