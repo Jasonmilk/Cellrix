@@ -269,3 +269,15 @@ Owner 要的不只是把 thinking 展示出来，而是 **所有东西都要有�
 - 标签是 UI/协议层的展示，不往模型发送文本里注入标签词（除非工具 schema 本身定义）。
 - 标签样式需区分来源（模型/工具/系统）、类型与纯正文；状态徽章用语义颜色，不改变正文。
 - 证轨里保留原始 JSON/文本；标签层可以折叠。折叠不得让来源、策略与 tool plan 消失不可查。
+
+## 13. 标签化 UI 实施记录（2026-12-20 18:30）
+
+- 新增 token-driven chips：`.tag` / `tag-model` / `tag-tool` / `tag-memory` / `tag-frame` / `tag-intent` / `.htag`，
+  复用 `--chip-bg/--chip-border/--violet/--blue/--green/--line-strong`，跟随 light/dark/auto 主题；不硬编码颜色。
+- Step 标题带 [框架] 标签；思考带 [模型 · 思考]；工具带 [主题卡]/[工具]；记忆带 [记忆]；
+  `assistant/attempt` 变成 [框架] [意图解析] 的 `.tnote`（如 `planned calls: lodestone`），不再静默消失。
+- `@rN` 在展开的工具结果 JSON 中用 `.htag` pills 展示（不是普通正文）。
+- 首次渲染样式实测：Step1 模型思考 → 框架意图解析 → 主题卡·按需回忆 → 记忆 = 24 片 → Step2 思考 → ...
+  （按现有事件序）；工具栏 lodeOpName 的 HTML 转义已修，不会把 `<span class=…>` 当文本显示。
+- 未做：完整证轨按 Step 重排（仍是旧 tsec 分类区）；运行器“不允许再调用工具/最终整理”仍没有成为独立事件；
+  handle 标签暂只有 tooltip、没有点击定位到 lode/证轨。
