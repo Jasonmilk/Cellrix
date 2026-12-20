@@ -260,13 +260,13 @@ fn page(refresh_ms: u64, send_key: &str) -> String {
 header{height:54px;flex:none;display:flex;align-items:center;gap:var(--space-3);padding:0 var(--space-4);border-bottom:1px solid var(--line);background:var(--panel)}
 .brand{font-size:17px;font-weight:650;letter-spacing:.2px}.brand small{font-size:12px;color:var(--dim);font-weight:400;margin-left:var(--space-2)}
 .pill{font-size:12px;padding:var(--space-1) var(--space-3);border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--green)}
-.spacer{flex:1}.hint{color:var(--dim);font-size:12px} summary{min-height:var(--hit-min)} #sess .turn{min-height:var(--hit-min);align-items:center}
+.spacer{flex:1}.hint{color:var(--dim);font-size:12px} summary{min-height:var(--hit-min)}
 #app{flex:1;min-height:0;display:grid;grid-template-columns:280px minmax(0,1fr);max-width:1320px;width:100%;margin:0 auto}
 #side{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--panel2);overflow:hidden}#sess{flex:1;min-height:0;padding:var(--space-4) var(--space-3);overflow:auto}#lode{flex:0 1 auto;max-height:44%;overflow:auto;border-top:1px solid var(--line);padding:var(--space-3)}.lodehead{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}.lodeRefresh{min-height:32px;padding:var(--space-1) var(--space-2);font-size:11px}.loderoot{margin:var(--space-1) 0}.loderoot>summary{display:flex;gap:var(--space-2);align-items:center;list-style:none;cursor:pointer}.loderoot>summary::before{content:'▸';color:var(--dim)}.loderoot[open]>summary::before{content:'▾'}.lodecardname{font-size:12px;color:var(--fg);word-break:break-all}.lodecount{margin-left:auto;color:var(--dim);font-size:11px}.lodelode{margin:0 0 var(--space-1) var(--space-3)}.lodelode>summary{display:flex;gap:var(--space-2);align-items:center;list-style:none;cursor:pointer;font-size:12px}.lodelode>summary::before{content:'▸';color:var(--dim)}.lodelode[open]>summary::before{content:'▾'}.lodelname{color:var(--fg)}.lodebadge{font-size:10px;border:1px solid var(--line);border-radius:var(--radius-sm);padding:1px var(--space-1);color:var(--dim)}.lodebadge.aligned{color:var(--green)}.lodebadge.converged{color:var(--amber)}.lodebody{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--dim);margin:var(--space-1) 0 var(--space-2)}
 .sidehead{font-size:12px;color:var(--dim);margin:0 0 var(--space-2) var(--space-1)}.newchat{width:100%;text-align:left;margin:0 0 var(--space-3)}
 #sess details.root{margin:var(--space-1) 0;border:1px solid transparent;border-radius:var(--radius-md)}#sess details.root[open]{border-color:var(--line);background:var(--panel)}
 #sess summary{cursor:pointer;padding:var(--space-2) var(--space-2);color:var(--fg);border-radius:var(--radius-sm);overflow-wrap:anywhere;font-size:13px}#sess summary[data-state='hover']{background:var(--hover)}
-#sess .turns{padding:0 0 var(--space-1) var(--space-2)}#sess .turn{padding:var(--space-1) var(--space-2);margin:1px 0;cursor:pointer;border-top:1px solid var(--line);font-size:12px;color:var(--dim);border-radius:var(--radius-sm);overflow-wrap:anywhere;display:flex;gap:var(--space-2);align-items:flex-start}#sess .turn[data-state='hover']{background:var(--hover);color:var(--fg)}#sess .turn.active{background:var(--selected);color:var(--fg)}
+#sess .turns{padding:0 0 2px 4px}#sess .turn{padding:2px 6px;margin:0;cursor:pointer;border-top:0;font-size:11px;line-height:1.35;color:var(--dim);border-radius:var(--radius-sm);overflow-wrap:normal;display:flex;gap:4px;align-items:center;min-height:26px}#sess .turn[data-state='hover']{background:var(--hover);color:var(--fg)}#sess .turn.active{background:var(--selected);color:var(--fg)}
 #sess .dim{color:var(--dim);font-size:12px;padding:var(--space-1) var(--space-2)}#sess .warn{color:var(--red);font-size:12px;padding:var(--space-1) var(--space-2)}
 main#chat{min-width:0;min-height:0;display:flex;flex-direction:column}
 #transcript{flex:1;min-height:0;overflow:auto;padding:var(--space-4) var(--space-5) var(--space-2);scroll-behavior:smooth}
@@ -295,17 +295,17 @@ button{min-height:var(--hit-min);background:var(--chip-bg);color:var(--fg);borde
 #send{padding:var(--space-3) var(--space-4);background:var(--brand);color:var(--brand-on);border-color:var(--brand)}#send[data-state='hover']{background:var(--brand);filter:brightness(1.08)}
 #foot{max-width:var(--composer-col);width:100%;margin:0 auto;padding:var(--space-1) var(--space-5) var(--space-3);display:flex;justify-content:space-between;gap:var(--space-4);color:var(--dim);font-size:12px}
 .mono{font-family:ui-monospace,Menlo,monospace}
-#sess .turn .ttl{flex:1;min-width:0;overflow-wrap:anywhere}#sess .tracebtn{min-height:var(--hit-min);font-size:11px;padding:var(--space-1) var(--space-2);flex:none;background:transparent;border-color:var(--line);color:var(--dim)}#sess .tracebtn[data-state='hover']{background:var(--hover);color:var(--fg)}
+#sess .turn .ttl{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;overflow-wrap:normal}#sess .tracebtn{min-height:20px;height:20px;font-size:10px;padding:0 5px;flex:none;background:transparent;border-color:var(--line);color:var(--dim);opacity:.35}#sess .tracebtn[data-state='hover'],#sess .turn[data-state='hover'] .tracebtn,#sess .turn.active .tracebtn{opacity:1;background:var(--hover);color:var(--fg)}
 #traceMask{position:fixed;inset:0;background:var(--overlay);display:flex;justify-content:flex-end;z-index:20}#traceMask[hidden]{display:none}
 #tracePanel{width:min(640px,100vw);height:100%;overflow:auto;background:var(--panel2);border-left:1px solid var(--line);padding:var(--space-4) var(--space-5)}
 .trhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-2)}.trsub,.trwarn{font-size:12px;color:var(--dim);margin:var(--space-1) 0;overflow-wrap:anywhere}.trwarn{color:var(--amber)}
 #traceBody h3{font-size:12px;color:var(--dim);font-weight:500;margin:var(--space-4) 0 var(--space-2)}.tnode{margin:var(--space-1) 0;border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-1) var(--space-2)}.tnode summary{cursor:pointer;font-size:12px;color:var(--dim)}.tnode pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,Menlo,monospace;color:var(--fg)}.edge{font-size:12px;padding:var(--space-1) 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.edge code{color:var(--fg)}.trnode{color:var(--dim);font-size:12px}
 #modelbar{display:flex;gap:var(--space-2);align-items:center;flex-wrap:nowrap;min-width:0;max-width:var(--composer-col);width:100%;margin:0 auto;padding:var(--space-1) var(--space-5) 0;font-size:11px;color:var(--dim)}
-.modeldd{position:relative;flex:none;min-width:0}.modeldd>summary{list-style:none;display:inline-flex;align-items:center;gap:4px;cursor:pointer;padding:1px var(--space-2);min-height:22px;border:1px solid var(--line);border-radius:999px;background:var(--chip-bg);color:var(--fg);font-size:11px;white-space:nowrap}.modeldd>summary::-webkit-details-marker{display:none}.modeldd>summary::after{content:'▾';color:var(--dim);font-size:10px}.modeldd[open]>summary::after{content:'▴'}.modelcap{color:var(--dim)}#modelLabel{max-width:180px;overflow:hidden;text-overflow:ellipsis}.modelmenu{position:absolute;left:0;top:calc(100% + var(--space-1));z-index:50;width:min(320px,calc(100vw - 32px));max-height:min(56vh,420px);overflow:auto;padding:var(--space-1);background:var(--panel);border:1px solid var(--line-strong);border-radius:var(--radius-md);box-shadow:var(--shadow)}.modelsec{font-size:10px;letter-spacing:.02em;color:var(--dim);padding:var(--space-2) var(--space-2) 2px}.modelopt{display:block;width:100%;border:1px solid transparent;border-radius:var(--radius-sm);padding:3px var(--space-2);background:transparent;color:var(--fg);font:inherit;font-size:12px;text-align:left}.modelopt.on{border-color:var(--line-strong);background:var(--selected)}.modelopt[data-state='hover']{background:var(--hover)}.modelopt small{display:block;color:var(--dim);font-size:10px;line-height:1.25}.modelmenuFoot{margin-top:var(--space-1);padding-top:var(--space-1);border-top:1px solid var(--line)}.modelmenuFoot button{min-height:22px;padding:1px var(--space-2);font-size:11px;background:transparent;color:var(--dim)}#modelbar #modelNow{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:11px}
+.modeldd{position:relative;flex:none;min-width:0}.modeldd>summary{list-style:none;display:inline-flex;align-items:center;gap:4px;cursor:pointer;padding:1px var(--space-2);min-height:22px;border:1px solid var(--line);border-radius:999px;background:var(--chip-bg);color:var(--fg);font-size:11px;white-space:nowrap}.modeldd>summary::-webkit-details-marker{display:none}.modeldd>summary::after{content:'▾';color:var(--dim);font-size:10px}.modeldd[open]>summary::after{content:'▴'}.modelcap{color:var(--dim)}#modelLabel{max-width:180px;overflow:hidden;text-overflow:ellipsis}.modelmenu{position:absolute;left:0;top:calc(100% + var(--space-1));z-index:50;width:min(320px,calc(100vw - 32px));max-height:min(56vh,420px);overflow:auto;padding:var(--space-1);background:var(--panel);border:1px solid var(--line-strong);border-radius:var(--radius-md);box-shadow:var(--shadow)}.modelsec{font-size:10px;letter-spacing:.02em;color:var(--dim);padding:var(--space-2) var(--space-2) 2px}.modelopt{display:block;width:100%;border:1px solid transparent;border-radius:var(--radius-sm);padding:3px var(--space-2);background:transparent;color:var(--fg);font:inherit;font-size:12px;text-align:left}.modelopt.on{border-color:var(--line-strong);background:var(--selected)}.modelopt[data-state='hover']{background:var(--hover)}.modelopt small{display:block;color:var(--dim);font-size:10px;line-height:1.25}.modelmenuFoot{margin-top:var(--space-1);padding-top:var(--space-1);border-top:1px solid var(--line)}.modelmenuFoot button{min-height:22px;padding:1px var(--space-2);font-size:11px;background:transparent;color:var(--dim)}.modelmenu.up{top:auto;bottom:calc(100% + var(--space-1))}#modelbar #modelNow{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:11px}
 @media(max-width:760px){#app{grid-template-columns:1fr}#side{border-right:0;border-bottom:1px solid var(--line);max-height:52vh}#sess{max-height:30vh}#lode{max-height:22vh}#transcript{padding:var(--space-4)}.msg{max-width:96%}#working,#modelbar,#composer,#foot{padding-left:var(--space-4);padding-right:var(--space-4)}}
 
 :focus-visible,[data-state='focus']{outline:2px solid var(--blue);outline-offset:2px}
-button[data-state='active']{filter:brightness(.94)}.turn[data-state='active']{background:var(--selected)}.memchip[data-state='active']{border-color:var(--blue)}
+summary{cursor:pointer}summary[data-state='hover']{background:var(--hover)}summary[data-state='active']{background:var(--selected)}.modeldd>summary[data-state='hover'],details.memfold>summary[data-state='hover']{border-color:var(--blue)}button[data-state='active']{filter:brightness(.94)}.turn[data-state='active']{background:var(--selected)}.memchip[data-state='active']{border-color:var(--blue)}
 button,summary,.memchip,textarea{transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease}
 
 @media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}.lcur{animation:none}}
@@ -329,6 +329,7 @@ const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 let lastStable='', lastState=null, openRoots=new Set(), turnCache={}, loading={}, sending=false, sendQueue=[], pendingSteers=[], localEcho=null, selectedTurn='', treeSig=''; let lodestone=null, lodeLoading=false, lodeOpen=new Set(), lodeBodyCache={};
 let llmOptions=null, llmLoading=false, modelPending=false, modelDraftChoice='', modelDraftUntil=0, modelSupplier='';
 let live=null, liveRaf=0, processByAnchor={}, latestEnrichTried='', sessionIndex=null, sessionIndexP=null, currentRoot=''; try{ processByAnchor=JSON.parse(localStorage.getItem('cellrix.proc.v2')||'{}'); }catch(e){}
+let processHydrateTried=new Set();
 /* IX-03 single transient state: focus > active > hover > default (disabled/busy stay semantic attributes). */
 const STATE_SEL='button,summary,.turn,.memchip,textarea';
 function refreshState(el){ if(!el||!el.matches||!el.matches(STATE_SEL)) return; const s=(el.disabled||el.getAttribute('aria-busy')==='true')?'default':el._stActive?'active':el._stFocus?'focus':el._stHover?'hover':'default'; if(el.dataset.state!==s) el.dataset.state=s; }
@@ -381,6 +382,7 @@ function renderModelOptions(){ const menu=$('modelMenu'); if(!menu) return; cons
  if(llmOptions&&llmOptions.ok){ mk('auto','自动','按真实问题选文本模型'); const gs=(llmOptions.routing_groups||[]); if(gs.length){ sec('偏好组'); for(const g of gs) mk('group|'+g.id,(g.display_name||g.id),(g.description||'')); } const by=new Map(); for(const m of (llmOptions.models||[])){ const k=m.supplier_id||'?'; if(!by.has(k)) by.set(k,[]); by.get(k).push(m); } for(const [sup,ms] of by){ sec('指定模型 · '+sup); const blocked=!!(supAvail&&sup!==supAvail); for(const m of ms) mk('manual|'+sup+'|'+m.model_id,modelOptionLabel(m),(blocked?'当前实例无凭据':(m.verified?'已验证':'未验证')+(m.tier?' · '+m.tier:'')),blocked); } }
  else if(llmOptions&&llmOptions.ok===false){ const d=document.createElement('div'); d.className='modelsec'; d.textContent='FlowModus 不可用：'+(llmOptions.error||'未连接'); menu.appendChild(d); }
  const foot=document.createElement('div'); foot.className='modelmenuFoot'; const rb=document.createElement('button'); rb.type='button'; rb.textContent='刷新列表'; rb.onclick=e=>{ e.preventDefault(); loadLlmOptions(); }; foot.appendChild(rb); menu.appendChild(foot);
+ if($('modelDd')&&$('modelDd').open) placeModelMenu();
 }
 function renderModelBar(c){ const now=$('modelNow'); if(!now) return; const pref=(c&&c.model_preference)||null; const saved=prefValue(pref); let val=saved; if(modelDraftChoice&&Date.now()<modelDraftUntil){ if(saved===modelDraftChoice) modelDraftChoice=''; else val=modelDraftChoice; }
  $('modelLabel').textContent=modelChoiceLabel(val); $('modelBtn').setAttribute('aria-label','模型选择：'+modelChoiceLabel(val));
@@ -391,6 +393,7 @@ function renderModelBar(c){ const now=$('modelNow'); if(!now) return; const pref
  const detail=(pref?('偏好 '+saved.replace(/\|/g,' / ')+' · 下一个 Turn 生效'):'默认（当前配置的模型）')+(act?' · 实际 '+(act.supplier_id?act.supplier_id+' / ':'')+act.model+(act.policy?' · '+act.policy:''):'')+(cb&&cb.model_window_tokens?' · 窗口 '+fmtN(cb.model_window_tokens)+(cb.model_output_reserve_tokens?'（预留输出 '+fmtN(cb.model_output_reserve_tokens)+'）':'')+' · 剩≈'+fmtN(Math.max(0,cb.model_remaining_tokens)):' · 窗口未知')+(act&&act.contract_digest?' · '+act.contract_digest:'');
  now.title=detail; $('modelBtn').title=detail;
 }
+function placeModelMenu(){ const dd=$('modelDd'), menu=$('modelMenu'); if(!dd||!menu) return; if(!dd.open){ menu.classList.remove('up'); menu.style.maxHeight=''; return; } const r=dd.getBoundingClientRect(); const below=Math.max(0,window.innerHeight-r.bottom-8); const above=Math.max(0,r.top-8); const wanted=Math.max(160,Math.min(menu.scrollHeight||0,420)); const up=below<wanted&&above>below; menu.classList.toggle('up',up); menu.style.maxHeight=Math.min(420,Math.max(96,up?above:below))+'px'; }
 async function loadLlmOptions(){ if(llmLoading) return; llmLoading=true; try{ const r=await fetch('/api/llm-options',{cache:'no-store'}); llmOptions=await r.json(); }catch(e){ llmOptions={ok:false,error:String(e),models:[],routing_groups:[]}; } llmLoading=false; renderModelOptions(); if(lastState) renderModelBar(statusContent(lastState)); }
 async function onModelSelect(val){ if(modelPending||!val) return; const p={};
  if(val==='default') p.mode='default';
@@ -463,7 +466,7 @@ function paintTurns(root){
  const box=d.querySelector('.turns'); const data=turnCache[root];
  if(!Array.isArray(data)){ box.innerHTML='<div class="warn">取不到：'+esc((data&&data.error)||'?')+'</div>'; return; }
  const arr=data.slice().sort((a,b)=>String(a.first_ts||'').localeCompare(String(b.first_ts||'')));
- box.innerHTML=arr.length?arr.map((p,i)=>'<div class="turn'+(p.period_id===selectedTurn?' active':'')+'" data-period="'+esc(p.period_id||'')+'" role="button" tabindex="0"'+(p.period_id===selectedTurn?' aria-current="true"':'')+'><span class="ttl">'+(i+1)+'. '+esc((p.preview||'未命名轮').slice(0,80))+'</span><button class="tracebtn" data-period="'+esc(p.period_id||'')+'">证轨</button></div>').join(''):'<div class="dim">这一根还没有轮次。</div>';
+ box.innerHTML=arr.length?arr.map((p,i)=>{ const full=String(p.preview||'未命名轮').replace(/\s+/g,' ').trim(); return '<div class="turn'+(p.period_id===selectedTurn?' active':'')+'" data-period="'+esc(p.period_id||'')+'" title="'+esc(full)+'" role="button" tabindex="0"'+(p.period_id===selectedTurn?' aria-current="true"':'')+'><span class="ttl">'+(i+1)+'. '+esc(full.slice(0,48))+'</span><button class="tracebtn" data-period="'+esc(p.period_id||'')+'" title="查看这一轮证轨">证轨</button></div>'; }).join(''):'<div class="dim">这一根还没有轮次。</div>';
  box.querySelectorAll('.turn').forEach(el=>el.onclick=e=>selectTurn(root,el.dataset.period,e.shiftKey));
  box.querySelectorAll('.turn').forEach(el=>el.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); selectTurn(root,el.dataset.period,e.shiftKey); } });
  box.querySelectorAll('.tracebtn').forEach(el=>el.onclick=e=>{e.stopPropagation(); showTrace(el.dataset.period);});
@@ -561,12 +564,37 @@ async function runSend(text){
  }
 }
 async function enrichLatestProcess(key,replyText){ const cur=processByAnchor[key]; try{ await ensureSessionIndex(); const r=await fetch('/api/latest-trace',{cache:'no-store'}); const j=await r.json(); if(!j.period_id||!j.events) return; const last=[...j.events].reverse().find(e=>e.type==='assistant/reply'); const rt=last&&last.data&&last.data.text||''; if(rt.trim()!==String(replyText||'').trim()) return; if(!sessionIndex||!sessionIndex.periods[j.period_id]){ sessionIndex=null; sessionIndexP=null; await ensureSessionIndex(); } currentRoot=(sessionIndex&&sessionIndex.periods[j.period_id])||currentRoot; const us=extractUsage(j.events); const tl=buildTimeline(j.events); if(!tl.length&&!us.length) return; const p=processByAnchor[key]||{}; p.timeline=tl; if(us.length) p.usage=us; p.period=j.period_id; p.enriched=true; processByAnchor[key]=p; try{ localStorage.setItem('cellrix.proc.v2',JSON.stringify(processByAnchor)); }catch(e){} if(lastState) renderMessages(lastState); }catch(e){} }
+function normMatch(s){ return String(s||'').replace(/\s+/g,' ').trim(); }
+function turnMatchesMessage(turn, userMsg, assistantMsg){ const pv=normMatch(turn&&turn.preview), rp=normMatch(turn&&turn.reply), ut=normMatch(userMsg&&userMsg.text), ht=normMatch(assistantMsg&&assistantMsg.text); return (!pv||ut.startsWith(pv))&&(!rp||ht.startsWith(rp)); }
+async function hydrateCurrentProcesses(v){
+ const root=(statusContent(v).conversation_root)||currentRoot||''; if(!root) return;
+ let rows=turnCache[root];
+ if(!Array.isArray(rows)){ try{ const r=await fetch('/api/sessions?root='+encodeURIComponent(root),{cache:'no-store'}); const j=await r.json(); rows=(j&&j.ok!==false&&!j.error)?(j.periods||[]):[]; if(rows.length) turnCache[root]=rows; }catch(e){ return; } }
+ rows=rows.slice().sort((a,b)=>String(a.first_ts||'').localeCompare(String(b.first_ts||'')));
+ const items=(v.messages&&v.messages.items)||[]; const pending=[]; let last=-1;
+ for(let i=0;i+1<items.length;i++){
+  if(items[i].role!=='driver'||items[i+1].role!=='helix') continue;
+  const key=mkey(items[i+1]); if(processByAnchor[key]&&processByAnchor[key].timeline) continue;
+  const tk=root+'|'+key; if(processHydrateTried.has(tk)) continue;
+  let found=-1; for(let j=last+1;j<rows.length;j++){ if(turnMatchesMessage(rows[j],items[i],items[i+1])){ found=j; break; } }
+  if(found<0) found=rows.findIndex(t=>turnMatchesMessage(t,items[i],items[i+1]));
+  if(found>=0){ last=found; pending.push([tk,key,rows[found].period_id]); }
+ }
+ if(!pending.length) return;
+ for(const [tk] of pending) processHydrateTried.add(tk);
+ for(const [tk,key,pid] of pending){
+  try{ const r=await fetch('/api/trace?period='+encodeURIComponent(pid),{cache:'no-store'}); const j=await r.json(); if(!j||j.error||!j.events) continue; const tl=buildTimeline(j.events); const us=extractUsage(j.events); if(!tl.length&&!us.length) continue; const p=processByAnchor[key]||{}; p.timeline=tl; if(us.length) p.usage=us; p.period=pid; p.enriched=true; processByAnchor[key]=p; }catch(e){}
+ }
+ try{ localStorage.setItem('cellrix.proc.v2',JSON.stringify(processByAnchor)); }catch(e){}
+ if(lastState) renderMessages(lastState);
+}
 async function tick(){
  try{
   const r=await fetch('/api/state',{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); const raw=await r.text(); const v=JSON.parse(raw);
   const stable=JSON.stringify([v.status,v.activity,v.nodes,v.actions,v.messages,localEcho]); if(stable===lastStable) return; lastStable=stable; lastState=v;
   if(live&&helixCount(v)>live.baseHelix){ const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const m=hs[hs.length-1]; processByAnchor[mkey(m)]={timeline:(live.steps||[]).slice()}; try{ const ks=Object.keys(processByAnchor); for(const k of ks.slice(0,Math.max(0,ks.length-120))) delete processByAnchor[k]; localStorage.setItem('cellrix.proc.v2',JSON.stringify(processByAnchor)); }catch(e){} } live=null; pendingSteers=[]; renderLive(); }
   renderStatus(v); renderSessions(v.nodes.find(n=>n.id==='sessions')); renderMessages(v); renderProcess(v); const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const mh=hs[hs.length-1]; const k=mkey(mh); if(latestEnrichTried!==k){ latestEnrichTried=k; enrichLatestProcess(k,mh.text); } }
+  hydrateCurrentProcesses(v);
  }catch(e){ $('note').textContent='连接不上：'+String(e); }
 }
 $('send').onclick=sendAction;
@@ -589,6 +617,7 @@ loadLodestone();
 $('modelMenu').addEventListener('click', e=>{ const b=e.target&&e.target.closest&&e.target.closest('.modelopt'); if(!b||b.disabled||modelPending) return; e.preventDefault(); onModelSelect(b.dataset.choice); });
 $('modelDd').addEventListener('toggle', ()=>{ if($('modelDd').open) renderModelOptions(); });
 document.addEventListener('click', e=>{ const dd=$('modelDd'); if(dd&&dd.open&&!dd.contains(e.target)) dd.open=false; });
+window.addEventListener('resize', ()=>{ const dd=$('modelDd'); if(dd&&dd.open) placeModelMenu(); });
 loadLlmOptions();
 tick(); setInterval(tick,__REFRESH_MS__);
 </script>
@@ -1254,6 +1283,8 @@ mod llm_options_tests {
         assert!(!p.contains("id=\"modelSel\""), "old wide native select is gone");
         assert!(p.contains("class=\"mgroup memfold\""), "conversation-process memory is folded per source");
         assert!(p.contains("当前实例无凭据"), "models without the instance credential are marked unavailable");
+        assert!(p.contains("function placeModelMenu") && p.contains(".modelmenu.up{"), "model menu flips upward when the viewport has no room below");
+        assert!(p.contains("function hydrateCurrentProcesses") && p.contains("/api/trace?period="), "historical process hydrates from each conversation's own traces, not only global latest");
         assert!(p.contains("/api/llm-options"), "cellrix backend bridge is used (browser never calls FlowModus)");
         assert!(p.contains("set_model_preference"), "selection posts the CAP action");
         assert!(p.contains("下一个 Turn 生效"), "effective time is shown");
