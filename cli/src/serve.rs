@@ -245,7 +245,7 @@ fn api_state(
     .to_string()
 }
 
-fn page(refresh_ms: u64) -> String {
+fn page(refresh_ms: u64, send_key: &str) -> String {
     let html = r##"<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cellrix · Helix 工作台</title>
 <style>
@@ -303,6 +303,7 @@ button{background:#1a2a42;color:#cfe3ff;border:1px solid #304766;border-radius:7
 <div id="traceMask" hidden onclick="if(event.target===this) closeTrace()"><section id="tracePanel" role="dialog" aria-modal="true" aria-label="证轨"><div class="trhead"><b>证轨 · 记忆检索</b><button onclick="closeTrace()">关闭</button></div><div id="traceMeta" class="hint"></div><div id="traceBody"></div></section></div>
 <script>
 const $=(id)=>document.getElementById(id);
+const SEND_KEY='__SEND_KEY__';
 const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let lastStable='', lastState=null, openRoots=new Set(), turnCache={}, loading={}, sending=false, localEcho=null, selectedTurn='', treeSig='';
 let live=null, liveRaf=0, processByAnchor={}, latestEnrichTried='', sessionIndex=null, sessionIndexP=null; try{ processByAnchor=JSON.parse(localStorage.getItem('cellrix.proc.v1')||'{}'); }catch(e){}
@@ -462,13 +463,14 @@ async function tick(){
  }catch(e){ $('note').textContent='连接不上：'+String(e); }
 }
 $('send').onclick=sendAction;
-$('inp').addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); sendAction(); } });
+$('inp').addEventListener('keydown',e=>{ if(e.key!=='Enter') return; if(SEND_KEY==='enter'){ if(!e.shiftKey){ e.preventDefault(); sendAction(); } } else if(e.ctrlKey||e.metaKey){ e.preventDefault(); sendAction(); } });
 try{ const es=new EventSource('/api/events'); es.onmessage=onLiveEvent; }catch(e){}
+if(SEND_KEY==='ctrl-enter') $('note').textContent='Ctrl+Enter 发送 · Shift+Enter 换行';
 ensureSessionIndex().then(()=>{ if(lastState) renderMessages(lastState); });
 tick(); setInterval(tick,__REFRESH_MS__);
 </script>
 </html>"##;
-    html.replace("__REFRESH_MS__", &refresh_ms.to_string())
+    html.replace("__REFRESH_MS__", &refresh_ms.to_string()).replace("__SEND_KEY__", send_key)
 }
 
 async fn handle(
@@ -664,7 +666,7 @@ Connection: close
         let _ = sock.write_all(resp.as_bytes()).await; let _ = sock.flush().await; let _ = sock.shutdown().await; return;
     }
     let (status, ctype, body) = match path.split('?').next().unwrap_or("/") {
-        "/" => ("200 OK", "text/html; charset=utf-8", page(ctx.refresh_ms)),
+        "/" => ("200 OK", "text/html; charset=utf-8", page(ctx.refresh_ms, &ctx.send_key)),
         "/state" => {
             let t0 = std::time::Instant::now();
             match ctx.snapshot().await {
@@ -760,6 +762,7 @@ struct Ctx {
     height: u16,
     live: tokio::sync::Mutex<Option<Arc<Live>>>,
     anaphase_endpoint: Option<String>,
+    send_key: String,
 }
 
 impl Ctx {
@@ -810,6 +813,7 @@ pub async fn serve(
     width: u16,
     height: u16,
     anaphase_endpoint: Option<String>,
+    send_key: String,
 ) -> anyhow::Result<()> {
     let host = bind.rsplit_once(':').map(|(h, _)| h).unwrap_or(bind);
     let loopback = host == "127.0.0.1" || host == "localhost" || host == "[::1]";
@@ -832,7 +836,7 @@ pub async fn serve(
     let addr = listener.local_addr()?;
     println!("[serve] 界面（半成品）已在 http://{addr}/ · 只绑回环 · 无鉴权 · 读=/api/state · 动作=/api/action（仅 manifest 已声明） · 每 {refresh_ms}ms 重取");
     let anaphase_endpoint = anaphase_endpoint.filter(|s| !s.trim().is_empty()).or_else(anaphase_endpoint_from_env);
-    let ctx = Arc::new(Ctx { mode, exec, socket, refresh_ms, width, height, live: tokio::sync::Mutex::new(None), anaphase_endpoint });
+    let ctx = Arc::new(Ctx { mode, exec, socket, refresh_ms, width, height, live: tokio::sync::Mutex::new(None), anaphase_endpoint, send_key });
     loop {
         let (sock, _peer) = listener.accept().await?;
         let ctx = Arc::clone(&ctx);
@@ -954,7 +958,7 @@ mod projection_note_tests {
 
     #[test]
     fn webui_sessions_tree_is_lazy_and_default_closed() {
-        let p = super::page(1000);
+        let p = super::page(1000, "ctrl-enter");
         assert!(p.contains("<aside id=\"sess\""), "left sessions column is present");
         assert!(p.contains("/api/sessions?root="), "expansion fetches only the root slice");
         assert!(p.contains("details.root"), "roots are a collapsible tree, not a <select>");
@@ -964,6 +968,7 @@ mod projection_note_tests {
         assert!(p.contains("/api/trace?period=") && p.contains("memory_retrieval"), "ProveTrack memory drawer is reachable from a turn");
         assert!(p.contains("/api/latest-trace") && p.contains("memchip") && p.contains("memtip"), "committed process has memory chips with hover tips");
         assert!(p.contains("function mdBlocks") && p.contains("function mdInline"), "safe markdown renderer is present");
+        assert!(p.contains("const SEND_KEY='ctrl-enter'") && p.contains("if(SEND_KEY==='enter')") && p.contains("e.ctrlKey||e.metaKey"), "send key defaults to Ctrl/Cmd+Enter and can be configured to Enter");
     }
 
 }

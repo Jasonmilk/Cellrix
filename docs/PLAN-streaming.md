@@ -149,3 +149,9 @@ DSH 的要点（已读 `llm-streaming` / `conversation` 文档）：
   `details.tnode.focus=1`；reload 后仍可读。
 - 边界：localStorage 的 process 缓存属于当前浏览器；服务端事实仍由每轮「证轨」实时读取。换浏览器/清缓存时，
   最新一轮会用 `/api/latest-trace` 重新补 memory。
+
+## 9. 发送键默认 Ctrl+Enter（可配置）
+
+- `cellrix-cli serve --send-key ctrl-enter`（默认；也接受 Cmd+Enter）或 `--send-key enter`。
+  只有 `--send-key enter` 才是 Enter 发送、Shift+Enter 换行；Ctrl 模式下裸 Enter 换行。
+- 快捷键处理与页脚提示一起切换；这是 WebUI 输入配置，不改协议/记录。
