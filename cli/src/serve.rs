@@ -261,7 +261,7 @@ header{height:54px;flex:none;display:flex;align-items:center;gap:12px;padding:0 
 .sidehead{font-size:12px;color:var(--dim);margin:0 0 8px 2px}.newchat{width:100%;text-align:left;margin:0 0 10px}
 #sess details.root{margin:5px 0;border:1px solid transparent;border-radius:6px}#sess details.root[open]{border-color:var(--line);background:var(--panel)}
 #sess summary{cursor:pointer;padding:6px 7px;color:var(--fg);border-radius:5px;overflow-wrap:anywhere;font-size:13px}#sess summary:hover{background:#182333}
-#sess .turns{padding:0 0 4px 6px}#sess .turn{padding:5px 8px;margin:1px 0;cursor:pointer;border-top:1px solid var(--line);font-size:12px;color:#b8c7dc;border-radius:4px;overflow-wrap:anywhere}#sess .turn:hover{background:#1a2a40;color:#fff}#sess .turn.active{background:#1d3861;color:#fff}
+#sess .turns{padding:0 0 4px 6px}#sess .turn{padding:5px 8px;margin:1px 0;cursor:pointer;border-top:1px solid var(--line);font-size:12px;color:#b8c7dc;border-radius:4px;overflow-wrap:anywhere;display:flex;gap:6px;align-items:flex-start}#sess .turn:hover{background:#1a2a40;color:#fff}#sess .turn.active{background:#1d3861;color:#fff}
 #sess .dim{color:var(--dim);font-size:12px;padding:4px 8px}#sess .warn{color:var(--red);font-size:12px;padding:4px 8px}
 main#chat{min-width:0;min-height:0;display:flex;flex-direction:column}
 #transcript{flex:1;min-height:0;overflow:auto;padding:18px 24px 8px;scroll-behavior:smooth}
@@ -278,6 +278,11 @@ button{background:#1a2a42;color:#cfe3ff;border:1px solid #304766;border-radius:7
 #send{padding:10px 18px}
 #foot{max-width:860px;width:100%;margin:0 auto;padding:5px 24px 10px;display:flex;justify-content:space-between;gap:14px;color:var(--dim);font-size:12px}
 .mono{font-family:ui-monospace,Menlo,monospace}
+#sess .turn .ttl{flex:1;min-width:0;overflow-wrap:anywhere}#sess .tracebtn{font-size:11px;padding:2px 6px;flex:none;background:transparent;border-color:var(--line);color:#b8c7dc}#sess .tracebtn:hover{background:#223859;color:#fff}
+#traceMask{position:fixed;inset:0;background:#02060bcc;display:flex;justify-content:flex-end;z-index:20}#traceMask[hidden]{display:none}
+#tracePanel{width:min(640px,100vw);height:100%;overflow:auto;background:var(--panel2);border-left:1px solid var(--line);padding:16px 20px}
+.trhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.trsub,.trwarn{font-size:12px;color:var(--dim);margin:5px 0;overflow-wrap:anywhere}.trwarn{color:var(--amber,#e6b450)}
+#traceBody h3{font-size:12px;color:var(--dim);font-weight:500;margin:16px 0 6px}.tnode{margin:5px 0;border:1px solid var(--line);border-radius:6px;padding:4px 8px}.tnode summary{cursor:pointer;font-size:12px;color:#b8c7dc}.tnode pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,Menlo,monospace;color:#cbd8ea}.edge{font-size:12px;padding:4px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.edge code{color:#cfe3ff}.trnode{color:#b8c7dc;font-size:12px}
 @media(max-width:760px){#app{grid-template-columns:1fr}#sess{border-right:0;border-bottom:1px solid var(--line);max-height:30vh}#transcript{padding:14px}.msg{max-width:96%}#working,#composer,#foot{padding-left:14px;padding-right:14px}}
 </style>
 <header><span class="brand">Cellrix<small>Helix 工作台</small></span><span id="pill" class="pill">连接中…</span><span class="spacer"></span><span id="round" class="hint"></span><span class="hint">只读观察 + 动作桥</span></header>
@@ -290,6 +295,7 @@ button{background:#1a2a42;color:#cfe3ff;border:1px solid #304766;border-radius:7
  <div id="foot"><span id="note">Enter 发送 · Shift+Enter 换行</span><span>点左侧经历展开 → 点一轮继续</span></div>
 </main>
 </div>
+<div id="traceMask" hidden onclick="if(event.target===this) closeTrace()"><section id="tracePanel" role="dialog" aria-modal="true" aria-label="证轨"><div class="trhead"><b>证轨 · 记忆检索</b><button onclick="closeTrace()">关闭</button></div><div id="traceMeta" class="hint"></div><div id="traceBody"></div></section></div>
 <script>
 const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -342,9 +348,38 @@ function paintTurns(root){
  const box=d.querySelector('.turns'); const data=turnCache[root];
  if(!Array.isArray(data)){ box.innerHTML='<div class="warn">取不到：'+esc((data&&data.error)||'?')+'</div>'; return; }
  const arr=data.slice().sort((a,b)=>String(a.first_ts||'').localeCompare(String(b.first_ts||'')));
- box.innerHTML=arr.length?arr.map((p,i)=>'<div class="turn'+(p.period_id===selectedTurn?' active':'')+'" data-period="'+esc(p.period_id||'')+'">'+(i+1)+'. '+esc((p.preview||'未命名轮').slice(0,80))+'</div>').join(''):'<div class="dim">这一根还没有轮次。</div>';
+ box.innerHTML=arr.length?arr.map((p,i)=>'<div class="turn'+(p.period_id===selectedTurn?' active':'')+'" data-period="'+esc(p.period_id||'')+'"><span class="ttl">'+(i+1)+'. '+esc((p.preview||'未命名轮').slice(0,80))+'</span><button class="tracebtn" data-period="'+esc(p.period_id||'')+'">证轨</button></div>').join(''):'<div class="dim">这一根还没有轮次。</div>';
  box.querySelectorAll('.turn').forEach(el=>el.onclick=()=>selectTurn(root,el.dataset.period));
+ box.querySelectorAll('.tracebtn').forEach(el=>el.onclick=e=>{e.stopPropagation(); showTrace(el.dataset.period);});
 }
+function showTrace(period){
+ $('traceMask').hidden=false; document.body.style.overflow='hidden'; $('traceMeta').textContent='加载证轨…'; $('traceBody').innerHTML='';
+ fetch('/api/trace?period='+encodeURIComponent(period),{cache:'no-store'}).then(r=>r.json()).then(j=>renderTrace(j,period)).catch(e=>{ $('traceBody').innerHTML='<div class="trwarn">取不到证轨：'+esc(String(e))+'</div>'; });
+}
+function closeTrace(){ $('traceMask').hidden=true; document.body.style.overflow=''; }
+function renderTrace(j,period){
+ const evs=(j&&j.events)||[]; let mem=null;
+ for(const e of evs){ if(e.type==='context/inject'&&e.data&&e.data.memory_retrieval) mem=e.data.memory_retrieval; }
+ $('traceMeta').innerHTML='<code>'+esc(period)+'</code> · '+evs.length+' 个事件';
+ if(j&&j.error){ $('traceBody').innerHTML='<div class="trwarn">'+esc(j.error)+'</div>'; return; }
+ if(!mem){ $('traceBody').innerHTML='<div class="empty">这一轮没有 memory_retrieval。可能是升级前的会话，或本轮没有检索。</div>'; return; }
+ const nodes=mem.nodes||[]; const byId={}; for(const n of nodes) byId[n.id]=n;
+ const nm=(id)=>{ const n=byId[id]; if(!n) return '<code>'+esc(id)+'</code>'; let t=String(n.content||'').replace(/\s+/g,' ').trim().slice(0,36); return '<span title="'+esc(id)+'">'+esc(t||id)+'</span>'; };
+ const val=(v)=>v===null||v===undefined?'absent':String(v);
+ let h='<div class="trsub">query: '+esc(mem.query||'—')+'</div><div class="trsub">trace_id <code>'+esc(val(mem.trace_id))+'</code> · latency '+esc(val(mem.latency_ms))+'ms · partial '+esc(val(mem.is_partial))+' · returned '+nodes.length+'</div>';
+ if(mem.exhaustion_reason) h+='<div class="trwarn">exhaustion: '+esc(mem.exhaustion_reason)+'</div>';
+ h+='<h3>检索命中 · '+nodes.length+' 个节点</h3>';
+ for(const n of nodes){ h+='<details class="tnode"><summary><b>'+esc(String(n.id||'').slice(0,8))+'…</b> · '+esc(n.tier||'')+' · act '+esc(String(n.activation??'—'))+' · '+esc(n.phase||'')+(n.recessive?' · recessive':'')+'</summary><pre>'+esc(n.content||'')+'</pre></details>'; }
+ h+='<h3>记忆片段连接</h3>';
+ if(mem.edges_absent) h+='<div class="trwarn">edges: absent — Mind 没有返回边信息（不是 0 条边）。</div>';
+ else if(!(mem.edges||[]).length) h+='<div class="trsub">Mind 返回了 edges 字段，本轮连接 0 条。</div>';
+ else for(const e of mem.edges){ h+='<div class="edge">'+nm(e.source_id)+' <span class="hint">—'+esc(e.relation_type||'')+' '+esc(String(e.weight??''))+(e.is_soft?' · soft':'')+'→</span> '+nm(e.target_id)+'</div>'; }
+ if(mem.assembly) h+='<div class="trsub">assembly: kept '+esc(mem.assembly.nodes_kept??'absent')+' / total '+esc(mem.assembly.nodes_total??'absent')+' · dropped '+esc(mem.assembly.nodes_dropped??'absent')+' · budget '+esc(mem.assembly.used_chars??'absent')+'/'+esc(mem.assembly.budget_chars??'absent')+'</div>';
+ else h+='<div class="trsub">assembly: absent</div>';
+ h+='<details class="tnode"><summary>原始 memory_retrieval JSON</summary><pre>'+esc(JSON.stringify(mem,null,2))+'</pre></details>';
+ $('traceBody').innerHTML=h;
+}
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeTrace(); });
 function selectTurn(root, period){
  fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'resume_session',parameters:{conversation_id:root,period_id:period}})}).then(r=>r.json()).then(j=>{
   const n=$('note'); if(n) n.textContent=j.ok?'已选择这一轮，可以继续发消息':('切换失败：'+(j.error||'?'));
@@ -517,6 +552,31 @@ async fn handle(
         let body = v.to_string();
         let ctype = "application/json; charset=utf-8";
         let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}", body.len());
+        let _ = sock.write_all(resp.as_bytes()).await; let _ = sock.flush().await; let _ = sock.shutdown().await; return;
+    }
+    /* ProveTrack memory evidence: one period's session events, proxied so the WebUI
+     * (same origin) can render retrieval nodes/edges without CORS or a second port. */
+    if method == "GET" && path.split('?').next().unwrap_or("/") == "/api/trace" {
+        let period = path.split_once('?').and_then(|(_, q)| q.split('&').find_map(|kv| kv.strip_prefix("period="))).unwrap_or("").to_string();
+        let v = if period.is_empty() {
+            serde_json::json!({"error": "period required", "events": []})
+        } else if let Some(ep) = ctx.anaphase_endpoint.as_deref() {
+            use cellrix_transport::anaphase_client::{AnaphaseClient as _, HttpAnaphaseClient};
+            match HttpAnaphaseClient::new(ep).get_session_events(&period).await {
+                Ok(v) => v,
+                Err(e) => serde_json::json!({"error": e.to_string(), "events": []}),
+            }
+        } else {
+            serde_json::json!({"error": "anaphase endpoint not configured", "events": []})
+        };
+        let body = v.to_string();
+        let resp = format!("HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+Content-Length: {}
+Cache-Control: no-store
+Connection: close
+
+{body}", body.len());
         let _ = sock.write_all(resp.as_bytes()).await; let _ = sock.flush().await; let _ = sock.shutdown().await; return;
     }
     let (status, ctype, body) = match path.split('?').next().unwrap_or("/") {
@@ -817,6 +877,7 @@ mod projection_note_tests {
         assert!(!p.contains("<select id=exp"), "old always-rendered select is gone");
         assert!(p.contains("const stable=JSON.stringify"), "unchanged state must not rebuild the DOM (took_ms excluded)");
         assert!(p.contains("renderSessions"), "tree is repainted from state");
+        assert!(p.contains("/api/trace?period=") && p.contains("memory_retrieval"), "ProveTrack memory drawer is reachable from a turn");
     }
 
 }
