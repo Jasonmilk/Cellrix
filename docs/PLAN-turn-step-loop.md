@@ -196,3 +196,23 @@ Turn
 5. **P4 主题卡实链**：以上完成后重跑真实建卡验收。
 
 每个阶段有可失败的判据后才动下一阶段；不一次性重写全部 UI。
+
+## 9. 实施记录 · P0 第一刀（2026-12-20 17:35）
+
+已实现并验证：
+- **工具结果后不再直接定稿**：`Execution + Success` 从 `Reflection` 改为回到 `Reasoning`，成为同 Turn 的下一 Step；
+  每步在状态循环里加上限（`7 + 3×cycle_cap` 次 state visit）；不再靠 `run_cycle_continued` 的新 period + 合成「继续上一目标」文本。
+- **同一 Turn 的 turn/start/user/message/context/inject 只发一次**（`turn_started`），Step 由 `assistant/usage` 序号标记；此前重进 Reasoning 会重复发一条 user/message。
+- **Step 间工具结果历史**：`turn_tool_history` 累积结果并进入下一次 Reasoning prompt（最多 12000 字）；原有 `context.evidence` 只保留当前批，不能当历史。
+- **最终回答接受后清 `calls`**：`/v1/chat` 的 continued 不再在该 Turn 后再造合成 step。
+- **UI 加 `Step N` 标题**（由实际 usage 边界生成）；live 的 step 计数同样由每次 `text_message_start(thinking)` 递增。
+- **默认 stdio 动作等待 15s→120s（临时）**：多 Step 一轮实测超过 15s，旧上限会把成功轮显示成 timeout；
+  这是 interim，**不是** receipt/inbox 实现。真正的 accept/receipt 与完成事件分离仍待做。
+- **实测**：真实建卡轮走成 `create_card` + `read` 同 Step 的 2 次工具、随后 Reason/Reflection 定稿；
+  `helix-mind/data/lodestone/themes/jason.md` 实际创建（1182 bytes），没有再 fallback。
+  随后「读主题卡」轮 34 events、5 usage、4 tool calls、**1 个 turn/start**，正常 19.7s 完成。
+- 测试：Cellrix 7 passed；Anaphase 343 passed。
+- **尚未做**：Step 的持久 `step_id`、turn_id 新身份、inbox receipt / Steer / Queue next turn / Stop、UI pending 行。
+  因此不能宣称 P0 全绿；下一刀是输入契约（inbox + receipt）和 Step 身份。
+- 注：第一刀选择把 `period_id` 继续绑定一个**用户 Turn**（不是原计划里设想的 Step record），Step 暂由 usage/attempt 边界推导；
+  这样无需把已有会话列表拆成多轮。若 P1 引入显式 step_id，需要同步更新 plan 的 3.1 与 UI 聚合。
