@@ -43,3 +43,13 @@
 - 过程摘要：`记忆 N（本经历 a / 本经历外 b / 来源未知 c）`（c=0 不显示）。
 - 实测：两轮同一经历 SCOPE3→SCOPE4：currentRoot 正确；第二轮出现 `mscope local`（本经历 1）与 external/unknown；
   摘要 `记忆 22（本经历 1 / 本经历外 21）`。
+
+## 证轨可读性 + 关键词（2026-12-20 14:10）
+
+- 证轨抽屉顶部固定显示：原始问题、**检索关键词**（`queryTokens` 复刻 Mind 默认 stopwords tokenizer：去标点/去停用词/按 Han run 切分）、trace/延迟/partial/returned。
+- 实测「我最喜欢的数字是多少?」：关键词 = 我最喜欢 / 数字 / 多少（与 Mind 默认分词一致）。
+- 可读性：思考、工具、记忆、连接、组装、原始 JSON 各为 `<details class="tsec">`，默认收起；
+  记忆节点组也为折叠 `<details class="mgroup">`；默认首屏只有关键词摘要 + 6 个节标题，不再一次铺 24 节点/73 边。
+- `showTrace(period, focus)` 进入时会把目标节点的所有 `<details>` 祖先打开，再滚动并 highlight，
+  所以从过程 chip 点击仍能直接看到目标节点/工具。实测 focus deep-link 打开 tsec/mgroup/tnode 各一层。
+- 关键词是浏览器端按“默认 stopwords”复刻的分词显示；若 Mind 配置覆盖 stopwords，显示需以 Mind 侧为准（可改为由 Mind 直接回传）。
