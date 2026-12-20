@@ -604,6 +604,15 @@ impl HttpAnaphaseClient {
         resp.json::<serde_json::Value>().await.map_err(|e| ClientError::ServerError(e.to_string()))
     }
 
+    /// Read-only Lodestone facade (Anaphase `/v1/lodestone`): list cards + lodes, or one read.
+    pub async fn lodestone(&self, query: &str) -> Result<serde_json::Value, ClientError> {
+        let mut url = format!("{}/v1/lodestone", self.base_url);
+        if !query.is_empty() { url.push('?'); url.push_str(query); }
+        let resp = self.client.get(&url).send().await.map_err(|e| ClientError::ConnectionFailed(e.to_string()))?;
+        if !resp.status().is_success() { return Err(ClientError::ServerError(format!("lodestone: HTTP {}", resp.status()))); }
+        resp.json::<serde_json::Value>().await.map_err(|e| ClientError::ServerError(e.to_string()))
+    }
+
     /// Newest period + its event stream. Used to attach memory fragments to a committed WebUI
     /// process block without guessing a period from message order. Empty periods is a named absence.
     pub async fn latest_session_events(&self) -> Result<serde_json::Value, ClientError> {

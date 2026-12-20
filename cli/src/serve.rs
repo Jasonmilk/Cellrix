@@ -262,7 +262,7 @@ header{height:54px;flex:none;display:flex;align-items:center;gap:var(--space-3);
 .pill{font-size:12px;padding:var(--space-1) var(--space-3);border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--green)}
 .spacer{flex:1}.hint{color:var(--dim);font-size:12px} summary{min-height:var(--hit-min)} #sess .turn{min-height:var(--hit-min);align-items:center}
 #app{flex:1;min-height:0;display:grid;grid-template-columns:280px minmax(0,1fr);max-width:1320px;width:100%;margin:0 auto}
-#sess{border-right:1px solid var(--line);padding:var(--space-4) var(--space-3);overflow:auto;background:var(--panel2)}
+#side{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--panel2);overflow:hidden}#sess{flex:1;min-height:0;padding:var(--space-4) var(--space-3);overflow:auto}#lode{flex:0 1 auto;max-height:44%;overflow:auto;border-top:1px solid var(--line);padding:var(--space-3)}.lodehead{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}.lodeRefresh{min-height:32px;padding:var(--space-1) var(--space-2);font-size:11px}.loderoot{margin:var(--space-1) 0}.loderoot>summary{display:flex;gap:var(--space-2);align-items:center;list-style:none;cursor:pointer}.loderoot>summary::before{content:'▸';color:var(--dim)}.loderoot[open]>summary::before{content:'▾'}.lodecardname{font-size:12px;color:var(--fg);word-break:break-all}.lodecount{margin-left:auto;color:var(--dim);font-size:11px}.lodelode{margin:0 0 var(--space-1) var(--space-3)}.lodelode>summary{display:flex;gap:var(--space-2);align-items:center;list-style:none;cursor:pointer;font-size:12px}.lodelode>summary::before{content:'▸';color:var(--dim)}.lodelode[open]>summary::before{content:'▾'}.lodelname{color:var(--fg)}.lodebadge{font-size:10px;border:1px solid var(--line);border-radius:var(--radius-sm);padding:1px var(--space-1);color:var(--dim)}.lodebadge.aligned{color:var(--green)}.lodebadge.converged{color:var(--amber)}.lodebody{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,Menlo,monospace;color:var(--dim);margin:var(--space-1) 0 var(--space-2)}
 .sidehead{font-size:12px;color:var(--dim);margin:0 0 var(--space-2) var(--space-1)}.newchat{width:100%;text-align:left;margin:0 0 var(--space-3)}
 #sess details.root{margin:var(--space-1) 0;border:1px solid transparent;border-radius:var(--radius-md)}#sess details.root[open]{border-color:var(--line);background:var(--panel)}
 #sess summary{cursor:pointer;padding:var(--space-2) var(--space-2);color:var(--fg);border-radius:var(--radius-sm);overflow-wrap:anywhere;font-size:13px}#sess summary[data-state='hover']{background:var(--hover)}
@@ -300,7 +300,7 @@ button{min-height:var(--hit-min);background:var(--chip-bg);color:var(--fg);borde
 #tracePanel{width:min(640px,100vw);height:100%;overflow:auto;background:var(--panel2);border-left:1px solid var(--line);padding:var(--space-4) var(--space-5)}
 .trhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-2)}.trsub,.trwarn{font-size:12px;color:var(--dim);margin:var(--space-1) 0;overflow-wrap:anywhere}.trwarn{color:var(--amber)}
 #traceBody h3{font-size:12px;color:var(--dim);font-weight:500;margin:var(--space-4) 0 var(--space-2)}.tnode{margin:var(--space-1) 0;border:1px solid var(--line);border-radius:var(--radius-md);padding:var(--space-1) var(--space-2)}.tnode summary{cursor:pointer;font-size:12px;color:var(--dim)}.tnode pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.45 ui-monospace,Menlo,monospace;color:var(--fg)}.edge{font-size:12px;padding:var(--space-1) 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.edge code{color:var(--fg)}.trnode{color:var(--dim);font-size:12px}
-@media(max-width:760px){#app{grid-template-columns:1fr}#sess{border-right:0;border-bottom:1px solid var(--line);max-height:30vh}#transcript{padding:var(--space-4)}.msg{max-width:96%}#working,#composer,#foot{padding-left:var(--space-4);padding-right:var(--space-4)}}
+@media(max-width:760px){#app{grid-template-columns:1fr}#side{border-right:0;border-bottom:1px solid var(--line);max-height:52vh}#sess{max-height:30vh}#lode{max-height:22vh}#transcript{padding:var(--space-4)}.msg{max-width:96%}#working,#composer,#foot{padding-left:var(--space-4);padding-right:var(--space-4)}}
 
 :focus-visible,[data-state='focus']{outline:2px solid var(--blue);outline-offset:2px}
 button[data-state='active']{filter:brightness(.94)}.turn[data-state='active']{background:var(--selected)}.memchip[data-state='active']{border-color:var(--blue)}
@@ -310,7 +310,7 @@ button,summary,.memchip,textarea{transition:background-color 120ms ease,border-c
 </style>
 <header><span class="brand">Cellrix<small>Helix 工作台</small></span><span id="pill" class="pill">连接中…</span><span class="spacer"></span><span id="round" class="hint"></span><button id="themeBtn" type="button" class="themetoggle" aria-label="切换主题">◐ 自动</button><span class="hint">只读观察 + 动作桥</span></header>
 <div id="app">
-<aside id="sess" aria-label="经历与轮次"></aside>
+<div id="side"><aside id="sess" aria-label="经历与轮次"></aside><section id="lode" aria-label="主题卡"></section></div>
 <main id="chat">
  <div id="transcript"><details id="process"><summary>工作过程 · <span id="procN">0</span> 项</summary><div id="proc"></div></details><div id="messages" role="log" aria-live="polite"></div><div id="live" aria-live="polite"></div></div>
  <div id="working" aria-live="polite"></div>
@@ -323,7 +323,7 @@ button,summary,.memchip,textarea{transition:background-color 120ms ease,border-c
 const $=(id)=>document.getElementById(id);
 const SEND_KEY='__SEND_KEY__';
 const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let lastStable='', lastState=null, openRoots=new Set(), turnCache={}, loading={}, sending=false, sendQueue=[], localEcho=null, selectedTurn='', treeSig='';
+let lastStable='', lastState=null, openRoots=new Set(), turnCache={}, loading={}, sending=false, sendQueue=[], localEcho=null, selectedTurn='', treeSig=''; let lodestone=null, lodeLoading=false, lodeOpen=new Set(), lodeBodyCache={};
 let live=null, liveRaf=0, processByAnchor={}, latestEnrichTried='', sessionIndex=null, sessionIndexP=null, currentRoot=''; try{ processByAnchor=JSON.parse(localStorage.getItem('cellrix.proc.v1')||'{}'); }catch(e){}
 /* IX-03 single transient state: focus > active > hover > default (disabled/busy stay semantic attributes). */
 const STATE_SEL='button,summary,.turn,.memchip,textarea';
@@ -494,6 +494,11 @@ function renderSessions(sn){
  box.innerHTML=h;
  box.querySelectorAll('details.root').forEach(d=>{ d.addEventListener('toggle',()=>{ const root=d.dataset.root; if(d.open){openRoots.add(root); loadTurns(root);} else openRoots.delete(root); }); if(d.open) loadTurns(d.dataset.root); });
 }
+function lodeKey(card,slug){ return card+'|'+slug; }
+function lodeParse(card,read){ const text=(read&&read.text)||''; const slugs=(read&&read.slugs)||[]; const handles=(read&&read.handles)||[]; const lodes=[]; for(const line of text.split('\n')){ const m=/^# (.+?)  \[(draft|converged|aligned)\]\s*$/.exec(line); if(m){ lodes.push({title:m[1],status:m[2],slug:slugs[lodes.length]||'',handle:handles[lodes.length]||''}); } } return lodes; }
+async function loadLodestone(){ if(lodeLoading) return; lodeLoading=true; if(!lodestone){ const b=$('lode'); if(b) b.innerHTML='<div class="sidehead">主题卡</div><div class="dim">加载中…</div>'; } try{ const r=await fetch('/api/lodestone',{cache:'no-store'}); lodestone=await r.json(); }catch(e){ lodestone={ok:false,error:String(e),cards:[]}; } lodeLoading=false; renderLodestone(); }
+function renderLodestone(){ const box=$('lode'); if(!box) return; const j=lodestone; let h='<div class="lodehead"><span class="sidehead">主题卡</span><button type="button" class="lodeRefresh" onclick="loadLodestone()">刷新</button></div>'; if(!j){ box.innerHTML=h+'<div class="dim">…</div>'; return; } if(!j.ok){ box.innerHTML=h+'<div class="warn">取不到主题卡：'+esc(j.error||'?')+'</div>'; return; } const cards=j.cards||[]; if(!cards.length){ box.innerHTML=h+'<div class="dim">还没有主题卡。让 Helix 建一张，或告诉它「建一张主题卡」。</div>'; return; } for(const c of cards){ const card=c.card||''; const lodes=lodeParse(card,c.read||{}); h+='<details class="loderoot" data-card="'+esc(card)+'"'+(lodeOpen.has(card)?' open':'')+'><summary><span class="lodecardname">'+esc(card)+'</span><span class="lodecount">'+lodes.length+' 片</span></summary>'; if(c.error) h+='<div class="warn">'+esc(c.error)+'</div>'; for(const l of lodes){ const key=lodeKey(card,l.slug); const pre=lodeBodyCache[key]; h+='<details class="lodelode" data-card="'+esc(card)+'" data-slug="'+esc(l.slug)+'" data-key="'+esc(key)+'"'+(lodeOpen.has(key)?' open':'')+'><summary><span class="lodelname">'+esc(l.title)+'</span><span class="lodebadge '+esc(l.status)+'">'+esc(l.status)+'</span></summary><pre class="lodebody">'+(pre!=null?esc(pre):(lodeOpen.has(key)?'加载中…':'点击查看正文'))+'</pre></details>'; } h+='</details>'; } box.innerHTML=h; box.querySelectorAll('details.loderoot').forEach(d=>d.addEventListener('toggle',()=>{ if(d.open) lodeOpen.add(d.dataset.card); else lodeOpen.delete(d.dataset.card); })); box.querySelectorAll('details.lodelode').forEach(d=>d.addEventListener('toggle',()=>{ const key=d.dataset.key; if(d.open){ lodeOpen.add(key); if(lodeBodyCache[key]==null) loadLodeBody(d.dataset.card,d.dataset.slug,key); } else lodeOpen.delete(key); })); }
+async function loadLodeBody(card,slug,key){ try{ const r=await fetch('/api/lodestone?card='+encodeURIComponent(card)+'&depth=body&slug='+encodeURIComponent(slug),{cache:'no-store'}); const j=await r.json(); lodeBodyCache[key]=(j.ok&&j.read)?j.read.text:('读取失败：'+(j.error||'?')); }catch(e){ lodeBodyCache[key]='读取失败：'+String(e); } renderLodestone(); }
 function sendAction(){ const el=$('inp'); const text=el.value.trim(); if(!text) return; if(sending){ if(sendQueue.length>=20){ $('note').textContent='排队已满（最多 20 条）'; return; } sendQueue.push(text); el.value=''; $('note').textContent='已排队 '+sendQueue.length+' 条，当前回复完成后自动发送'; return; } el.value=''; runSend(text); }
 async function runSend(text){
  sending=true; localEcho=text; live={text:'',think:'',thinkSegs:[],tools:[],baseHelix:helixCount(lastState)}; $('send').disabled=true; $('note').textContent='发送中…'; if(lastState) renderMessages(lastState); renderLive();
@@ -502,7 +507,7 @@ async function runSend(text){
   if(j.ok){ turnCache={}; selectedTurn=''; $('note').textContent='已发送，等待回复…'; lastStable=''; if(live){ live.answered=true; scheduleLive(); } }
   else { failed=true; live=null; renderLive(); localEcho=null; if(!$('inp').value.trim()) $('inp').value=text; $('note').textContent='发送失败：'+(j.error||'?'); }
  } catch(e){ failed=true; live=null; renderLive(); localEcho=null; if(!$('inp').value.trim()) $('inp').value=text; $('note').textContent='发送失败：'+String(e); }
- finally { localEcho=null; try{ await tick(); }catch(e){} if(lastState) renderStatus(lastState); if($('note').textContent==='已发送，等待回复…') $('note').textContent='已发送';
+ finally { localEcho=null; try{ await tick(); }catch(e){} loadLodestone(); if(lastState) renderStatus(lastState); if($('note').textContent==='已发送，等待回复…') $('note').textContent='已发送';
   if(failed){ sending=false; $('send').disabled=false; if(sendQueue.length) $('note').textContent='发送失败；已排队 '+sendQueue.length+' 条尚未发送'; return; }
   const next=sendQueue.shift(); if(next){ sending=false; await runSend(next); return; }
   sending=false; $('send').disabled=false;
@@ -530,6 +535,7 @@ if(window.matchMedia){ const tq=window.matchMedia('(prefers-color-scheme: dark)'
 applyTheme(themePref);
 if(SEND_KEY==='ctrl-enter') $('note').textContent='Ctrl+Enter 发送 · Shift+Enter 换行';
 ensureSessionIndex().then(()=>{ if(lastState) renderMessages(lastState); });
+loadLodestone();
 tick(); setInterval(tick,__REFRESH_MS__);
 </script>
 </html>"##;
@@ -715,6 +721,16 @@ Connection: close
             use cellrix_transport::anaphase_client::HttpAnaphaseClient;
             match HttpAnaphaseClient::new(ep).session_index(limit).await { Ok(v) => v, Err(e) => serde_json::json!({"error": e.to_string(), "periods": []}) }
         } else { serde_json::json!({"error": "anaphase endpoint not configured", "periods": []}) };
+        let body = v.to_string(); let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}", body.len());
+        let _ = sock.write_all(resp.as_bytes()).await; let _ = sock.flush().await; let _ = sock.shutdown().await; return;
+    }
+    /* Lodestone theme-card library: read-only facade over Anaphase /v1/lodestone. */
+    if method == "GET" && path.split('?').next().unwrap_or("/") == "/api/lodestone" {
+        let q = path.split_once('?').map(|(_,q)| q).unwrap_or("");
+        let v = if let Some(ep) = ctx.anaphase_endpoint.as_deref() {
+            use cellrix_transport::anaphase_client::HttpAnaphaseClient;
+            match HttpAnaphaseClient::new(ep).lodestone(q).await { Ok(v) => v, Err(e) => serde_json::json!({"ok": false, "error": e.to_string(), "cards": []}) }
+        } else { serde_json::json!({"ok": false, "error": "anaphase endpoint not configured", "cards": []}) };
         let body = v.to_string(); let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}", body.len());
         let _ = sock.write_all(resp.as_bytes()).await; let _ = sock.flush().await; let _ = sock.shutdown().await; return;
     }
@@ -1039,6 +1055,7 @@ mod projection_note_tests {
         assert!(p.contains("function extractUsage") && p.contains("assistant/usage") && p.contains("class=\"uusage\"") && p.contains("合计 "), "model/token usage drawn from assistant/usage");
         assert!(p.contains("width:fit-content;max-width:min(70%,620px)") && p.contains("thinkItems(p)") && p.contains("thinkmissing"), "user bubble shrink-to-fit and segmented/missing-think rendering");
         assert!(p.contains("sendQueue") && p.contains("已排队 ") && p.contains("text_message_start") && p.contains("thinkSegs"), "busy queue and per-call stream boundaries");
+        assert!(p.contains("id=\"lode\"") && p.contains("loadLodestone") && p.contains("lodebadge") && p.contains("/api/lodestone"), "Lodestone theme-card tree panel present");
         assert!(p.contains("const SEND_KEY='ctrl-enter'") && p.contains("if(SEND_KEY==='enter')") && p.contains("e.ctrlKey||e.metaKey"), "send key defaults to Ctrl/Cmd+Enter and can be configured to Enter");
     }
 

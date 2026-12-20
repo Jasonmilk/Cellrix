@@ -1,6 +1,6 @@
 # Lodestone 主题卡闭环 + 树形查看 + 按需时间记忆检索 · 方案 (2026-12-20 16:08)
 
-状态：方案，未实施。事实来自 live session events、Mind lodestone 代码与 data/lodestone。
+状态：**部分实施**（2026-12-20 16:25）：§1 创建引导 + §2 读接口/树形侧栏已落；§3 时间记忆检索未实施。事实来自 live session events、Mind lodestone 代码与 data/lodestone。
 
 ## 0. 最后对话的核对
 
@@ -144,3 +144,24 @@ memory_search({
 2. **再做 Lodestone read-only tree**：Mind structured read → Anaphase/Cellrix 代理 → 主题卡 sidebar/详情。
 3. **再做 memory_search 时间过滤**：Mind RPC → builtin 工具 → 证轨范围显示 →（可选）composer 范围。
 4. 不改 conversation 身份；不自动建卡；不新增索引/端口；FlowModus 契约桥仍单独下一轮。
+
+
+## 实施记录（2026-12-20 16:25）
+
+- **§1 已落（Anaphase）**：
+  - `lodestone` adapter 支持 `op=create_card`（别名到既有 `add_lode`，card path 不存在时建新卡）；
+  - `op=list` 空结果附带 hint：“空库：要建主题卡请用 op=create_card，card=themes/<slug>.md…”；
+  - 工具提示更新为 list 不需要 card、create_card 卡路径规则、写后 read 验读、空库不得只聊天不落盘；
+  - 写入回执加 `hint: 请再用 read depth=lodes 验读`。
+  - 未做：未用真 LLM 重新跑创建验收（不拿真实 lodestone 做试验）；未验证模型是否一定会调用 create_card。
+- **§2 已落（Anaphase + Cellrix）**：
+  - Anaphase 新增只读 `GET /v1/lodestone`：无参数 → list cards + 每张 `read depth=lodes`；
+    `?card=...&depth=body&slug=...` → 单卡单片的 `read`（保留既有文本 read 契约，不新增存储）。
+  - Cellrix 新增 `/api/lodestone` 同源代理 + `HttpAnaphaseClient::lodestone`。
+  - 左侧栏拆出独立的「主题卡」区域（与经历列表分开）：card → lode 两层树，
+    lode 有 `draft/converged/aligned` 状态徽章；展开 lode 按需拉 body；刷新按钮；空态不造卡。
+  - 实测（temp stack）：`GET /v1/lodestone` → `{"cards":[],"ok":true}`；页面空态文案正确；
+    合成的 1 card/2 lode 数据 → 2 个 details、徽章 draft/aligned、展开 lode 的 body 请求路径正确。
+  - 限制：未在真实有卡的状态下走 UI（因为现在实际 0 卡）。
+- **§3 未实施**：仍需要 Mind 的带时间范围 MemorySearch RPC 与 `memory_search` builtin；当前自动检索仍是 query-only + recent_tail。
+- 构建/测试：Cellrix 7 passed；Anaphase lib 343 passed。
