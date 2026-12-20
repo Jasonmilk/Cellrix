@@ -168,16 +168,31 @@ Turn
 - panel/session list 的「轮次」从 period 改为 Turn 聚合；`/v1/sessions` 现有 API 不直接删，加聚合层；
 - 这是较大改动，先改 loop 与数据层，再换 UI；不同时大改所有面板。
 
+## 7.5 17:20 试切结论（已回退，不提交）
+
+只把 stdio 的 `run_cycle_gated` 调用切到 `run_cycle_continued` 试了一轮：
+- loop 确实出现了第二 period，但它是合成的「继续上一目标：…」会话，预览变成一条新的伪用户轮；
+- 模型在第二 period 仍拒绝调用 create_card（它的 think 说「instructions say I cannot call tools again」），
+  所以「换调用」不是根治；
+- 一次真实发送从 10 秒内变成 >15 秒，Cellrix `/api/action` 返回 `I/O error: action response timeout`。
+因此该试切已 `git restore`，没有提交。这证明 **P0 必须同时重做 Step 边界与 inbox/receipt**，
+不能把输入框留到最后；`run_cycle_continued` 的「新建 period + 合成提示词」也不能直接当 Step 模型。
+
 ## 8. 阶段与验收（待你审）
 
-1. **P0 loop 收口**：TurnRunner + 一 Turn 多 Step；stdio 与 /v1/chat 共路；
-   验收：lodestone list 后同 Turn 继续 create_card→read→answer；不再 fallback；Step 边界事件可见。
+**输入框不是 UI 收尾项**：它是 TurnRunner 的一等输入面，P0 就要能接收 steer、返回 receipt、在 Step 边界 claim；
+不允许长时间阻塞 `/api/action` 到 HTTP timeout 才算发送成功。
+
+1. **P0 loop 收口 + 输入契约**：TurnRunner 一 Turn 多 Step（无 synthetic 用户消息）；
+   stdio 与 /v1/chat 共路；inbox action 的 accept/receipt 与执行完成解耦；Step 边界 claim Steer；Queue 留 Turn 边界。
+   验收：list 后同 Turn 继续；运行中发第二条 → 第二 Step 前模型看到，发送立即有 receipt 不超时；
+   Turn 列表只加一条用户轮（不把 Step 或「继续上一目标」算新轮）。
 2. **P1 数据层**：turn_id/step_id 持久化；/v1/sessions 按 Turn 聚合；旧数据兼容；
    验收：一个 Turn 3 个 Step，UI 列表只有 1 个「轮次」，展开有 3 个 Step。
-3. **P2 UI**：Step 信息流 + live/durable 同构；移除类别桶；证轨首屏同样按 Step；
+3. **P2 UI 信息流**：Step 信息流 + live/durable 同构；移除类别桶；证轨首屏同样按 Step；
    验收：真实 weather 轮的 Step1 think/tool → Step2 think → final，顺序与 seq 一致。
-4. **P3 输入**：inbox action → Steer/Queue；pending 行、收据、Stop、reload 恢复；
-   验收：运行中发第二条 → 第二 Step 前被模型看到；Queue 等 Turn 结束；Stop 保留队列；不丢字。
+4. **P3 输入 UI**：pending 行、收据、Stop、Queue/Steer 标签、reload 恢复；
+   验收：pending 变正式时位置正确；Queue 等 Turn 结束；Stop 保留队列；不丢字。
 5. **P4 主题卡实链**：以上完成后重跑真实建卡验收。
 
 每个阶段有可失败的判据后才动下一阶段；不一次性重写全部 UI。
