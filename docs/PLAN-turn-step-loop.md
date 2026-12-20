@@ -1,0 +1,183 @@
+# Turn / Step 回路、信息流与输入框对齐 · 正式计划（待审查）
+
+状态：**待审查，未执行**。2026-12-20 17:13 已与 owner 对齐命名和默认投递口径（Turn=用户轮，Step=内循环步，默认 Steer）。
+参考：Claude Code [How the agent loop works](https://code.claude.com/docs/en/agent-sdk/agent-loop)、
+[Interactive mode](https://code.claude.com/docs/en/interactive-mode)；本机 DSH `dsh-agent-loop` / `dsh-client-ui-chat`。
+
+## 1. 已确认的语义
+
+```
+Turn  用户提交一条消息开始，到最终回答 / Stop / 错误结束
+  Step 1：一次模型请求 + 它的 content blocks + 它触发的工具执行与结果
+  Step 2：……
+  Step N：没有 tool_use 的模型请求 → 最终回答 → Turn 结束
+```
+
+- 一个 Turn 可以有多个 Step；一个 Step 可能有多个 tool_use/tool_result；
+- 工具结果属于发起它的 Step，是 `tool_result`，不是用户消息、不显示成用户气泡；
+- 模型在一个 Step 内返回的 blocks 按原文顺序（thinking / text / tool_use）；
+- 没有调用就没有那个块；不预设「思考过程 / 工具调用 / 记忆」三个固定区；
+- usage 按 Step/Attempt；retry 不另起一个 Step；
+- 当前说的「轮次」必须是 Turn，不是每次模型调用。
+
+## 2. 目前为什么还是错
+
+### 2.1 回路分叉（主题卡无法创建的直接现场）
+
+最新（17:02 左右）「你不会用吗? 建立完主题卡了吗?」的事件：
+
+```
+usage → think → attempt(planned calls: lodestone)
+→ tool/call(lodestone list) → tool/result(cards:[] + create_card hint)
+→ check/status(exec_ok) → verdict Met
+→ check answer.final failed: no natural-language answer
+→ assistant/reply 是回退的原始工具回执
+```
+
+- 只有一次 `assistant/usage`；`list` 后 **没有第二次模型 Step**；没有 `create_card`；
+- `tool/result` 是带新 hint 的；证明提示已生效，但 loop 没继续；
+- 不能把「创建主题卡」当作模型不听话就结案。
+
+代码有两条路：
+- stdio `send_message`（Cellrix 用的）在 action handler 里 `for` 循环 `run_cycle_gated`；
+- `/v1/chat` 用 `run_cycle_continued`。
+两套「何时继续 / 如何继续」不一致，必须收成一个 **Turn runner**。
+
+### 2.2 前端仍是「预设形状 + 晚投递输入」
+
+- 我们上一版只把三个 category 的先后顺序排平，但仍是分类集合；没有 Step 结构；
+- `live` 与 durable 的 Step 边界未统一（`TextMessageStart` 只是调用边界，不是真正的 Step 记录）；
+- `sending` 在整条 `/api/action` 期间为 true；排队要等整个 Turn 结束才发，等同 Queue-next-turn，不是 DSH Steer；
+- Anaphase 的 action handler 在整轮持有 agent 锁，忙时不能再收 Steer；
+- `/api/latest-trace` 只取 latest **period**；如果 Turn 跨多 period，过程与 usage 会只剩最后一段。
+
+## 3. 目标模型：一条回路，多个 Step
+
+### 3.1 身份与持久化（不混词）
+
+- `Turn`：用户轮身份。新增明确 `turn_id`；它不属于某个模型请求、不按重试改变。
+- `Step`：每次模型请求一个 `step_id`；Step index 从 1 递增；重试是 Step 内的 attempt。
+- `period_id` 现状是「一次 run_cycle 的持久化片段」，**不能再当用户轮**。
+  改造后 period-record 是 Step 记录（或兼容字段）；UI 的「轮次」按 turn_id 聚合，不等同 period 列表。
+- `conversation_id` 仍是经历根；不把 Turn id 混到 conversation id。
+- 事件命名：新增 Turn 边界与 Step 边界（例如 `turn/start..end` 属用户轮、`step/start..end` 属模型步）；
+  旧 `turn/start` 事件历史数据是 period 级，UI 读旧数据时标注 legacy step，不能把它当新 Turn。
+- 绝不把内部 `继续上一目标：... / 到目前为止的工具结果：...` 当作用户消息显示；它是 loop 内部续跑上下文。
+
+### 3.2 后端一个 TurnRunner（统一 stdio 与 HTTP）
+
+```
+run_turn(user_input):
+  create turn identity
+  emit turn/start + user message
+  loop:
+    step = run_step()             # one model request + its tool batch
+    emit step/start.. blocks.. tool calls/results .. step/end
+    if this step made no tool call: break
+    claim next-step steers (if any) → append as user input for next Step
+  emit turn/end; record conversation once
+```
+
+- stdio send_message 与 /v1/chat 都必须走这个 runner；删除/收编 stdio 里单独的 `run_cycle_gated` 循环策略。
+- 不再用「重新 run_cycle、合成继续提示词」代替 Step 续跑；上一 Step 的 tool results + 原始用户目标进入下一 Step 的 context。
+- Turn 内所有 Step 共享同一个 turn_id；一轮结束只在无 tool call 的 Step（或 Stop/错误）之后发生。
+- 不允许：`list` 后无下一模型请求 → answer.final 失败 → 原始回执当回答。
+  若模型没有从工具结果继续，必须有具名错误/重试策略，不能静默结束。
+
+### 3.3 工具与记忆的位置
+
+- `tool_use/tool_result` 就在发起它的 Step 内；
+- `context/inject` (memory retrieval) 放在它实际发生的位置（通常在第一步之前），不单独成为固定 section；
+- `verdict/check/status` 等内部审计默认不进入主对话，留在证轨；
+- usage：每个 Step/attempt 记账；汇总到 Turn/Turn 结果，不另外制造「usage 分类」。
+
+## 4. 信息流展示
+
+### 4.1 主对话结构
+
+```
+[用户消息]  （右气泡）
+
+Turn
+  Step 1   [thinking if any] [text if any] [tool_use … → tool_result]
+  Step 2   [thinking if any] [text if any] [tool_use … → tool_result]
+  Step 3   [thinking if any] [text if any]      ← final answer（Markdown 正常显示）
+  ─ usage: 3 steps / model / tokens（可折叠）
+```
+
+- Step 是真实的循环单位，不按类型聚合；
+- 所有 blocks 保留原始顺序，中间 text 不吞（若模型在 tool_use 前说了一句话，它就在那里）；
+- 工具调用与结果嵌套在它所属 Step 的 tool_use 下；点击才展开参数/结果；不把 tool_result 当 user bubble；
+- 没有 think/tool 的 Step 不显示空块；不能硬编码数量/固定阶段；
+- Step 标题有 `step index`、耗时/模型（可从 usage join，没有就省略，不伪造）；
+- 已完成 Turn 可整体折叠；展开仍是 Step 列表，不能按类型分组。最后一个答复永远可见；
+  （默认折叠策略待 owner 最后确认：推荐完成后折叠过程、保留最终回答。）
+- live 流与 durable 用同一结构：当前 Step 先出现，thinking/text 增量填充，工具执行后补 result，
+  进入下一 Step 时新建 Step 块；定稿时只把同一 step 的 live 内容替换为 durable 记录，不能重排。
+
+### 4.2 证轨
+
+- 证轨作为深层诊断面板保留 memory edges / assembly / raw JSON；
+- 顶层也以同样的 Step 顺序开始，不能回退成「思考过程/工具调用/记忆」三个固定 sections。
+- 如果要做独立 transcript viewer，它也是同一节点流的另一种粒度，不另造事实。
+
+## 5. 输入框与 loop
+
+已确认默认：**运行中提交 = Steer（下一 Step 生效）**；另提供 **Queue next turn**；Stop 保留队列。
+
+### 5.1 模型
+
+- `send_message` 类 action 的语义要拆：
+  - Turn 空闲 → 启动新 Turn；
+  - Turn 运行 → 默认写入 Step inbox（下一 Step），显式 `next_turn` 写 Turn inbox；
+  - 成功入队就返回 receipt（消息 id、投递位置），不要在整轮期间阻塞调用线程。
+- TurnRunner 在 Step 边界 claim next-step 输入：上一次 Step 的 tool batch 完成 → 下一模型请求的 context 里看到这条用户消息；
+- 同一 Step 内多个 tool calls 仍按批次完成，再投递 steer。
+- Queue(next turn) 在 Turn 边界 claim。
+- Stop：中止当前 Step/当前工具（尽量保留已流出的文本与本 Turn 的事实），已经排队的内容保留并继续按规则投递；
+- 每个 Turn 最多只有一个 active model step；不能并发跑两个 Turn 修改同一 agent context。
+
+### 5.2 UI
+
+- 输入框在 Turn 运行中保持可编辑；不发 disabled；发送/Stop 是同一个 slot 的可切换态（空 draft 显示 Stop，有 draft 或 idle 显示 Send）；
+- 提交后先在界面显示 **pending 行（灰）**，承认 receipt 成为 inbox/steer 项；
+- 真正被 Step claim 时才成为该 Step 的真实 user message（进入信息流）；未投递不伪装成已发送；
+- Queue next turn 与 Steer next step 明确标签，不靠 Enter 猜；
+- 快捷键：默认 Ctrl+Enter（此前已定）——运行中用它发送就是 Steer；另提供明确 Queue；Esc/Stop 取消。
+- 现有 `sendQueue` 是整轮之后排队，不符合 Steer；要被 inbox+steer 取代。
+- 断线/reload：pending 来自 durable inbox，不靠浏览器 localStorage；重连能看到队列与位置。
+
+## 6. 主题卡创建的验收（与 loop 修复绑定）
+
+- 用户提出建卡后，同一个 Turn 内：
+  Step1 `list` → tool_result 空；
+  Step2 必须收到结果和 hint，调用 `create_card`/`add_lode`；
+  tool_result 成功 → Step3 `read depth=lodes` 验读 → 最终文字回复；
+- 界面按 Step 显示这些调用；只有 `create_card` 真实成功 + `read` 可见，才算已建立；
+- `data/lodestone/themes/*.md` 实际存在；Cellrix 主题卡树可读；
+- 不允许「工具已执行但未生成自然语言答复，以下是原始回执」被当作正常回答；
+- 若模型真的不调用工具：消息必须清楚说未建（上述现象说明 loop 没继续，先修 loop，不靠加提示词掩盖）。
+- `create_card` alias / hint 保留；但它们是辅助，不是根因修复。
+
+## 7. 迁移与兼容
+
+- 旧 events：当前 `turn/start`/`turn/end` rows 是 per-run_cycle 的旧形状；读旧数据时明确 legacy；
+- 保留旧 session 文件可读性；新 Turn id/Step id 是加法，不修改旧文件；
+- 旧 localStorage `processByAnchor` 清除/降级：不得用旧分类结构污染新 Step 流；
+- `/api/latest-trace` 的「latest period」语义要改：Turn 跨 Step 后必须取全 Turn；一次取一个 Turn 的 steps；
+- panel/session list 的「轮次」从 period 改为 Turn 聚合；`/v1/sessions` 现有 API 不直接删，加聚合层；
+- 这是较大改动，先改 loop 与数据层，再换 UI；不同时大改所有面板。
+
+## 8. 阶段与验收（待你审）
+
+1. **P0 loop 收口**：TurnRunner + 一 Turn 多 Step；stdio 与 /v1/chat 共路；
+   验收：lodestone list 后同 Turn 继续 create_card→read→answer；不再 fallback；Step 边界事件可见。
+2. **P1 数据层**：turn_id/step_id 持久化；/v1/sessions 按 Turn 聚合；旧数据兼容；
+   验收：一个 Turn 3 个 Step，UI 列表只有 1 个「轮次」，展开有 3 个 Step。
+3. **P2 UI**：Step 信息流 + live/durable 同构；移除类别桶；证轨首屏同样按 Step；
+   验收：真实 weather 轮的 Step1 think/tool → Step2 think → final，顺序与 seq 一致。
+4. **P3 输入**：inbox action → Steer/Queue；pending 行、收据、Stop、reload 恢复；
+   验收：运行中发第二条 → 第二 Step 前被模型看到；Queue 等 Turn 结束；Stop 保留队列；不丢字。
+5. **P4 主题卡实链**：以上完成后重跑真实建卡验收。
+
+每个阶段有可失败的判据后才动下一阶段；不一次性重写全部 UI。
