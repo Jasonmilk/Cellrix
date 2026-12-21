@@ -170,7 +170,7 @@ impl<'a> Widget for InputBoxWidget<'a> {
                 has_unmodelled_reasoning: entry
                     .blocks
                     .iter()
-                    .any(|b| matches!(b, crate::blocks::Block::Reasoning(_))),
+                    .any(|b| matches!(b, crate::blocks::Block::Reasoning(_) | crate::blocks::Block::Proof(_))),
             });
             let who_style = match entry.who {
                 crate::app::state::ChatWho::Driver => self.ctx.theme.style_reasoning(),
@@ -220,6 +220,7 @@ impl<'a> Widget for InputBoxWidget<'a> {
                     crate::blocks::Block::Reasoning(t) => format!("think({}):{}", t.chars().count(), t.chars().take(24).collect::<String>()),
                     crate::blocks::Block::Text(t) => format!("text({}):{}", t.chars().count(), t.chars().take(24).collect::<String>()),
                     crate::blocks::Block::Tool { name, .. } => format!("tool({name})"),
+                    crate::blocks::Block::Proof(t) => format!("proof({})", t.chars().count()),
                 }).collect();
                 eprintln!("[blocks] who={:?} n={} {kinds:?}", entry.who, self.chat.history.len());
             }
@@ -236,6 +237,19 @@ impl<'a> Widget for InputBoxWidget<'a> {
                             lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(l, dim)));
                         }
                         let _ = lines_before;
+                    }
+                    crate::blocks::Block::Proof(t) => {
+                        let summary = t.lines().find(|l| !l.trim().is_empty()).unwrap_or("L2 derivation").trim();
+                        let cap = area.width.saturating_sub(20) as usize;
+                        let shown: String = summary.chars().take(cap.max(1)).collect();
+                        if !self.chat.thinking_expanded {
+                            lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(
+                                format!("  │ Proof {shown}{}  [alt+t 展开]", if summary.chars().count() > cap.max(1) { "…" } else { "" }), dim)));
+                        } else {
+                            for l in t.lines() {
+                                lines.push(ratatui::text::Line::from(ratatui::text::Span::styled(format!("  │ {l}"), dim)));
+                            }
+                        }
                     }
                     crate::blocks::Block::Tool { name, ok, ms } => {
                         let mark = if *ok { "✓" } else { "✗" };

@@ -17,6 +17,8 @@ pub enum Block {
     Reasoning(String),
     /// 一次工具调用及其结果。
     Tool { name: String, ok: bool, ms: u64 },
+    /// 来自 verifier 工具的 L2 derivation chain；不是模型正文，默认折叠。
+    Proof(String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -55,6 +57,11 @@ impl Blocks {
         self.0.push(Block::Tool { name: name.to_string(), ok, ms });
     }
 
+    pub fn push_proof(&mut self, text: &str) {
+        let t = text.trim();
+        if !t.is_empty() { self.0.push(Block::Proof(t.to_string())); }
+    }
+
     pub fn iter(&self) -> std::slice::Iter<'_, Block> { self.0.iter() }
     pub fn len(&self) -> usize { self.0.len() }
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
@@ -69,6 +76,7 @@ impl Blocks {
             Block::Text(t) => !t.is_empty(),
             Block::Reasoning(t) => !t.is_empty(),
             Block::Tool { .. } => true,
+            Block::Proof(t) => !t.is_empty(),
         })
     }
 
@@ -106,7 +114,7 @@ mod tests {
         b.push_text("案");
         assert_eq!(b.len(), 2, "相邻同类合并 ⇒ 两块");
         let kinds: Vec<&str> = b.iter().map(|x| match x {
-            Block::Text(_) => "text", Block::Reasoning(_) => "reasoning", Block::Tool { .. } => "tool",
+            Block::Text(_) => "text", Block::Reasoning(_) => "reasoning", Block::Tool { .. } => "tool", Block::Proof(_) => "proof",
         }).collect();
         assert_eq!(kinds, vec!["reasoning", "text"], "顺序必须与发生顺序一致");
         assert_eq!(b.text(), "答案");
@@ -121,9 +129,22 @@ mod tests {
         b.push_reasoning("nes-3.0");
         assert_eq!(b.len(), 2, "思考并成一块，正文一块");
         let kinds: Vec<&str> = b.iter().map(|x| match x {
-            Block::Text(_) => "text", Block::Reasoning(_) => "reasoning", Block::Tool { .. } => "tool",
+            Block::Text(_) => "text", Block::Reasoning(_) => "reasoning", Block::Tool { .. } => "tool", Block::Proof(_) => "proof",
         }).collect();
         assert_eq!(kinds, vec!["reasoning", "text"], "思考仍在正文之前");
+    }
+
+    #[test]
+    fn proof_blocks_are_not_model_text_and_survive_as_their_own_entry() {
+        let mut b = Blocks::default();
+        b.push_text("答案");
+        b.push_proof("1. c1 × -1\n⇒ target");
+        let kinds: Vec<&str> = b.iter().map(|x| match x {
+            Block::Text(_) => "text", Block::Reasoning(_) => "reasoning", Block::Tool { .. } => "tool", Block::Proof(_) => "proof",
+        }).collect();
+        assert_eq!(kinds, vec!["text", "proof"]);
+        assert_eq!(b.text(), "答案", "proof 不是模型正文");
+        assert!(b.has_content());
     }
 
     /// 判据二：**折叠摘要取最后一个思考块的末行**（不是首行、不是全文）。

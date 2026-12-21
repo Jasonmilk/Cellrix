@@ -1021,6 +1021,17 @@ fn zones_note(bp_hidden: &[&str]) -> Option<String> {
                             );
                         }
                         Some(AgentEvent::TextMessageContent { message_id, delta })
+                            if message_id.starts_with("l2-proof#") =>
+                        {
+                            reliability_dirty = true;
+                            crate::app::writers::ensure_helix_tail(&mut self.state);
+                            if let Some(last) = self.state.chat_history_mut().last_mut() {
+                                if last.who == crate::app::state::ChatWho::Helix {
+                                    last.blocks.push_proof(&delta);
+                                }
+                            }
+                        }
+                        Some(AgentEvent::TextMessageContent { message_id, delta })
                             if message_id == crate::stream_ids::MSG_SYSTEM =>
                         {
                             /* **系统提示进状态行**（2026-12-11）：桥连续不可达时上报；
