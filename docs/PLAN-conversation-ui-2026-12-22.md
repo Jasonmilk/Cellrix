@@ -100,12 +100,16 @@
 
 ### P0 · 先把交互说人话、能恢复
 
-1. **删掉“下一轮”**。忙时：主按钮为 `停止`；如果仍需排队，只放一个不抢眼的
-   `本轮结束后发送`（真的会排时才出现），不再用“下一轮”。
-2. **一个 composer 状态机**：空闲→发送；生成中→停止；内容为空且可重试→重试；
-   失败→重试发送；发送中→忙碌只读。不要同一按钮在忙时悄悄变 Steer。
+1. **删掉“下一轮”**。忙时主按钮为 `停止`；输入框里有内容时才出现次要动作
+   `本轮结束后发送`。最早一版不把 `steer_message` 暴露成默认行为；若保留“立即插话”，
+   必须单独用一个写清后果的动词入口，绝不与发送/排队共用一个按钮。
+2. **一个 composer 状态机**：空闲→发送；生成中→停止；空输入且可重试→重试；
+   失败→重试发送；发送中→忙碌只读。生成中按 Enter 不再静默变成 steer；按 `停止` 后
+   立即显示“正在停止…”（≤100ms），>10s 时显示当前步骤与已耗时。
 3. **失败要可见、可恢复**：
-   - 失败后保留草稿，在消息位置显示一条错误条（`发送失败：<code> <detail>`）；
+   - 就近显示 `role="alert"` 错误条，**人话原因 + 恢复动作在前**，例如
+     `发送失败：网络请求超时，草稿已保留 · 重试发送`；
+   - `code / detail / recoverable / raw payload` 放在后面的折叠诊断（可复制），不抢第一眼；
    - 提供 `重试发送`，不依赖再次手打；
    - 把 `/api/action` 的 `error/detail/recoverable` 原样记录在一个可见/可复制的诊断里；
    - 需要先复现一次，拿到具体 error 再定根因，不在没有证据时归因。
@@ -117,10 +121,15 @@
 
 ### P1 · Shell / 布局
 
-- `html,body` 铺满视口；`header` 全宽；顶部显示：当前对话标题、状态/运行中、主题。
-- header 下面才分两列：`sidebar 280px` 从顶到底、可收起；main 区透明；只在 main 里
-  center 760px 的对话列（composer 792px 可略宽）。删掉全局 `max-width:1320;margin:auto`。
-- 左栏贴左、贴顶；`经历`/`主题卡` 用同一套侧栏头；不要悬空。
+- **方案裁决（消除旧文案矛盾）**：采用“**全高左栏** + 主区局部 Header”，不做跨全宽的顶栏。
+  左栏从 `y=0` 到视口底，顶部是品牌 / 新建 / 折叠；右栏顶部 Header 只属于当前会话，
+  放当前会话标题、运行状态、主题。这样左栏在 0,0 与“贴顶到底”不冲突。
+- `html,body` 铺满视口；主区透明；删掉全局 `#app{max-width:1320;margin:0 auto}`。
+  只约束对话列：**自然语言正文约 680px（待实测 CPL/CJK 字距），代码块/表格/composer 可到
+  760–792px**；760 不再默认当所有内容的 measure。
+- 断点：`<1200px` 时“本轮详情”从并排改为覆盖式侧边 Sheet；`<840px` 时左栏收为抽屉、
+  主区单栏限宽；不靠 1440/1680 两个尺寸撑住全部布局。
+- 左栏贴左、贴顶；`经历`/`主题卡` 用同一套侧栏头；不要悬空；分组/最近/底部账户按参考壳组织。
 - 当前会话标题来自 session name/首条 prompt；不要只显示 brand。
 - 把旧的全局“工作过程·4项”从主会话移出（轨迹/调试以后再放）。
 
@@ -132,6 +141,12 @@
 Cellrix 用一个圆角卡片承载：textarea 自动长高 + 下方工具行（模型、上下文用量、发送/停止/重试）
 + 底部发送键区域。去掉独立“模型默认”漂浮行和旧 footer 提示；placeholder 即说明 Enter/Shift+Enter。
 模型下拉放在 composer 工具行（不再在顶栏/底栏两处）。
+- 所有图标按钮视觉可紧凑，但**实际热区必须按 Lumtact P-010 ≥44px**（不能用 24px 替换它）；
+  发送/停止/重试换态时同步换 `aria-label` / `title`，不要留旧名。
+- `#transcript` 预留 `scroll-padding-bottom` ≥ composer 高；composer 自动长高时同步避让，
+  键盘焦点不能落进吸底 composer 后面（WCAG 2.2 SC 2.4.11 / N-021）。
+- 流式输出只在用户**本来就在底部附近**时跟随；用户向上回看时停止吸底，在 composer 上方
+  显示 `回到最新 ↓`（生成中可写 `正在生成 · 回到底部 ↓`）。
 
 ### P3 · 语义样式（哪些是链接、标签、#标签、代码、高亮）
 
@@ -141,6 +156,7 @@ Cellrix 用一个圆角卡片承载：textarea 自动长高 + 下方工具行（
 | **标签/chip** | `L2`、`Citable`、`Crystal`、`v1/s1`、`green candidate`、`budget-dropped` | 小号 flat chip，细边/浅底，非交互则 cursor default | 导航、主题归类 |
 | **#标签（深底色）** | `#热力学`、`#L2`、主题卡分类、记忆主题 | 深底色的 hashtag chip；**可点击进主题/过滤**；和状态 chip 不同形 | 状态/验证标记 |
 | **行内代码** | `c1`、`target`、`verify_derivation`、formula、slot id | mono + code-bg，无 hover 当链接 | URL / 主题 |
+| **可点击 Claim/引用锚点** | 能跳转到 claim card / 轮次的 `c1`、`来源` | `<button>/<a>` 语义；mono 文本 + 链接下划线/小箭头（如 `c1 ↗`）；可聚焦 | 与普通 inline code 长得一样却可点 |
 | **高亮** | 搜索命中、当前引用目标、定位节点 | 背景 tint 或 2px 地标；限时/可取消 | 用来表示“重要”一般强调 |
 | **状态** | success/warn/danger、running、failed | 语义色 fg/bg 成对 + icon/text，不只靠色 | 装饰性用色 |
 | **普通强调** | 粗体、标题 | typography tier | 不借用链接蓝/element 色 |
@@ -148,14 +164,25 @@ Cellrix 用一个圆角卡片承载：textarea 自动长高 + 下方工具行（
 原则：**accent 只给交互/焦点；静态标签不抢正文**；颜色不承担唯一语义；所有可点击对象
 必须有 hover/focus 和键盘可达；标签 vs #标签用背景深度与形状区分，不能只靠颜色。
 
+db-agent 已把这一层落为候选 `--wb-*` 语义 token（见
+[conversation-workbench-semantics.md](/Users/jason/Developer/Jasonmilk/lumtract/web-viewer/public/docs/engineering-guide/tokens/conversation-workbench-semantics.md)
+与 `workbench-tokens.test.ts`）：`--wb-link* / --wb-tag-* / --wb-hashtag-* / --wb-code-* /
+--wb-highlight-* / --wb-status-*` 等。Cellrix 迁移时**不再用旧 `--blue` / `--selected` / `--dim`
+当角色**；状态机 / 标签四型仍按 IX-07，静态 tag 无 hover/手型。`0.5px/1px` 线宽与 D-003
+的冲突仍未决，不能写成已合规。
+
 ### P4 · 把“记忆”放回过程
 
 - 不再用大标题 `上下文注入` 统摄 claims/memory。
-- `过程` 摘要：`执行 N 次思考，输出 N 段文字，调用 N 次工具，检索记忆 K/M 条，记录 N 条`。
+- `过程` 摘要按真实计数动态生成：`执行 N 次思考，输出 N 段文字，调用 N 次工具，
+  检索记忆 K/M 条`，为 0 的子句省略；不用含糊的“记录 N 条”，系统备注/用户插话按实际语义命名。
 - 展开过程里有扁平的 `记忆检索` 行（DSH 24px 行），打开即显示紧凑记忆片段；
   点击一条记忆可以在原位看它，不必跳到 `本轮详情`。
+- 同时区分 **K 条实际注入** 与 **M−K 条因 budget-dropped 未注入**；默认先摆 K 条，
+  裁掉的放次级折叠行，不拿总数糊在一起。每行有来源/时间/匹配摘要和可用的下钻动作。
 - `本轮详情` 只做技术证据：上下文 manifest、完整 trace JSON、L2 claim cards；不承担
-  日常查看记忆的唯一入口。
+  日常查看记忆的唯一入口。作为上下文检查器，标题必须写明 `本轮详情 · Turn <id>`；
+  切换轮次时同步目标，宽屏不遮暗主区，窄屏可用 Sheet；关闭/Esc 归还焦点。
 - **真正的轨迹**（完整时间线）单独以后做，本轮不设计、不实现。
 
 ## 3. 本轮不做
@@ -167,12 +194,20 @@ Cellrix 用一个圆角卡片承载：textarea 自动长高 + 下方工具行（
 
 ## 4. 验收
 
-- 1440/1680 宽：侧栏 x=0、贴顶到视口底，header 全宽；chat 列 760 居中（计算过 bounding rect）。
-- 只有 brand 的顶栏消失；显示当前会话标题与运行状态。
+- 1440/1680 宽：左栏在 x=0、y=0..视口底；主区局部 Header 显示当前会话标题/运行状态；
+  对话列正文与代码/composer 宽度按上述 measure 规则居中（计算过 bounding rect）。
+- 在 `<1200px` 与 `<840px` 两档验证：右侧详情不挤正文、左栏折叠成抽屉、无横向溢出。
 - “下一轮”字不再出现在 DOM；忙时显示停止，可排队意图写清楚。
 - 发送失败：错误条 + 重试按钮；原草稿可恢复；`/api/action` 的 error 可追踪。
 - 无重试后端的限制写明，不出现假的“重新生成已替换”。
-- 过程展开有记忆行与紧凑片段；不依赖打开“本轮详情”。
+- 停止后 ≤100ms 进入“正在停止…”；>10s 的过程显示当前步骤/已耗时；不静默卡住。
+- 键盘焦点不被吸底 composer 遮住（`scroll-padding-bottom` 实测）；图标按钮实际热区 ≥44px；
+  主按钮换态时 `aria-label` 同步。
+- 流式输出只在底部附近自动跟随；向上阅读会停，`回到最新 ↓` 可见且可点。
+- 过程展开有记忆行与紧凑片段；K 条实际注入与 M−K 条 budget-dropped 分开显示；不依赖
+  打开“本轮详情”。
+- a11y 验收：`#messages` 保持 `role="log"` + `aria-live="polite"`；只有错误块是 `role="alert"`；
+  没有 `aria-live="assertive"` 的流；本轮详情/Esc 焦点归还；表格/链接/标签可键盘到达。
 - 语义样例页/截图：link、chip、hashtag、inline code、highlight、status 能一眼区分。
 - cellrix tests + 真实 headless screenshot 两套；只读验证不碰用户窗口。
 
@@ -180,3 +215,44 @@ Cellrix 用一个圆角卡片承载：textarea 自动长高 + 下方工具行（
 
 见 [db-agent Lumtact 对话工作台令牌 brief](handoff/db-agent-lumtact-conversation-tokens.md)。
 db-agent 只产 Lumtact 的语义 token/规范；不改 Cellrix 布局代码、不叫“重设计品牌”。
+本轮先消费已回的候选 `--wb-*` 语义层；不重起一套。
+
+## 6. Gemini 意见裁决（2026-12-22 03:30，人类补充）
+
+### 直接接受（已改入上面 P0–P4 / §4）
+
+- Header/侧栏矛盾：选**全高左栏 + 主区局部 Header**，左栏从 y=0 到视口底。
+- 阅读列与富媒体分离：正文约 680 / 代码表格 composer 760–792，并补 1200 / 840 断点。
+- `steer` / queue / stop 不能共用按钮；错误信息**人话在前、诊断码折叠在后**。
+- Composer 图标热区、`aria-label` 同步、`scroll-padding-bottom`、焦点不被吸底遮挡。
+- 记忆要区分 K 注入 vs M−K dropped；`本轮详情` 以 Turn id 为标题并随选择同步。
+- 增补“可点击 claim/引用锚点”的视觉区别；流式防抢滚动 + 回到最新；>10s 过程进度 +
+  停止即时反馈；`role=alert` 只给错误、流仍 `role=log`（原本已有，需验证不被重渲染污染）。
+- “记录 N 条”语义模糊：按真实事件类型命名（系统备注/用户插话），不假装是写记忆。
+- 标签 vs hashtag 用形状/前缀而非只靠颜色：静态 tag（小圆角矩形、span、无 hover）；
+  hashtag（# 前缀 + 胶囊/深底、可点击时 button/a）。
+
+### 接受但要改写
+
+- **HIG / M3 / CHI / PAIR 不是“判据”**：Lumtact 禁止权威推导，这些只能是 `[ENG]` 平台惯例
+  参考。Apple HIG 不证“侧栏必须全高”，M3 断点也不是 `[PHYS]`；最终仍要回到 Cellrix 的
+  PURPOSE/约束。
+- **24px 不替代 44px**：WCAG 2.5.8 AA 最低 24×24 是外部底线，Lumtact `P-010` 是 44px 硬线；
+  Cellrix 统一按 `--hit-min:44px`。
+- **行宽 80/40 是 WCAG AAA 的阅读目标，不是 AA 硬门**；我们把它当 measure 实测目标，
+  不冒称合规。
+- `本轮详情` “非模态 Inspector”仅适用于宽屏；窄屏仍用 Sheet，且必须可 Esc、焦点归还。
+  “Inspector 应总随选择同步”采纳，但需定义当前轮与标题。
+- `aria-live`：`#messages` 已有 `role=log`；需要额外检查整棵 innerHTML 重写是否造成读屏
+  噪音；错误只局部 `role=alert`，不能把整个流设为 assertive。
+
+### 明确拒绝 / 不采用
+
+- **Liquid Glass、毛玻璃、常驻模糊/透明/发光、环境动画**——不论是否“好看”，增加 GPU
+  持续合成与视觉噪音，违背“闲置停、轻量”和用户红线。现有实色表面即可。
+- “把 0.5px/1px hairline 当合规”：它与 Lumtact D-003 的 ≥2px 冲突**未决**；本轮不把它
+  写成已合规，先颜色映射，宽度留待实机/例外裁决。
+- M3 Expressive 的“取消 Assist/Suggestion chip”、外部 10% accent 面积等不能直接升为硬门
+  （未测量、不是我们的约束）。
+- 不引入 Apple 的 Glass 材质或 HIG 的整套工具条组件；不添加元宝的 AI 生图/PPT 等入口。
+- 不把 24px、50–75 CPL 等外部数值当 `[PHYS]` 钻石；它们只是参考。
