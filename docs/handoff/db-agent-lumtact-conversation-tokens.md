@@ -7,6 +7,19 @@
 **语义 token 与 usage contract**。这一步只产 token/spec，不改 Cellrix 的布局实现，不改 DSH，
 不重做品牌、不换默认深浅、不把水蓝/微光/暗色审美写成公理。
 
+## 参考边界（2026-12-22 人类补充）
+
+- 先查 Lumtact 已覆盖的约束/指南；覆盖到的直接服从，**不要另抄一个**。
+- 仅在 Lumtact 没有覆盖的对话工作台域，才把 DSH Claude-style（结构/安静行/状态机）和
+  元宝 WebChat（全高左栏、整块 composer、人话过程摘要）作为参考案例。
+- 借鉴必须写 **来源 / 差异 / 缺口**；外部参考只可作 `[ENG]` 平台惯例证据，不能冒充
+  `[PHYS]` 钻石；**不得照搬它们的配色、字体、圆角/间距数值**，这些必须按 Lumtact 重新推导。
+- Lumtact 已有 `feedback-and-states.md §IX-07` 的标签四型（静态/可切换/动作跳转/可移除）。
+  本轮只补这些语义的**视觉角色/token**（link / chip / hashtag / inline code / highlight /
+  status）；不能改变四型的 HTML/ARIA 与点击边界，不能把静态标签做成可点击。
+- 现有覆盖必须先沿用：状态 `data-state` 单瞬时态、busy/error 持久语义、悬停四档、44px 热区、
+  focus 可见、reduced-motion、渐进披露、显著性预算。
+
 ## 先读（别凭记忆）
 
 - `/Users/jason/Developer/Jasonmilk/lumtract/VISION.md`
