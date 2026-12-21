@@ -14,12 +14,15 @@ cargo build --release --workspace
 cargo test --all-features                                                                      # 自证
 ```
 
-**面板（`serve`）**：`cellrix-cli serve ...` 的内嵌页面消费 Anaphase 快照，并在工作区与输入框之间提供
-**模型选择栏**（默认 / 自动 / 指定模型 / 偏好组）。选择经 CAP `set_model_preference` 保存，**下一个 Turn 生效**；
+**面板（`serve`）**：`cellrix-cli serve ...` 的内嵌页面是对话工作台（全高左栏 + 主区单栏 + 底部整块
+composer），只读消费 Anaphase 快照，模型选择位于 composer 工具行（默认 / 自动 / 指定模型 / 偏好组）。
+选择经 CAP `set_model_preference` 保存，**下一个 Turn 生效**；
 窗口剩余 = `context_window - 估算输入 - max_output_tokens 预留`，未知显示「窗口未知」。
 契约桥 `GET /api/llm-options` 只由 Cellrix 后端读 FlowModus `/api/contract`（纯文本模型 + routing_groups，
 能力未知保持 `null`）；**浏览器不直连 FlowModus，Cellrix 不持有供应商 key、不做网关、不计算额度**。
 细节正本：`docs/decisions/ADR-0051-model-selection-consumption.md`、`docs/PLAN-llm-usage-and-flowmodus-bridge.md`。
+对话工作台的方案、施工边界与交付记录：`docs/PLAN-conversation-ui-2026-12-22.md`、
+`docs/handoff/db-agent-conversation-ui-implementation.md`、`docs/reviews/db-agent-ui-result-2026-12-22.md`。
 
 整链启动（Tentacle → Tuck → Mind → FlowModus → Anaphase → Cellrix）不在本仓：用 `../anaphase-helix` 的
 `cargo run --bin up`（端口/探活由 `../anaphase-helix/ecosystem/chain.json` 声明；FlowModus 读面会随 `up` 拉起）。
@@ -36,6 +39,8 @@ cargo test --all-features                                                       
 | **现在做到哪 / 弃用了什么？** | `docs/PLAN.md` · `docs/GROWTH.md` · `docs/DEPRECATE.md` · `docs/PLAN-llm-usage-and-flowmodus-bridge.md` |
 | **决策（ADR）？** | `docs/decisions/`（含 `ADR-0051-model-selection-consumption.md`）；机器锁 `docs/adr-ecosystem.lock.json`，`node tools/adr_anchor.js --refresh` 重生成 |
 | **模型选择 / 窗口显示？** | `docs/decisions/ADR-0051-model-selection-consumption.md` · `../anaphase-helix/docs/decisions/ADR-0056-conversation-model-preference-and-pure-routing.md` · `../FlowModus/docs/engineering-manual/route-api-v1.md` |
+| **对话工作台 UI 怎么设计 / 验收？** | `docs/PLAN-conversation-ui-2026-12-22.md` · `docs/handoff/db-agent-conversation-ui-implementation.md` · `docs/reviews/db-agent-ui-result-2026-12-22.md` · 语义令牌（candidate）`../lumtract/web-viewer/public/docs/engineering-guide/tokens/conversation-workbench-semantics.md` |
+| **改内嵌页面 / 测试？** | `AGENTS.md`（页面约束与自证命令）· `cli/src/serve.rs`（`projection_note_tests` / `llm_options_tests`） |
 | **键位？** | `ui/src/keymap.rs`（`cargo test -p cellrix-ui --lib keymap`） |
 | **遇到怪事 / 跨仓状态？** | `../helix-mind/docs/helixECO/register/KNOWN_ISSUES.md` · `../helix-mind/docs/helixECO/ECOSYSTEM.md`（兄弟仓平铺） |
 | **行预算 / 坑登记？** | `../anaphase-helix/ci/pits.toml` · `../anaphase-helix/ci/baseline.toml` |

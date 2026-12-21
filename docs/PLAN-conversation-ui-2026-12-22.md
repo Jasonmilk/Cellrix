@@ -1,7 +1,9 @@
 # 对话工作台 UI 统筹 · 2026-12-22
 
-**状态：proposal，等人类确认后才改 UI。** 这一轮先把用户思路消化清楚；不碰 DSH 的
-“轨迹”功能，也不再拿“证轨”一词指上下文详情。
+**状态：人类已授权实现（2026-12-22）。** 方案裁决保留在本文；施工边界见
+[`handoff/db-agent-conversation-ui-implementation.md`](handoff/db-agent-conversation-ui-implementation.md)，
+交付/验证/风险记录见 [`reviews/db-agent-ui-result-2026-12-22.md`](reviews/db-agent-ui-result-2026-12-22.md)。
+不碰 DSH 的“轨迹”功能，也不再拿“证轨”一词指上下文详情。
 
 > **本体对齐（2026-12-22 人类纠正）**：**Lumtact（水之波光）是灵魂/设计理念本体**；
 > Lumtract 是推导、校验、审计的辅助工具。以下 `lumtract/...` 只是工具与规则所在的仓库路径，
@@ -191,14 +193,14 @@ db-agent 已把这一层落为候选 `--wb-*` 语义 token（见
 - 不做 DSH 的“轨迹” tab（用户截图里的那个），不把现有详情抽屉说成轨迹。
 - 不先搞 fork/rewind；不把“重试上一条”冒充真替换。
 - 不动 L2 语义/存储/claims。
-- 不在用户确认前改 UI 代码。
+- 不在未获人类授权时改 UI 代码（2026-12-22 已授权，见顶部状态）。
 
 ## 4. 验收
 
 - 1440/1680 宽：左栏在 x=0、y=0..视口底；主区局部 Header 显示当前会话标题/运行状态；
   对话列正文与代码/composer 宽度按上述 measure 规则居中（计算过 bounding rect）。
 - 在 `<1200px` 与 `<840px` 两档验证：右侧详情不挤正文、左栏折叠成抽屉、无横向溢出。
-- “下一轮”字不再出现在 DOM；忙时显示停止，可排队意图写清楚。
+- “下一轮”字不再出现在 DOM；生成中主按钮显示“发送中…”（后端无 stop，不伪造停止），可排队意图写清楚。
 - 发送失败：错误条 + 重试按钮；原草稿可恢复；`/api/action` 的 error 可追踪。
 - 无重试后端的限制写明，不出现假的“重新生成已替换”。
 - `停止/cancel`：当前后端未提供，验收不要求假按钮；记录为前置。>10s 的过程显示当前步骤/已耗时；不静默卡住。
@@ -215,7 +217,8 @@ db-agent 已把这一层落为候选 `--wb-*` 语义 token（见
 ## 5. 给 db-agent 的入口
 
 见 [db-agent Lumtact 对话工作台令牌 brief](handoff/db-agent-lumtact-conversation-tokens.md)。
-db-agent 只产 Lumtact 的语义 token/规范；不改 Cellrix 布局代码、不叫“重设计品牌”。
+最初 db-agent 只产 Lumtact 的语义 token/规范、不改 Cellrix 布局代码；2026-12-22 人类另授权 db-agent
+直接实现 Cellrix 对话工作台 UI（施工单见 [handoff/db-agent-conversation-ui-implementation.md](handoff/db-agent-conversation-ui-implementation.md)）。
 本轮先消费已回的候选 `--wb-*` 语义层；不重起一套。
 
 ## 6. Gemini 意见裁决（2026-12-22 03:30，人类补充）
