@@ -140,6 +140,7 @@ fn the_state_route_serves_the_same_rows_as_the_grid_and_nothing_else() {
     let page = get(port, "/");
     assert!(page.starts_with("HTTP/1.1 200"), "页面必须 200：{}", &page[..60.min(page.len())]);
     assert!(page.contains("<title>Cellrix</title>"), "页面要自报当前工作台身份");
+    assert!(page.contains("只读观察 + 动作桥"), "页面要自报只读观察与动作桥");
     /* P1–P4：旧的「半成品只读界面」已演进为对话工作台；输入框可编辑（不是 readonly）。 */
     assert!(
         page.contains("id=\"composer\"") && page.contains("id=\"messages\""),
