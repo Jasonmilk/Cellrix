@@ -550,6 +550,10 @@ details.uusage>summary::-webkit-details-marker{display:none}
 .umodel{color:var(--wb-ink-secondary);font-weight:500}
 .urows{padding:4px 0 8px}
 .urow{padding:3px 0;line-height:1.5}
+.retryRow{display:flex;justify-content:flex-start;margin:8px 0 2px}
+.retryLast{min-height:var(--hit-min);padding:0 12px;font-size:12px;line-height:18px;background:transparent;border:1px solid var(--wb-tag-border);border-radius:var(--radius-md);color:var(--wb-link);white-space:nowrap}
+.retryLast[data-state='hover']{background:var(--wb-row-hover);color:var(--wb-link-hover)}
+.retryLast:disabled{color:var(--wb-ink-disabled);border-color:var(--wb-border-hairline);background:transparent;opacity:.65}
 .senderror{max-width:var(--read-measure);margin:12px auto;padding:10px 12px;border:1px solid var(--wb-danger-border);border-radius:var(--radius-md);background:var(--wb-danger-bg);color:var(--wb-danger-fg);font-size:13px;line-height:1.55}
 .senderrorMain{display:flex;gap:8px;align-items:flex-start}
 .senderrorIcon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-top:2px;border:1px solid var(--wb-danger-border);border-radius:50%;color:var(--wb-danger-fg);font-size:11px;font-weight:700}
@@ -922,6 +926,7 @@ function sendErrorReason(err){ const code=String((err&&err.code)||''); const det
 function sendDiagPayload(err){ if(!err) return ''; const base=(err.raw&&typeof err.raw==='object')?err.raw:{ok:false,error:err.code||'send_failed',detail:err.detail||'',recoverable:!!err.recoverable}; return JSON.stringify(base,null,2); }
 function renderSendErrorHtml(){ if(!sendError) return ''; const reason=sendErrorReason(sendError); const raw=sendDiagPayload(sendError); return '<div class="senderror" role="alert"><div class="senderrorMain"><span class="senderrorIcon" aria-hidden="true">!</span><div><strong>发送失败：'+esc(reason)+'</strong><div class="senderrorHint">草稿已保留 · <button type="button" class="inlineAction" data-retry-send>重试发送</button></div></div></div><details class="errdiag"><summary>诊断信息（code / detail / recoverable / raw）</summary><pre class="errraw">'+esc('code: '+sendError.code+'\ndetail: '+(sendError.detail||'')+'\nrecoverable: '+String(!!sendError.recoverable)+'\n\n'+raw)+'</pre><div class="errdiagActions"><button type="button" class="inlineAction" data-copy-diag>复制诊断</button></div></details></div>'; }
 function bindSendErrorUi(){ const rb=document.querySelector('[data-retry-send]'); if(rb) rb.onclick=e=>{ e.preventDefault(); retryFailedSend(); }; const cb=document.querySelector('[data-copy-diag]'); if(cb) cb.onclick=e=>{ e.preventDefault(); copySendDiag(); }; }
+function bindRetryLastUi(){ const rb=document.querySelector('[data-retry-last]'); if(rb) rb.onclick=e=>{ e.preventDefault(); retryLastTurn(); }; }
 function copySendDiag(){ if(!sendError) return; const txt='code: '+sendError.code+'\ndetail: '+(sendError.detail||'')+'\nrecoverable: '+String(!!sendError.recoverable)+'\nraw: '+sendDiagPayload(sendError); const done=()=>{ const cb=document.querySelector('[data-copy-diag]'); if(cb) cb.textContent='已复制'; if($('note')) $('note').textContent='诊断信息已复制'; }; const fallback=()=>{ try{ const ta=document.createElement('textarea'); ta.value=txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); done(); }catch(e){ if($('note')) $('note').textContent='复制失败，请展开诊断信息手动复制'; } }; if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done).catch(fallback); else fallback(); }
 function nearBottom(t){ return t.scrollHeight - t.scrollTop - t.clientHeight < 140; }
 function updateJumpLatest(){
@@ -929,11 +934,26 @@ function updateJumpLatest(){
  const away=t.scrollHeight - t.scrollTop - t.clientHeight > 140; b.hidden=!away;
  if(away) b.textContent=(sending||live)?'正在生成 · 回到底部 ↓':'回到最新 ↓';
 }
+function lastSettledPair(v){
+ const items=(v&&v.messages&&v.messages.items)||[]; if(items.length<2) return null;
+ const answer=items[items.length-1], prev=items[items.length-2];
+ if(!answer||answer.role!=='helix'||!prev||prev.role!=='driver') return null;
+ const prompt=String(prev.text||'').trim(); if(!prompt) return null;
+ return {prompt:prompt, answer:answer};
+}
+function retryLastHtml(v){
+ const pair=lastSettledPair(v); if(!pair) return '';
+ const blocked=sending||sendQueue.length>0; const why=blocked?(sending?'当前正在发送，请等本轮结束后再用':'还有排队消息，请等队列发送完再用'):'';
+ const label='重试上一条：把上一条提问作为新一轮重新发送，旧回答保留'+(why?'（'+why+'）':'');
+ return '<div class="retryRow"><button type="button" class="retryLast" data-retry-last'+(blocked?' disabled':'')+' aria-label="'+esc(label)+'" title="'+esc(label)+'">重试上一条</button></div>';
+}
+function retryLastTurn(){ if(sending||sendQueue.length>0) return; const pair=lastSettledPair(lastState); if(!pair) return; runSend(pair.prompt); }
 function renderMessages(v){
  const items=(v.messages&&v.messages.items)||[]; let h='';
- for(const it of items){
-  const cls=it.role==='driver'?' user':''; const who=it.role==='driver'?'你':it.role==='helix'?'Helix':(it.role||'消息'); const p=processByAnchor[mkey(it)];
-  h+='<div class="msg'+cls+'"><div class="who">'+esc(who)+'</div>'+(it.role==='helix'?turnProcessHtml(p)+'<div class="md final-answer" data-phase="final_answer">'+md(it.text||'')+'</div>'+usageHtml(p) : esc(it.text||''))+'</div>';
+ for(let i=0;i<items.length;i++){
+  const it=items[i]; const cls=it.role==='driver'?' user':''; const who=it.role==='driver'?'你':it.role==='helix'?'Helix':(it.role||'消息'); const p=processByAnchor[mkey(it)];
+  const lastHelix=(i===items.length-1&&it.role==='helix');
+  h+='<div class="msg'+cls+'"><div class="who">'+esc(who)+'</div>'+(it.role==='helix'?turnProcessHtml(p)+'<div class="md final-answer" data-phase="final_answer">'+md(it.text||'')+'</div>'+usageHtml(p)+(lastHelix?retryLastHtml(v):'') : esc(it.text||''))+'</div>';
  }
  if(localEcho){ h+='<div class="msg user"><div class="who">你 · 发送中…</div>'+esc(localEcho)+'</div>'; }
  if(sendError) h+=renderSendErrorHtml();
@@ -941,7 +961,7 @@ function renderMessages(v){
  if(v.messages&&v.messages.unprojected) h+='<div class="hintline">对话记录尚未投影到快照；以上可能不完整。</div>';
  const t=$('transcript'); const first=!t.dataset.rendered; const keep=first||nearBottom(t); const prevTop=t.scrollTop;
  $('messages').innerHTML=h;
- bindSendErrorUi();
+ bindSendErrorUi(); bindRetryLastUi();
  if(keep){ t.scrollTop=t.scrollHeight; } else { t.scrollTop=prevTop; }
  t.dataset.rendered='1'; updateJumpLatest();
 }
@@ -1103,7 +1123,7 @@ async function runSend(text){
   sending=false; sendStartedAt=0; refreshWorking();
   if(failed){ if($('inp') && !$('inp').value.trim()){ $('inp').value=text; autoGrow(); } renderComposer(); if(lastState) renderMessages(lastState); renderLive(); if(sendQueue.length) $('note').textContent='发送失败；已排队 '+sendQueue.length+' 条尚未发送'; return; }
   const next=sendQueue.shift(); if(next){ await runSend(next); return; }
-  renderComposer(); if(lastState) renderStatus(lastState); updateJumpLatest();
+  renderComposer(); if(lastState) renderStatus(lastState); if(lastState) renderMessages(lastState); updateJumpLatest();
   if(live){ const pending=live; setTimeout(()=>{ if(live===pending){ live=null; renderLive(); } },6000); }
  }
 }
@@ -1909,6 +1929,51 @@ mod projection_note_tests {
         assert!(
             !p.contains("停止") && !p.contains("cancel_turn"),
             "no fake stop/cancel UI without backend action"
+        );
+    }
+
+    #[test]
+    fn p1_retry_last_is_single_new_turn_with_busy_guard_contract() {
+        let p = super::page(1000, "ctrl-enter");
+        assert!(
+            p.contains("function lastSettledPair(v)")
+                && p.contains("answer.role!=='helix'")
+                && p.contains("prev.role!=='driver'")
+                && p.contains("String(prev.text||'').trim()"),
+            "only a settled Helix answer with non-empty preceding driver prompt qualifies"
+        );
+        assert!(
+            p.contains("i===items.length-1&&it.role==='helix'")
+                && p.contains("lastHelix?retryLastHtml(v):''"),
+            "retry action attaches only to the last settled Helix reply"
+        );
+        assert!(
+            p.contains("class=\"retryLast\" data-retry-last")
+                && p.contains("重试上一条")
+                && p.contains("把上一条提问作为新一轮重新发送，旧回答保留")
+                && p.contains("type=\"button\""),
+            "native secondary button names its new-turn, keep-old-reply semantics"
+        );
+        assert!(
+            p.contains("const blocked=sending||sendQueue.length>0")
+                && p.contains("data-retry-last'+(blocked?' disabled':'')")
+                && p.contains("function retryLastTurn(){ if(sending||sendQueue.length>0) return;"),
+            "busy/queued state disables retry and handler refuses to bypass the queue"
+        );
+        assert!(
+            p.contains("runSend(pair.prompt);")
+                && !p.contains("retryLastTurn(){ if(sending||sendQueue.length>0) return; const pair=lastSettledPair(lastState); if(!pair) return; delete"),
+            "retry reuses send_message as a new turn and never deletes/replaces old replies"
+        );
+        assert!(
+            p.contains(".retryLast{min-height:var(--hit-min)")
+                && p.contains(".retryLast[data-state='hover']")
+                && !p.contains(":hover"),
+            "retry target keeps 44px hit height and state-hook hover contract"
+        );
+        assert!(
+            p.contains("if(lastState) renderMessages(lastState); updateJumpLatest();"),
+            "completed send re-renders so retry re-enables after busy state clears"
         );
     }
 
