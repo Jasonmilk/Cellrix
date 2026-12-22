@@ -1,0 +1,9 @@
+INIT {"count":1,"text":"重试上一条","aria":"重试上一条：把上一条提问作为新一轮重新发送，旧回答保留","title":"重试上一条：把上一条提问作为新一轮重新发送，旧回答保留","tag":"BUTTON","type":"button","disabled":false,"inLast":true,"h":44,"w":86,"msgCount":4,"oldReply":true}
+BUSY {"bodies":[{"action_id":"send_message","parameters":{"message":"再补充一下熵与信息的关系。"}}],"log":["send_message"],"btnDisabled":true,"aria":"重试上一条：把上一条提问作为新一轮重新发送，旧回答保留（当前正在发送，请等本轮结束后再用）","msgCount":5,"hasOldReply":true,"hasOldDriver":true,"inp":"","sendDisabled":true}
+BUSY_GUARD {"bodies":1,"log":1}
+DONE {"msgCount":6,"retryCount":1,"retryInLast":true,"actions":["send_message"],"bodies":[{"action_id":"send_message","parameters":{"message":"再补充一下熵与信息的关系。"}}],"hasOldReply":true,"hasNewReply":true,"firstReplyStill":true,"lastMsg":"已收到：再补充一下熵与信息的关系。\n\n重试上一条"}
+NEG no_prompt_after_answer 0
+NEG empty_driver 0
+NEG only_helix 0
+NEG no_pair_order 0
+EXCEPTIONS []

@@ -1,0 +1,37 @@
+    Finished `release` profile [optimized] target(s) in 1.19s
+     Running `/Users/jason/Developer/Jasonmilk/lumtract/target/release/lumtract-dag`
+🚀 Starting DAG Generation...
+📁 Docs root: "/Users/jason/Developer/Jasonmilk/lumtract/web-viewer/public/docs"
+🔍 Scanning: "ADR-0000-governance-boundary.md"
+🔍 Scanning: "ADR-0001-navigation-constraints.md"
+🔍 Scanning: "ADR-0002-revise-navigation-constraints.md"
+🔍 Scanning: "ADR-0003-hardness-source-consistency.md"
+🔍 Scanning: "ADR-0004-new-primitive-grading-platform-binding.md"
+🔍 Scanning: "ADR-0005-purpose-override-path.md"
+🔍 Scanning: "ADR-0006-luminous-semantics-constraint.md"
+🔍 Scanning: "ADR-0007-platform-enforced-boundary.md"
+🔍 Scanning: "ADR-0008-luminous-constraint-scope.md"
+🔍 Scanning: "ADR-0009-response-transition-wcag-and-states.md"
+🔍 Scanning: "archive.md"
+🔍 Scanning: "constraints-navigation.md"
+🔍 Scanning: "constraints.md"
+🔍 Scanning: "derivation.md"
+🔍 Scanning: "feedback-and-states.md"
+🔍 Scanning: "navigation-baseline.md"
+🔍 Scanning: "timing-constraints.md"
+🔍 Scanning: "hierarchy-and-layers.md"
+🔍 Scanning: "sizing.md"
+🔍 Scanning: "typography-grid.md"
+🔍 Scanning: "state-management.md"
+🔍 Scanning: "color-gene.md"
+🔍 Scanning: "conversation-workbench-semantics.md"
+🔍 Scanning: "button-usage.md"
+🔍 Scanning: "navigation.md"
+🔍 Scanning: "philosophy.md"
+🔍 Scanning: "research-notes-navigation-constraints.md"
+🔍 Scanning: "system-summary.md"
+🔍 Scanning: "index.md"
+🔍 Scanning: "water-gleam-v10.0.0-alpha.md"
+📊 Total files scanned: 30
+📊 Nodes generated: 30
+✅ Manifest generated: ../web-viewer/public/dag-manifest.json

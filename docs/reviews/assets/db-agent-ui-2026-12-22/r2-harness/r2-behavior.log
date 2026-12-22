@@ -1,0 +1,56 @@
+A1_OK_FALSE {"code":"send_failed","detail":"fixture failure","recoverable":true,"inp":"失败草稿A","alertCount":1,"errorText":"!\n发送失败：消息没送达 Helix（发送失败）\n草稿已保留 ·\n重试发送\n诊断信息（code / detail / recoverable / raw）","diag":"code: send_failed\ndetail: fixture failure\nrecoverable: true\n\n{\n  \"ok\": false,\n  \"error\": \"send_failed\",\n  \"detail\": \"fixture failure\",\n  \"recoverable\": true\n}","bodies":[{"action_id":"send_message","parameters":{"message":"失败草稿A"}}],"log":["send_message"],"retryBtn":true}
+PASS ok:false maps to send_failed 
+PASS ok:false preserves draft 
+PASS ok:false shows one role=alert with kept-draft hint 
+PASS ok:false diagnosis carries code/recoverable 
+PASS ok:false send body carries message 
+A1_RETRY_FAIL {"inp":"失败草稿A","code":"send_failed","bodies":["失败草稿A","失败草稿A"]}
+PASS failed retry keeps matching draft text 
+A1_RETRY_OK {"inp":"","msgs":6,"log":["send_message","send_message","send_message"],"hasNew":true}
+PASS retry after ok:false succeeds with same prompt 
+A2_NETWORK {"code":"network_error","detail":"TypeError: Failed to fetch","inp":"网络失败草稿B","errorText":"!\n发送失败：连接不上 Cellrix 服务（网络请求失败）\n草稿已保留 ·\n重试发送\n诊断信息（code / detail / recoverable / raw）","diag":"code: network_error\ndetail: TypeError: Failed to fetch\nrecoverable: true\n\n{\n  \"ok\": false,\n  \"error\": \"network_error\",\n  \"detail\": \"TypeError: Failed to fetch\"\n}","bodies":[{"action_id":"send_message","parameters":{"message":"网络失败草稿B"}}]}
+PASS network reject maps to network_error 
+PASS network error preserves draft and explains service unreachable 
+PASS network error diagnosis/body correct 
+PASS network retry sends same prompt 
+A3_TIMEOUT {"elapsedMs":20082,"code":"timeout","detail":"AbortError: The operation was aborted.","inp":"超时草稿C","errorText":"!\n发送失败：网络请求超时，消息没有确认送达\n草稿已保留 ·\n重试发送\n诊断信息（code / detail / recoverable / raw）","diag":"code: timeout\ndetail: AbortError: The operation was aborted.\nrecoverable: true\n\n{\n  \"ok\": false,\n  \"error\": \"timeout\",\n  \"detail\": \"AbortError: The operation was aborted.\"\n}","bodies":[{"action_id":"send_message","parameters":{"message":"超时草稿C"}}],"note":"发送失败：网络请求超时，消息没有确认送达","retryBtn":true}
+PASS timeout fires at ~20s elapsed=20082
+PASS timeout code/reason explicit 
+PASS timeout preserves draft and offers retry 
+PASS timeout diagnosis/body correct 
+PASS timeout retry sends same prompt and settles 
+B1_FULL {"n":20,"note":"队列已满（最多 20 条）","inp":"排队-21","log":["send_message"],"bodies":["队列首条"]}
+PASS 21st queued message rejected at 20 cap with hint and retained draft 
+PASS queueing never bypasses active send / sends early 
+B1_NEXT {"n":19,"body":"排队-1","inp":"排队-21"}
+PASS after first turn finishes queue sends next in order 
+PASS queue accepts a new item after one slot frees 
+B1_DONE {"count":22,"orderOk":true,"logCount":22,"msgs":48,"queue":0,"sending":false}
+PASS all queued messages sent in exact order without duplicates 
+PASS queue drains to empty with 22 sends / 48 DOM messages 
+PASS every queued message got one new projected turn 
+B2_FAIL {"bodies":["失败链-首条","失败链-A"],"log":["send_message","send_message"],"queue":["失败链-B"],"inp":"失败链-A","note":"发送失败；已排队 1 条尚未发送","code":"send_failed","msgs":6,"text":"入 1,200 · 输出 180\n失败链-首条\n\n已收到：失败链-首条\n\n重试上一条\n!\n发送失败：消息没送达 Helix（发送失败）\n草稿已保留 ·\n重试发送\n诊断信息（code / detail / recoverable / raw）"}
+PASS failed queued item does not allow next queue item to send early 
+PASS sendQueue preserved with remaining item after failure 
+PASS failed queued prompt restored to draft and remaining count shown 
+PASS failed queued sender did not append synthetic reply 
+PASS retry failed queued prompt first, then preserved next item 
+B2_DONE {"msgs":10,"log":["send_message","send_message","send_message","send_message"],"bodies":["失败链-首条","失败链-A","失败链-A","失败链-B"],"hasA":true,"hasB":true}
+PASS after explicit retry queue completes in order with no duplicate delivery 
+C_ATTRS {"messages":{"role":"log","live":"polite","relevant":"additions text","atomic":null},"live":{"role":null,"live":"polite","atomic":null},"assertive":0}
+PASS transcript is polite log 
+PASS streaming region is polite, no assertive region 
+C_STREAM_MUT {"liveText":"Helix · 生成中… 片片片片片 ▍","liveMutations":5,"messageMutations":1,"sample":[{"type":"childList","added":1,"removed":1},{"type":"childList","added":1,"removed":1},{"type":"childList","added":1,"removed":1}]}
+PASS live stream appends all deltas 
+PASS each streaming delta rewrites the #live block (observed child-list mutations) [{"type":"childList","added":1,"removed":1},{"type":"childList","added":1,"removed":1},{"type":"childList","added":1,"removed":1},{"type":"childList","added":1,"removed":1},{"type":"childList","added":1,"removed":1}]
+C_STREAM_NOTE {"messageRewritesObserved":1,"sample":[{"type":"childList","added":5,"removed":5}]}
+C_SETTLE_MUT {"messagesMutations":4,"sample":[{"type":"childList","added":7,"removed":5},{"type":"childList","added":6,"removed":7},{"type":"childList","added":6,"removed":6},{"type":"childList","added":6,"removed":6}],"liveMutations":2}
+PASS settling re-renders #messages via innerHTML replacement (observed mutations) [{"type":"childList","added":7,"removed":5},{"type":"childList","added":6,"removed":7},{"type":"childList","added":6,"removed":6},{"type":"childList","added":6,"removed":6}]
+C_ALERT {"alertCount":1,"alertText":"!\n发送失败：消息没送达 Helix（发送失败）\n草稿已保留 ·\n重试发送\n诊断信息（code / detail / recoverable / raw）"}
+PASS error renders exactly one role=alert 
+C_ALERT_RERENDER {"replaced":true,"alertCount":1,"mutations":2}
+PASS full transcript rewrite replaces alert node on every re-render 
+C_AX [{"role":"status","name":"","props":{"live":"polite","atomic":true,"relevant":"additions text"}},{"role":"log","name":"","props":{"live":"polite","atomic":false,"relevant":"additions text"}},{"role":"generic","name":"","props":{"live":"polite","atomic":false,"relevant":"additions text"}},{"role":"alert","name":"","props":{"live":"assertive","atomic":true,"relevant":"additions text"}}]
+PASS Chromium AX tree exposes transcript as live=polite log 
+PASS Chromium AX tree exposes error as alert 
+RESULT PASS

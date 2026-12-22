@@ -1,0 +1,23 @@
+
+> test
+> npm run test --prefix web-viewer
+
+
+> web-viewer@0.1.0 test
+> vitest run
+
+
+ RUN  v3.2.7 /Users/jason/Developer/Jasonmilk/lumtract/web-viewer
+
+ ✓ src/design/__tests__/constraints.test.ts (27 tests) 4ms
+ ✓ src/design/__tests__/hierarchy.test.ts (13 tests) 4ms
+ ✓ src/design/__tests__/exports.test.ts (2 tests) 3ms
+ ✓ src/design/__tests__/tokens.contract.test.ts (17 tests) 8ms
+ ✓ src/design/__tests__/workbench-tokens.test.ts (10 tests) 16ms
+ ✓ src/design/__tests__/interaction-state.test.ts (4 tests) 2ms
+
+ Test Files  6 passed (6)
+      Tests  73 passed (73)
+   Start at  14:17:06
+   Duration  1.62s (transform 218ms, setup 0ms, collect 495ms, tests 38ms, environment 4ms, prepare 1.75s)
+
