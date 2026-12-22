@@ -32,7 +32,7 @@ composer），只读消费 Anaphase 快照，模型选择位于 composer 工具�
 
 | 我要回答的问题 | 正本 |
 |---|---|
-| **AI 会话怎么加载本仓？** | `AGENTS.md` · `docs/RNA.md`（三层加载）· `docs/CONTRIBUTING_AI.md` |
+| **AI 会话怎么加载本仓？** | `docs/RNA.md`（三层加载）· `docs/CONTRIBUTING_AI.md` |
 | **为什么这么设计？** | `docs/VISION.md` · `docs/DNA.md` · `docs/spec/philosophy.md` |
 | **架构 / 协议 / 网格？** | `docs/spec/architecture.md` · `docs/SPEC.md` · `docs/spec/contract.md` · `docs/spec/grids.md` · `docs/dom-contract.md` |
 | **判据还绿吗？** | `cargo test --all-features` · `docs/observations/acceptance-entrypoints.md` · `tools/accept_all.sh` · `tools/adr_anchor.js` |
@@ -40,7 +40,7 @@ composer），只读消费 Anaphase 快照，模型选择位于 composer 工具�
 | **决策（ADR）？** | `docs/decisions/`（含 `ADR-0051-model-selection-consumption.md`）；机器锁 `docs/adr-ecosystem.lock.json`，`node tools/adr_anchor.js --refresh` 重生成 |
 | **模型选择 / 窗口显示？** | `docs/decisions/ADR-0051-model-selection-consumption.md` · `../anaphase-helix/docs/decisions/ADR-0056-conversation-model-preference-and-pure-routing.md` · `../FlowModus/docs/engineering-manual/route-api-v1.md` |
 | **对话工作台 UI 怎么设计 / 验收？** | `docs/PLAN-conversation-ui-2026-12-22.md` · `docs/handoff/db-agent-conversation-ui-implementation.md` · `docs/reviews/db-agent-ui-result-2026-12-22.md` · 语义令牌（candidate）`../lumtract/web-viewer/public/docs/engineering-guide/tokens/conversation-workbench-semantics.md` |
-| **改内嵌页面 / 测试？** | `AGENTS.md`（页面约束与自证命令）· `cli/src/serve.rs`（`projection_note_tests` / `llm_options_tests`） |
+| **改内嵌页面 / 测试？** | `docs/PLAN-conversation-ui-2026-12-22.md` · `cli/src/serve.rs`（`projection_note_tests` / `llm_options_tests`） |
 | **键位？** | `ui/src/keymap.rs`（`cargo test -p cellrix-ui --lib keymap`） |
 | **遇到怪事 / 跨仓状态？** | `../helix-mind/docs/helixECO/register/KNOWN_ISSUES.md` · `../helix-mind/docs/helixECO/ECOSYSTEM.md`（兄弟仓平铺） |
 | **行预算 / 坑登记？** | `../anaphase-helix/ci/pits.toml` · `../anaphase-helix/ci/baseline.toml` |

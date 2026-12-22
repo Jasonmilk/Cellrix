@@ -13,7 +13,7 @@
 
 ## 0. 先读什么（按顺序，不要只读本文）
 
-1. `/Users/jason/Developer/Jasonmilk/Cellrix/AGENTS.md`
+1. `/Users/jason/Developer/Jasonmilk/Cellrix/docs/RNA.md` · `docs/CONTRIBUTING_AI.md`
 2. `/Users/jason/Developer/Jasonmilk/Cellrix/docs/PLAN-conversation-ui-2026-12-22.md`
    ——这是**最新裁决总表**；冲突时以它为准，本文是施工摘要。
 3. `/Users/jason/Developer/Jasonmilk/Cellrix/docs/reviews/db-agent-workbench-review-2026-12-22.md`
