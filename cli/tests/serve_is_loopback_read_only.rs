@@ -134,14 +134,17 @@ fn a_non_loopback_bind_is_refused() {
 
 #[test]
 fn the_state_route_serves_the_same_rows_as_the_grid_and_nothing_else() {
-    let (mut child, port, ready) = spawn_serve("127.0.0.1:0");
+    let (child, port, ready) = spawn_serve("127.0.0.1:0");
     assert!(ready.contains("http://127.0.0.1:"), "就绪行要报地址：{ready}");
 
     let page = get(port, "/");
     assert!(page.starts_with("HTTP/1.1 200"), "页面必须 200：{}", &page[..60.min(page.len())]);
-    assert!(page.contains("界面（半成品）"), "页面要自报性质（半成品）");
-    /* 批 3：自报从「只读界面」演化成「只读投影 + 既有动作桥」；输入框可编辑（不再是 readonly）。 */
-    assert!(page.contains("既有动作桥"), "自报要写明动作桥（白名单=manifest 已声明）");
+    assert!(page.contains("<title>Cellrix</title>"), "页面要自报当前工作台身份");
+    /* P1–P4：旧的「半成品只读界面」已演进为对话工作台；输入框可编辑（不是 readonly）。 */
+    assert!(
+        page.contains("id=\"composer\"") && page.contains("id=\"messages\""),
+        "页面要有当前对话工作台壳（消息流 + 输入卡）"
+    );
     assert!(page.contains("/api/action"), "页面要有动作面");
     assert!(!page.contains("readonly"), "输入框必须可编辑（批 3）");
     assert!(
@@ -152,8 +155,11 @@ fn the_state_route_serves_the_same_rows_as_the_grid_and_nothing_else() {
     /* I.84 之后：页面是**原生 Web 前端骨架**（时间轴 + 过程行 + 输入框），数据面 = `/api/state`；
      * 不再嵌 `/frame`（字符帧降级为"终端模式"）。 */
     assert!(page.contains("/api/state"), "页面必须从 /api/state 取结构化事实");
-    assert!(page.contains("id=st"), "状态行要从 /api/state 取数（M2）");
-    assert!(page.contains("chat:unprojected"), "对话为空时必须明说未投影（不伪造对话）");
+    assert!(page.contains("id=\"pill\""), "状态行要从 /api/state 取数（M2）");
+    assert!(
+        page.contains("messages.unprojected") || page.contains("尚未投影"),
+        "对话为空时必须明说未投影（不伪造对话）"
+    );
     assert!(!page.contains("<iframe"), "页面不得再嵌字符帧（那是模拟 TUI）");
 
     let state = get(port, "/state");
@@ -491,7 +497,11 @@ fn declared_action_reaches_the_agent_and_honours_its_reply() {
     assert!(head.contains("200"), "{head}");
     let v: serde_json::Value = serde_json::from_str(&body).expect("JSON");
     assert_eq!(v["ok"], serde_json::json!(true), "已声明 action 应转发成功：{v}");
-    let resp = v["response"].as_str().unwrap_or("");
-    assert!(resp.contains("Success"), "agent 侧必须真收到并回 Success（不是 HTTP 200 自证）：{v}");
-    assert!(resp.contains("message=hi"), "agent 必须收到 message 参数（不是只收到一个空动作）：{v}");
+    assert_eq!(v["action_id"], serde_json::json!("send_message"), "{v}");
+    let msg = v["message"].as_str().unwrap_or("");
+    assert!(
+        msg.contains("executed successfully"),
+        "agent 侧必须真收到并回成功（不是 HTTP 200 自证）：{v}"
+    );
+    assert!(msg.contains("message=hi"), "agent 必须收到 message 参数（不是只收到一个空动作）：{v}");
 }

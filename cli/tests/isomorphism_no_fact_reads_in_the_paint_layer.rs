@@ -58,7 +58,9 @@ fn fact_read_hits(src: &str) -> Vec<usize> {
 /// 谁把绘制路径换回直读 ⇒ 多一行 ⇒ 红；谁清掉一条 ⇒ 也必须把基线调低（否则红）。
 const APP_BASELINE: &[(&str, usize)] = &[
     ("state.chat_history()", 2),
-    ("state.last_response()", 2),
+    // 2e7890db（2026-12-19）：事件循环在 action 响应完成后读一次本地镜像来决定是否关闭
+    // lifecycles（更新路径，不是绘制路径；绘制仍走 presentation gateway），基线 2 → 3。
+    ("state.last_response()", 3),
     ("state.prove_track()", 6),
     ("state.error()", 2),
     ("self.thinking_tail", 7),

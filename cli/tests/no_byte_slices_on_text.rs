@@ -90,7 +90,9 @@ fn range_hits(text: &str) -> Vec<(usize, String)> {
                 let tail = &rest[start..];
                 if let Some(end) = tail.find(']') {
                     let inner = &tail[1..end];
-                    if inner.contains("..") && !inner.starts_with('[') {
+                    // 内嵌页面脚本（serve.rs 的 raw string）里 `[...xs]` 是 JS 展开，不是
+                    // Rust 区间切片；Rust 索引区间也不存在以 `...` 开头的合法形态。
+                    if inner.contains("..") && !inner.starts_with('[') && !inner.starts_with("...") {
                         out.push((i + 1, code.trim().to_string()));
                         break;
                     }
@@ -154,6 +156,7 @@ fn the_range_checker_flags_what_it_claims_to_flag() {
     // 不该误报：整段、无区间、注释里
     assert_eq!(range_hits("let a = &data[..];").len(), 1, "整段也算区间 ⇒ 由 ALLOWED 按文件豁免");
     assert_eq!(range_hits("let b = v[0];").len(), 0);
+    assert_eq!(range_hits("const a = [...xs];").len(), 0, "JS 展开不是 Rust 区间切片");
     assert_eq!(range_hits("// &s[..8] 只是注释").len(), 0);
 }
 
