@@ -1,0 +1,217 @@
+{
+  "a1": {
+    "code": "send_failed",
+    "detail": "fixture failure",
+    "recoverable": true,
+    "inp": "失败草稿A",
+    "alertCount": 1,
+    "errorText": "!\n发送失败：消息没送达 Helix（发送失败）\n草稿已保留 ·\n重试发送\n诊断信息（code / detail / recoverable / raw）",
+    "diag": "code: send_failed\ndetail: fixture failure\nrecoverable: true\n\n{\n  \"ok\": false,\n  \"error\": \"send_failed\",\n  \"detail\": \"fixture failure\",\n  \"recoverable\": true\n}",
+    "bodies": [
+      {
+        "action_id": "send_message",
+        "parameters": {
+          "message": "失败草稿A"
+        }
+      }
+    ],
+    "log": [
+      "send_message"
+    ],
+    "retryBtn": true
+  },
+  "a2": {
+    "code": "network_error",
+    "detail": "TypeError: Failed to fetch",
+    "inp": "网络失败草稿B",
+    "errorText": "!\n发送失败：连接不上 Cellrix 服务（网络请求失败）\n草稿已保留 ·\n重试发送\n诊断信息（code / detail / recoverable / raw）",
+    "diag": "code: network_error\ndetail: TypeError: Failed to fetch\nrecoverable: true\n\n{\n  \"ok\": false,\n  \"error\": \"network_error\",\n  \"detail\": \"TypeError: Failed to fetch\"\n}",
+    "bodies": [
+      {
+        "action_id": "send_message",
+        "parameters": {
+          "message": "网络失败草稿B"
+        }
+      }
+    ]
+  },
+  "a3": {
+    "code": "timeout",
+    "detail": "AbortError: The operation was aborted.",
+    "inp": "超时草稿C",
+    "errorText": "!\n发送失败：网络请求超时，消息没有确认送达\n草稿已保留 ·\n重试发送\n诊断信息（code / detail / recoverable / raw）",
+    "diag": "code: timeout\ndetail: AbortError: The operation was aborted.\nrecoverable: true\n\n{\n  \"ok\": false,\n  \"error\": \"timeout\",\n  \"detail\": \"AbortError: The operation was aborted.\"\n}",
+    "bodies": [
+      {
+        "action_id": "send_message",
+        "parameters": {
+          "message": "超时草稿C"
+        }
+      }
+    ],
+    "note": "发送失败：网络请求超时，消息没有确认送达",
+    "retryBtn": true,
+    "elapsedMs": 20082
+  },
+  "b1": {
+    "full": {
+      "n": 20,
+      "note": "队列已满（最多 20 条）",
+      "inp": "排队-21",
+      "log": [
+        "send_message"
+      ],
+      "bodies": [
+        "队列首条"
+      ]
+    },
+    "next": {
+      "n": 19,
+      "body": "排队-1",
+      "inp": "排队-21"
+    },
+    "bodies": [
+      "队列首条",
+      "排队-1",
+      "排队-2",
+      "排队-3",
+      "排队-4",
+      "排队-5",
+      "排队-6",
+      "排队-7",
+      "排队-8",
+      "排队-9",
+      "排队-10",
+      "排队-11",
+      "排队-12",
+      "排队-13",
+      "排队-14",
+      "排队-15",
+      "排队-16",
+      "排队-17",
+      "排队-18",
+      "排队-19",
+      "排队-20",
+      "补位"
+    ],
+    "msgs": 48
+  },
+  "b2": {
+    "fail": {
+      "bodies": [
+        "失败链-首条",
+        "失败链-A"
+      ],
+      "log": [
+        "send_message",
+        "send_message"
+      ],
+      "queue": [
+        "失败链-B"
+      ],
+      "inp": "失败链-A",
+      "note": "发送失败；已排队 1 条尚未发送",
+      "code": "send_failed",
+      "msgs": 6,
+      "text": "请整理热力学第一定律与知识库的关系，并给出可核对的来源。\n执行 1 次思考，输出 1 段文字，调用 1 次工具，检索记忆 2/3 条，系统备注 1 条，用户插话 1 条\n\n这是对热力学的整理：自然段落保持 680px 阅读宽度，长句不会横跨整个主区。参考 NIST 热力学数据 与静态标签、inline_code() 的差异。\n\n关键点\n关键词 #热力学 是主题卡入口；#熵增 是另一个主题。inline_code() 则用等宽代码。\n状态与操作应分开：运行中、成功、警告、失败各自成对，不借品牌蓝冒充成功。\n代码块可以占到 760px：\n// 只用于样式走查的示例\nconst contextWindow = 524288;\nconst outputReserve = 65536;\nconst remaining = contextWindow - outputReserve - promptTokens;\nconsole.log({ contextWindow, outputReserve, remaining });\n维度\t预算\t说明\n输入估算\t32K\tHelix 自己的工作预算\n模型窗口\t512K\t由 FlowModus 声明，Anaphase 计算余额\n\n结论：窗口剩余与工作预算不混，记忆检索过程留在本轮，不另起一个大面板。\n\n未知模型 / agnes-2.5-flash\n2 次调用\n合计 3,718 tokens\n输入 3,285 · 输出 433\n再补充一下熵与信息的关系。\n\n第二轮回复：较短，用于验证多轮与详情同步。\n\n可按 Shift+点击从指定轮分支\n详情抽屉标题应包含 Turn 标识\nagnes-2.5-pro\n1 次调用\n合计 1,380 tokens\n输入 1,200 · 输出 180\n失败链-首条\n\n已收到：失败链-首条\n\n重试上一条\n!\n发送失败：消息没送达 Helix（发送失败）\n草稿已保留 ·\n重试发送\n诊断信息（code / detail / recoverable / raw）"
+    },
+    "done": [
+      "失败链-首条",
+      "失败链-A",
+      "失败链-A",
+      "失败链-B"
+    ]
+  },
+  "c": {
+    "attrs": {
+      "messages": {
+        "role": "log",
+        "live": "polite",
+        "relevant": "additions text",
+        "atomic": null
+      },
+      "live": {
+        "role": null,
+        "live": "polite",
+        "atomic": null
+      },
+      "assertive": 0
+    },
+    "stream": {
+      "liveMutations": 5,
+      "sample": [
+        {
+          "type": "childList",
+          "added": 1,
+          "removed": 1
+        },
+        {
+          "type": "childList",
+          "added": 1,
+          "removed": 1
+        },
+        {
+          "type": "childList",
+          "added": 1,
+          "removed": 1
+        },
+        {
+          "type": "childList",
+          "added": 1,
+          "removed": 1
+        },
+        {
+          "type": "childList",
+          "added": 1,
+          "removed": 1
+        }
+      ]
+    },
+    "settleMutations": 4,
+    "alertRecreate": {
+      "replaced": true,
+      "alertCount": 1,
+      "mutations": 2
+    },
+    "ax": [
+      {
+        "role": "status",
+        "name": "",
+        "props": {
+          "live": "polite",
+          "atomic": true,
+          "relevant": "additions text"
+        }
+      },
+      {
+        "role": "log",
+        "name": "",
+        "props": {
+          "live": "polite",
+          "atomic": false,
+          "relevant": "additions text"
+        }
+      },
+      {
+        "role": "generic",
+        "name": "",
+        "props": {
+          "live": "polite",
+          "atomic": false,
+          "relevant": "additions text"
+        }
+      },
+      {
+        "role": "alert",
+        "name": "",
+        "props": {
+          "live": "assertive",
+          "atomic": true,
+          "relevant": "additions text"
+        }
+      }
+    ]
+  },
+  "exceptions": [],
+  "failures": []
+}

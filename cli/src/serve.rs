@@ -1933,6 +1933,40 @@ mod projection_note_tests {
     }
 
     #[test]
+    fn p0_r2_failure_modes_queue_cap_and_polite_live_contract() {
+        let p = super::page(1000, "ctrl-enter");
+        assert!(
+            p.contains("code:aborted?'timeout':'network_error'")
+                && p.contains("code:String((j&&j.error)||'send_failed')")
+                && p.contains("raw:{ok:false,error:aborted?'timeout':'network_error'")
+                && p.contains("code==='timeout'")
+                && p.contains("code==='network_error'")
+                && p.contains("code==='send_failed'"),
+            "three distinct failure modes keep explicit timeout/network_error/send_failed codes"
+        );
+        assert!(
+            p.contains("sendQueue.length>=20")
+                && p.contains("队列已满（最多 20 条）")
+                && p.contains("if(sendQueue.length) $('note').textContent='发送失败；已排队 '+sendQueue.length+' 条尚未发送'")
+                && p.contains("const next=sendQueue.shift(); if(next){ await runSend(next); return; }"),
+            "queue is bounded at 20, preserved on failure, and advances only after success"
+        );
+        assert!(
+            p.contains("function retryFailedSend(){ if(sending||!sendError) return; const text=sendError.text;")
+                && p.contains("if($('inp') && !$('inp').value.trim()){ $('inp').value=text; autoGrow(); }"),
+            "failed send restores matching prompt before retry"
+        );
+        assert!(
+            p.contains("id=\"messages\" role=\"log\" aria-live=\"polite\" aria-relevant=\"additions text\"")
+                && p.contains("id=\"live\" aria-live=\"polite\"")
+                && p.contains("<div class=\"senderror\" role=\"alert\">")
+                && p.matches("role=\"alert\"").count() == 1
+                && !p.contains("aria-live=\"assertive\""),
+            "transcript/live stay polite and only the local error uses role=alert"
+        );
+    }
+
+    #[test]
     fn p1_retry_last_is_single_new_turn_with_busy_guard_contract() {
         let p = super::page(1000, "ctrl-enter");
         assert!(
