@@ -280,7 +280,7 @@ fn page(refresh_ms: u64, send_key: &str) -> String {
  --wb-row-active:rgba(0,0,0,.123);
  --wb-row-selected:rgba(0,0,0,.123);
  --wb-row-selected-indicator:#2b8cbe;
- --wb-selection-bg:#cfe7f3;
+ --wb-selection-bg:#D9EAF4;
  --wb-selection-fg:#06131a;
  --wb-link:#1d6f98;
  --wb-link-hover:#155878;
@@ -320,6 +320,27 @@ fn page(refresh_ms: u64, send_key: &str) -> String {
  --radius-sm:4px; --radius-md:8px; --radius-lg:12px; --hit-min:44px;
  --read-measure:680px; --chat-col:760px; --composer-col:792px; --side-w:280px;
  --composer-input-max:344px; --proc-row:24px; --proc-head:33px; --ctx-max:141px;
+ /* Stage 2 (accepted A1): Stage 0 role bridge over the existing --wb-* semantic layer. */
+ --sys-canvas:var(--wb-surface-canvas);
+ --sys-surface:var(--wb-surface-context);
+ --sys-brand:var(--brand);
+ --sys-text-1:var(--wb-ink-primary);
+ --sys-overview-mark:#949494;
+ --selection-container-surface:var(--wb-selection-bg);
+ --selection-indicator-color:var(--wb-row-selected-indicator);
+ --focus-ring-color:var(--wb-focus-ring);
+ --focus-ring-width:2px;
+ --focus-ring-offset:2px;
+ --focus-ring-reach:4px;
+ --motion-feedback-duration:120ms;
+ --motion-state-duration:200ms;
+ --motion-reveal-duration:260ms;
+ --motion-reveal-offset:8px;
+ --overview-hit-size:44px;
+ --overview-inset:6px;
+ --overview-ladder-pitch:32px;
+ --overview-ladder-max-block:420px;
+ --overview-ladder-fade:24px;
 }
 :root[data-theme="dark"]{
  color-scheme:dark;
@@ -375,6 +396,8 @@ fn page(refresh_ms: u64, send_key: &str) -> String {
  --wb-running-on-fill:#06131a;
  --overlay:rgba(0,0,0,.55);
  --shadow:0 8px 24px rgba(0,0,0,.45);
+ --sys-overview-mark:#666666;
+ --wb-selection-bg:#223743;
 }
 *{box-sizing:border-box}
 html,body{height:100%}
@@ -389,6 +412,10 @@ button[data-state='active']{background:var(--wb-row-active)}
 button:disabled{color:var(--wb-ink-disabled);opacity:.65;cursor:default}
 summary{min-height:var(--hit-min);cursor:pointer}
 :focus-visible,[data-state='focus']{outline:2px solid var(--wb-focus-ring);outline-offset:2px}
+[data-focus-owner]:has([data-focus-input]:focus-visible){outline:var(--focus-ring-width) solid var(--focus-ring-color);outline-offset:var(--focus-ring-offset)}
+[data-focus-input]:focus-visible{outline:none}
+[data-focus-clip]:has(:focus-visible){overflow:clip;overflow-clip-margin:var(--focus-ring-reach)}
+[data-focus-scroll]{padding:var(--focus-ring-reach);margin:calc(var(--focus-ring-reach) * -1);scroll-padding:var(--focus-ring-reach)}
 .hint{font-size:12px;color:var(--wb-ink-secondary)}
 .dim{color:var(--wb-ink-tertiary);font-size:12px}
 .warn{color:var(--wb-warn-fg);font-size:12px}
@@ -448,6 +475,11 @@ details.lodelode>summary::-webkit-details-marker{display:none}
 .sideFoot{flex:none;border-top:1px solid var(--wb-border-hairline);padding:8px 12px 10px;display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--wb-ink-tertiary)}
 #note{min-height:16px;color:var(--wb-ink-secondary);overflow-wrap:anywhere}
 main#chat{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--wb-surface-canvas);position:relative;overflow:hidden}
+#turnOverview{position:absolute;top:66px;right:12px;z-index:8;display:block;width:var(--overview-hit-size);height:min(calc(var(--overview-inset) * 2 + var(--overview-count, 2) * var(--overview-ladder-pitch)), var(--overview-ladder-max-block))}
+#turnOverviewTrack{display:flex;flex-direction:column;width:var(--overview-hit-size);height:100%;max-height:var(--overview-ladder-max-block);padding:var(--overview-inset) 0;overflow-y:auto;box-sizing:border-box;border-radius:var(--radius-md)}
+.turn-overview-mark{flex:0 0 auto;display:block;width:var(--overview-hit-size);height:var(--overview-ladder-pitch);min-height:0;margin:0;padding:0;border:0;border-radius:0;background:var(--sys-overview-mark);color:var(--sys-canvas);font:inherit;font-size:11px;line-height:var(--overview-ladder-pitch);cursor:pointer}
+.turn-overview-mark[aria-current="true"]{background:var(--sys-brand);color:var(--brand-fg)}
+@media (max-width:1199px){#turnOverview{display:none}}
 #topbar{height:54px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid var(--wb-border-hairline);background:var(--wb-surface-canvas);min-width:0}
 #sideToggle{display:none;flex:none;width:var(--hit-min);min-height:var(--hit-min);padding:0;align-items:center;justify-content:center;font-size:18px;background:transparent;border-color:transparent}
 .convhead{display:flex;align-items:center;gap:8px;min-width:0;flex:0 1 auto;max-width:clamp(140px,32vw,360px)}
@@ -463,6 +495,8 @@ main#chat{min-width:0;min-height:0;display:flex;flex-direction:column;background
 .themetoggle{flex:none;min-height:var(--hit-min);padding:6px 10px;font-size:12px;white-space:nowrap}
 #transcriptWrap{flex:1;min-height:0;position:relative;display:flex;min-width:0}
 #transcript{flex:1;min-width:0;min-height:0;overflow:auto;padding:16px 24px 12px;scroll-padding-bottom:160px}
+#transcript[data-focus-scroll]{padding:var(--focus-ring-reach) 24px 12px;margin:calc(var(--focus-ring-reach) * -1) 0 0;scroll-padding:var(--focus-ring-reach) 0 160px}
+#chatView{width:100%;min-width:0}
 #messages,#live{max-width:var(--chat-col);width:100%;margin:0 auto}
 #live{min-height:0}
 #jumpLatest{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:12;min-height:var(--hit-min);padding:8px 14px;border-radius:999px;background:var(--wb-surface-overlay);color:var(--wb-ink-primary);border:1px solid var(--wb-border-structural);box-shadow:var(--shadow);font-size:12px;white-space:nowrap}
@@ -572,7 +606,7 @@ details.uusage>summary::-webkit-details-marker{display:none}
 #composer{width:100%;background:var(--wb-surface-composer);border:1px solid var(--wb-border-structural);border-radius:var(--radius-lg);padding:8px 10px 8px 12px;display:flex;flex-direction:column;gap:8px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
 #inp{display:block;width:100%;min-height:36px;max-height:var(--composer-input-max);resize:none;overflow-y:hidden;background:transparent;color:var(--wb-ink-primary);border:0;border-radius:var(--radius-sm);outline:0;padding:4px 2px;margin:0;font:inherit;line-height:24px}
 #inp::placeholder{color:var(--wb-ink-placeholder);opacity:1}
-#inp:focus-visible{outline:2px solid var(--wb-focus-ring);outline-offset:2px}
+#inp:focus-visible{outline:none}
 .composerTools{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:nowrap}
 .composerTools .spacer{flex:1 1 auto;min-width:4px}
 #modelNow{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--wb-ink-secondary)}
@@ -655,6 +689,7 @@ details.turnproc .memitem{margin:0}
  #topbar{padding:0 10px;gap:8px}
  #ctx,#round,.convlabel,#topbar #ctx{display:none}
  #transcript{padding:12px 12px 10px}
+ #transcript[data-focus-scroll]{padding:var(--focus-ring-reach) 12px 10px}
  .msg.user{max-width:92%}
  #composerDock{max-width:calc(var(--composer-col) + 20px);padding:0 10px 10px}
  #modelNow{display:none}
@@ -687,7 +722,7 @@ details.turnproc .memitem{margin:0}
   <div class="sideFoot"><div id="note" role="status" aria-live="polite"></div><div>只读观察 + 动作桥</div></div>
 </aside>
 <main id="chat" aria-label="对话">
-  <header id="topbar">
+  <header id="topbar" data-focus-clip>
     <button id="sideToggle" type="button" aria-label="打开经历侧栏" aria-controls="side" aria-expanded="false">☰</button>
     <div class="convhead"><span class="convlabel">会话</span><h1 id="convTitle">新对话</h1></div>
     <span id="pill" class="pill">连接中…</span>
@@ -696,17 +731,22 @@ details.turnproc .memitem{margin:0}
     <span id="round" class="hint"></span>
     <button id="themeBtn" type="button" class="themetoggle">◐ 自动</button>
   </header>
+    <nav id="turnOverview" aria-label="回合索引" hidden>
+      <div id="turnOverviewTrack"></div>
+    </nav>
   <div id="transcriptWrap">
-    <div id="transcript">
-      <div id="messages" role="log" aria-live="polite" aria-relevant="additions text"></div>
-      <div id="live" aria-live="polite"></div>
+    <div id="transcript" data-focus-scroll>
+      <div id="chatView">
+        <div id="messages" class="msg-ai" role="log" aria-live="polite" aria-relevant="additions text"></div>
+        <div id="live" aria-live="polite"></div>
+      </div>
     </div>
     <button id="jumpLatest" type="button" hidden>回到最新 ↓</button>
   </div>
   <div id="composerDock">
     <div id="working" aria-live="polite"></div>
-    <div id="composer" class="composer-card">
-      <textarea id="inp" rows="1" placeholder="给 Helix 发消息…（Enter 发送，Shift+Enter 换行）" aria-label="消息输入"></textarea>
+    <div id="composer" class="composer-card" data-focus-owner>
+      <textarea id="inp" rows="1" data-focus-input placeholder="给 Helix 发消息…（Enter 发送，Shift+Enter 换行）" aria-label="消息输入"></textarea>
       <div class="composerTools">
         <details id="modelDd" class="modeldd"><summary id="modelBtn" aria-label="模型选择"><span id="modelLabel">模型</span></summary><div id="modelMenu" class="modelmenu"></div></details>
         <span id="modelNow" class="hint"></span>
@@ -948,6 +988,15 @@ function retryLastHtml(v){
  return '<div class="retryRow"><button type="button" class="retryLast" data-retry-last'+(blocked?' disabled':'')+' aria-label="'+esc(label)+'" title="'+esc(label)+'">重试上一条</button></div>';
 }
 function retryLastTurn(){ if(sending||sendQueue.length>0) return; const pair=lastSettledPair(lastState); if(!pair) return; runSend(pair.prompt); }
+function renderTurnOverview(v){
+ const rail=$('turnOverview'), track=$('turnOverviewTrack'); if(!rail||!track) return;
+ const items=((v&&v.messages&&v.messages.items)||[]).filter(i=>i.role==='driver');
+ const n=items.length;
+ if(n<2){ track.innerHTML=''; rail.hidden=true; return; }
+ let h=''; for(let i=0;i<n;i++) h+='<button type="button" class="turn-overview-mark" aria-label="第 '+(i+1)+' 回合" data-turn-index="'+i+'"'+(i===n-1?' aria-current="true"':'')+'>'+(i+1)+'</button>';
+ track.innerHTML=h; rail.style.setProperty('--overview-count',String(n)); rail.hidden=false;
+ track.querySelectorAll('.turn-overview-mark').forEach(el=>el.onclick=()=>{ const ms=[...document.querySelectorAll('#messages .msg.user')]; const m=ms[Number(el.dataset.turnIndex)]; if(m) m.scrollIntoView({block:'center'}); });
+}
 function renderMessages(v){
  const items=(v.messages&&v.messages.items)||[]; let h='';
  for(let i=0;i<items.length;i++){
@@ -961,6 +1010,7 @@ function renderMessages(v){
  if(v.messages&&v.messages.unprojected) h+='<div class="hintline">对话记录尚未投影到快照；以上可能不完整。</div>';
  const t=$('transcript'); const first=!t.dataset.rendered; const keep=first||nearBottom(t); const prevTop=t.scrollTop;
  $('messages').innerHTML=h;
+ renderTurnOverview(v);
  bindSendErrorUi(); bindRetryLastUi();
  if(keep){ t.scrollTop=t.scrollHeight; } else { t.scrollTop=prevTop; }
  t.dataset.rendered='1'; updateJumpLatest();
@@ -1083,7 +1133,7 @@ function renderSessions(sn){
  const ids=(sn&&sn.content&&sn.content.conversation_ids)||[]; const labels=(sn&&sn.content&&sn.content.branches)||[];
  const sig=JSON.stringify([ids,labels]); if(sig===treeSig) return; treeSig=sig;
  let h='<div class="sidehead">经历</div><button type="button" class="newchat" onclick="newChat()">＋ 新会话</button>';
- for(let i=1;i<labels.length;i++){ const root=ids[i]||''; const open=openRoots.has(root); h+='<details class="root" data-root="'+esc(root)+'"'+(open?' open':'')+'><summary>'+esc(labels[i])+'</summary><div class="turns"></div></details>'; }
+ for(let i=1;i<labels.length;i++){ const root=ids[i]||''; const open=openRoots.has(root); h+='<details class="root" data-root="'+esc(root)+'"'+(open?' open':'')+'><summary class="turn-outline-row">'+esc(labels[i])+'</summary><div class="turns"></div></details>'; }
  box.innerHTML=h;
  box.querySelectorAll('details.root').forEach(d=>{ d.addEventListener('toggle',()=>{ const root=d.dataset.root; if(d.open){openRoots.add(root); loadTurns(root);} else openRoots.delete(root); }); if(d.open) loadTurns(d.dataset.root); });
 }
@@ -1776,6 +1826,34 @@ mod projection_note_tests {
     }
 
     #[test]
+    fn stage2_stage0_consumption_baseline_is_wired() {
+        let p = super::page(1000, "ctrl-enter");
+        for token in [
+            "--sys-canvas:", "--sys-surface:", "--sys-brand:", "--sys-text-1:", "--sys-overview-mark:",
+            "--selection-container-surface:", "--selection-indicator-color:", "--focus-ring-color:",
+            "--focus-ring-width:", "--focus-ring-offset:", "--focus-ring-reach:",
+            "--motion-feedback-duration:", "--motion-state-duration:", "--motion-reveal-duration:",
+            "--motion-reveal-offset:", "--overview-hit-size:", "--overview-inset:",
+            "--overview-ladder-pitch:", "--overview-ladder-max-block:", "--overview-ladder-fade:",
+        ] {
+            assert!(p.contains(token), "Stage0 role token missing from the WebUI: {token}");
+        }
+        assert!(p.contains("[data-focus-owner]:has([data-focus-input]:focus-visible)"));
+        assert!(p.contains("[data-focus-input]:focus-visible{outline:none}"));
+        assert!(p.contains("[data-focus-clip]:has(:focus-visible){overflow:clip;overflow-clip-margin:var(--focus-ring-reach)}"));
+        assert!(p.contains("[data-focus-scroll]{padding:var(--focus-ring-reach);margin:calc(var(--focus-ring-reach) * -1);scroll-padding:var(--focus-ring-reach)}"));
+        for hook in ["data-focus-owner", "data-focus-input", "data-focus-clip", "data-focus-scroll"] {
+            assert!(p.contains(hook), "Stage0 focus hook missing from the WebUI: {hook}");
+        }
+        for id in ["turnOverview", "turnOverviewTrack", "chatView"] {
+            assert!(p.contains(&format!("id=\"{id}\"")), "Stage0 overview anchor missing: {id}");
+        }
+        assert!(p.contains("class=\"msg-ai\""));
+        assert!(p.contains("class=\"turn-overview-mark\""));
+        assert!(p.contains("class=\"turn-outline-row\""));
+    }
+
+    #[test]
     fn conversation_workbench_shell_layout_and_responsive_contract() {
         let p = super::page(1000, "ctrl-enter");
         assert!(
@@ -1783,7 +1861,7 @@ mod projection_note_tests {
             "full-height left rail is the sessions region"
         );
         assert!(
-            p.contains("<header id=\"topbar\">") && p.contains("id=\"convTitle\""),
+            p.contains("<header id=\"topbar\" data-focus-clip>") && p.contains("id=\"convTitle\""),
             "conversation-local topbar owns the title"
         );
         assert!(p.contains("新对话"), "missing title falls back to 新对话");
@@ -1893,7 +1971,7 @@ mod projection_note_tests {
             "no assertive live stream"
         );
         assert!(
-            p.contains("id=\"messages\" role=\"log\" aria-live=\"polite\"")
+            p.contains("id=\"messages\" class=\"msg-ai\" role=\"log\" aria-live=\"polite\"")
                 && p.contains("id=\"live\" aria-live=\"polite\""),
             "conversation stream stays polite log"
         );
@@ -1957,7 +2035,7 @@ mod projection_note_tests {
             "failed send restores matching prompt before retry"
         );
         assert!(
-            p.contains("id=\"messages\" role=\"log\" aria-live=\"polite\" aria-relevant=\"additions text\"")
+            p.contains("id=\"messages\" class=\"msg-ai\" role=\"log\" aria-live=\"polite\" aria-relevant=\"additions text\"")
                 && p.contains("id=\"live\" aria-live=\"polite\"")
                 && p.contains("<div class=\"senderror\" role=\"alert\">")
                 && p.matches("role=\"alert\"").count() == 1
@@ -2015,7 +2093,7 @@ mod projection_note_tests {
     fn p2_composer_whole_card_scroll_follow_and_clearance_contract() {
         let p = super::page(1000, "ctrl-enter");
         assert!(
-            p.contains("<div id=\"composer\" class=\"composer-card\">")
+            p.contains("<div id=\"composer\" class=\"composer-card\" data-focus-owner>")
                 && p.contains("id=\"modelDd\"")
                 && p.contains("id=\"modelMenu\""),
             "single composer card owns the model selector"

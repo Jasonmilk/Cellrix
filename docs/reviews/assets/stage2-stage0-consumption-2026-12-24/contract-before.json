@@ -1,0 +1,910 @@
+{
+  "schema": "lumtract.contract-verification/1",
+  "contract": {
+    "id": "dsh.intent-workbench.v13.design-contract",
+    "version": "1.1.1",
+    "frozen_sha256": "b55d84f7f50ac1a76b53c41f50ca0f86e12b727407de6b9fb20f3bd25e1cbc66",
+    "snapshot": {
+      "active_id": "lumtract@1.8.0+2026-12-23",
+      "active_path": "derivations/lumtract@1.8.0+2026-12-23.json",
+      "active_sha256": "e38a1fe8ce3a0995cf90b1f4e13c61585d036b44570bffee8900e28079614c4a",
+      "index_path": "derivations/INDEX.json",
+      "index_sha256": "cc717c376de71a54dbfb919e3baabbc5cd69d664ee8954a7428ee0b53d17fc89",
+      "solver_version": "lumtract.kernel/2",
+      "derived_at": "2026-12-23"
+    }
+  },
+  "target": "http://127.0.0.1:50050/",
+  "source": "/tmp/lumtract-c7-7f3e4f2",
+  "verdict": "fail",
+  "summary": {
+    "pass": 12,
+    "fail": 9,
+    "skipped": 0,
+    "total": 21
+  },
+  "checks": [
+    {
+      "id": "pack.frozen",
+      "layer": "pack",
+      "status": "pass",
+      "expected": "every file listed in frozen.json matches sha256; no unlisted file in pack",
+      "actual": {
+        "files": 8,
+        "mismatches": 0,
+        "missing": [],
+        "unlisted": []
+      },
+      "evidence": {
+        "mismatches": [],
+        "missing": [],
+        "unlisted": [],
+        "error": null
+      }
+    },
+    {
+      "id": "pack.schema",
+      "layer": "pack",
+      "status": "pass",
+      "expected": "contract/resolver/tokens/themes/frozen validate against schema.json (JSON Schema 2020-12)",
+      "actual": "all documents validate",
+      "evidence": []
+    },
+    {
+      "id": "tokens.shape",
+      "layer": "pack",
+      "status": "pass",
+      "expected": "DTCG token/group names valid; every core token has supported $type and $value",
+      "actual": {
+        "tokenCount": 123,
+        "errors": 0
+      },
+      "evidence": []
+    },
+    {
+      "id": "tokens.aliases",
+      "layer": "pack",
+      "status": "pass",
+      "expected": "all alias targets exist, resolve acyclically, and preserve declared types in every appearance context",
+      "actual": {
+        "contexts": [
+          "dark",
+          "light"
+        ],
+        "errors": 0
+      },
+      "evidence": []
+    },
+    {
+      "id": "tokens.contexts",
+      "layer": "pack",
+      "status": "pass",
+      "expected": "resolutionOrder yields complete, identical token sets for all declared appearance contexts",
+      "actual": {
+        "contexts": [
+          "dark",
+          "light"
+        ],
+        "tokenCount": 172,
+        "errors": 0
+      },
+      "evidence": []
+    },
+    {
+      "id": "contract.scope",
+      "layer": "pack",
+      "status": "pass",
+      "expected": "derived_surfaces non-empty; derived/manual disjoint; union equals recipe_order; manual never claimed derived",
+      "actual": {
+        "derivedSurfaces": 1,
+        "derived": 3,
+        "manual": 17,
+        "recipeOrder": 20
+      },
+      "evidence": []
+    },
+    {
+      "id": "contract.relations",
+      "layer": "pack",
+      "status": "pass",
+      "expected": "every numeric relation in contract.json holds in every appearance context",
+      "actual": {
+        "relations": 8,
+        "failed": 0
+      },
+      "evidence": {
+        "failures": [],
+        "relations": [
+          {
+            "id": "focus.reach-sum",
+            "expression": "@focus.ring.reach == @focus.ring.width + @focus.ring.offset",
+            "ok": true,
+            "result": {
+              "id": "focus.reach-sum",
+              "contexts": {
+                "dark": {
+                  "lhs": 4,
+                  "op": "==",
+                  "rhs": 4,
+                  "ok": true
+                },
+                "light": {
+                  "lhs": 4,
+                  "op": "==",
+                  "rhs": 4,
+                  "ok": true
+                }
+              }
+            }
+          },
+          {
+            "id": "overview.pitch-floor",
+            "expression": "@overview.ladderPitch >= @parameters.ladder.edgeMinPx",
+            "ok": true,
+            "result": {
+              "id": "overview.pitch-floor",
+              "contexts": {
+                "dark": {
+                  "lhs": 32,
+                  "op": ">=",
+                  "rhs": 32,
+                  "ok": true
+                },
+                "light": {
+                  "lhs": 32,
+                  "op": ">=",
+                  "rhs": 32,
+                  "ok": true
+                }
+              }
+            }
+          },
+          {
+            "id": "overview.max-block-formula",
+            "expression": "@overview.ladderMaxBlock == 9 * @derived.hit-min + 2 * @derived.sp-3",
+            "ok": true,
+            "result": {
+              "id": "overview.max-block-formula",
+              "contexts": {
+                "dark": {
+                  "lhs": 420,
+                  "op": "==",
+                  "rhs": 420,
+                  "ok": true
+                },
+                "light": {
+                  "lhs": 420,
+                  "op": "==",
+                  "rhs": 420,
+                  "ok": true
+                }
+              }
+            }
+          },
+          {
+            "id": "overview.hit-equals-hit-min",
+            "expression": "@overview.hitSize == @derived.hit-min",
+            "ok": true,
+            "result": {
+              "id": "overview.hit-equals-hit-min",
+              "contexts": {
+                "dark": {
+                  "lhs": 44,
+                  "op": "==",
+                  "rhs": 44,
+                  "ok": true
+                },
+                "light": {
+                  "lhs": 44,
+                  "op": "==",
+                  "rhs": 44,
+                  "ok": true
+                }
+              }
+            }
+          },
+          {
+            "id": "motion.feedback-duration",
+            "expression": "@motion.feedback.duration == @derived.dur-press",
+            "ok": true,
+            "result": {
+              "id": "motion.feedback-duration",
+              "contexts": {
+                "dark": {
+                  "lhs": 120,
+                  "op": "==",
+                  "rhs": 120,
+                  "ok": true
+                },
+                "light": {
+                  "lhs": 120,
+                  "op": "==",
+                  "rhs": 120,
+                  "ok": true
+                }
+              }
+            }
+          },
+          {
+            "id": "motion.state-duration",
+            "expression": "@motion.state.duration == @derived.dur-state",
+            "ok": true,
+            "result": {
+              "id": "motion.state-duration",
+              "contexts": {
+                "dark": {
+                  "lhs": 200,
+                  "op": "==",
+                  "rhs": 200,
+                  "ok": true
+                },
+                "light": {
+                  "lhs": 200,
+                  "op": "==",
+                  "rhs": 200,
+                  "ok": true
+                }
+              }
+            }
+          },
+          {
+            "id": "motion.reveal-duration",
+            "expression": "@motion.reveal.duration == @derived.dur-enter",
+            "ok": true,
+            "result": {
+              "id": "motion.reveal-duration",
+              "contexts": {
+                "dark": {
+                  "lhs": 260,
+                  "op": "==",
+                  "rhs": 260,
+                  "ok": true
+                },
+                "light": {
+                  "lhs": 260,
+                  "op": "==",
+                  "rhs": 260,
+                  "ok": true
+                }
+              }
+            }
+          },
+          {
+            "id": "motion.reveal-offset",
+            "expression": "@motion.reveal.offset == @derived.sp-2",
+            "ok": true,
+            "result": {
+              "id": "motion.reveal-offset",
+              "contexts": {
+                "dark": {
+                  "lhs": 8,
+                  "op": "==",
+                  "rhs": 8,
+                  "ok": true
+                },
+                "light": {
+                  "lhs": 8,
+                  "op": "==",
+                  "rhs": 8,
+                  "ok": true
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "contract.coverage",
+      "layer": "pack",
+      "status": "pass",
+      "expected": "constraints ↔ consumers closed; required kinds present; cssVariables exactly cover core tokens; hooks complete; taste fields present with valid status values (signature not judged by machine)",
+      "actual": {
+        "constraints": 8,
+        "consumers": 10,
+        "tasteStatus": "未验收",
+        "errors": 0
+      },
+      "evidence": []
+    },
+    {
+      "id": "source.snapshot",
+      "layer": "pack",
+      "status": "pass",
+      "expected": {
+        "active_id": "lumtract@1.8.0+2026-12-23",
+        "active_sha256": "e38a1fe8ce3a0995cf90b1f4e13c61585d036b44570bffee8900e28079614c4a",
+        "index_sha256": "cc717c376de71a54dbfb919e3baabbc5cd69d664ee8954a7428ee0b53d17fc89"
+      },
+      "actual": {
+        "activeId": "lumtract@1.8.0+2026-12-23",
+        "indexSha256": "cc717c376de71a54dbfb919e3baabbc5cd69d664ee8954a7428ee0b53d17fc89",
+        "snapshotSha256": "e38a1fe8ce3a0995cf90b1f4e13c61585d036b44570bffee8900e28079614c4a"
+      },
+      "evidence": []
+    },
+    {
+      "id": "implementation.readable",
+      "layer": "implementation",
+      "status": "pass",
+      "expected": "target HTML is readable and non-empty",
+      "actual": {
+        "bytes": 115475
+      },
+      "evidence": null
+    },
+    {
+      "id": "implementation.focus-channels",
+      "layer": "implementation",
+      "status": "fail",
+      "expected": {
+        "declared": [
+          "data-focus-clip",
+          "data-focus-scroll"
+        ],
+        "covered": [
+          "data-focus-clip",
+          "data-focus-scroll"
+        ],
+        "exempt": [],
+        "rules": 2
+      },
+      "actual": {
+        "domCounts": {
+          "data-focus-clip": 0,
+          "data-focus-scroll": 0
+        },
+        "errors": [
+          "required channel data-focus-clip not used in DOM",
+          "required channel data-focus-scroll not used in DOM",
+          "missing CSS rule for [data-focus-clip]:has(:focus-visible)",
+          "missing CSS rule for [data-focus-scroll]"
+        ]
+      },
+      "evidence": {
+        "errorCount": 4
+      }
+    },
+    {
+      "id": "implementation.computed-tokens",
+      "layer": "implementation",
+      "status": "fail",
+      "expected": {
+        "contexts": [
+          "dark",
+          "light"
+        ],
+        "tokens": 20,
+        "values": {
+          "dark": {
+            "sys.canvas": "#1A1A1A",
+            "sys.surface": "#1F1F1F",
+            "sys.brand": "#2B8CBE",
+            "sys.text-1": "#EDEDED",
+            "sys.overview-mark": "#666666",
+            "selection.container.surface": "#223743",
+            "selection.indicator.color": "#2B8CBE",
+            "focus.ring.color": "#2B8CBE",
+            "focus.ring.width": "2px",
+            "focus.ring.offset": "2px",
+            "focus.ring.reach": "4px",
+            "motion.feedback.duration": "120ms",
+            "motion.state.duration": "200ms",
+            "motion.reveal.duration": "260ms",
+            "motion.reveal.offset": "8px",
+            "overview.hitSize": "44px",
+            "overview.inset": "6px",
+            "overview.ladderPitch": "32px",
+            "overview.ladderMaxBlock": "420px",
+            "overview.ladderFade": "24px"
+          },
+          "light": {
+            "sys.canvas": "#FFFFFF",
+            "sys.surface": "#FAFAFA",
+            "sys.brand": "#2B8CBE",
+            "sys.text-1": "#1A1A1A",
+            "sys.overview-mark": "#949494",
+            "selection.container.surface": "#D9EAF4",
+            "selection.indicator.color": "#2B8CBE",
+            "focus.ring.color": "#2B8CBE",
+            "focus.ring.width": "2px",
+            "focus.ring.offset": "2px",
+            "focus.ring.reach": "4px",
+            "motion.feedback.duration": "120ms",
+            "motion.state.duration": "200ms",
+            "motion.reveal.duration": "260ms",
+            "motion.reveal.offset": "8px",
+            "overview.hitSize": "44px",
+            "overview.inset": "6px",
+            "overview.ladderPitch": "32px",
+            "overview.ladderMaxBlock": "420px",
+            "overview.ladderFade": "24px"
+          }
+        }
+      },
+      "actual": {
+        "values": {
+          "dark": {
+            "sys.canvas": "",
+            "sys.surface": "",
+            "sys.brand": "",
+            "sys.text-1": "",
+            "sys.overview-mark": "",
+            "selection.container.surface": "",
+            "selection.indicator.color": "",
+            "focus.ring.color": "",
+            "focus.ring.width": "",
+            "focus.ring.offset": "",
+            "focus.ring.reach": "",
+            "motion.feedback.duration": "",
+            "motion.state.duration": "",
+            "motion.reveal.duration": "",
+            "motion.reveal.offset": "",
+            "overview.hitSize": "",
+            "overview.inset": "",
+            "overview.ladderPitch": "",
+            "overview.ladderMaxBlock": "",
+            "overview.ladderFade": ""
+          },
+          "light": {
+            "sys.canvas": "",
+            "sys.surface": "",
+            "sys.brand": "",
+            "sys.text-1": "",
+            "sys.overview-mark": "",
+            "selection.container.surface": "",
+            "selection.indicator.color": "",
+            "focus.ring.color": "",
+            "focus.ring.width": "",
+            "focus.ring.offset": "",
+            "focus.ring.reach": "",
+            "motion.feedback.duration": "",
+            "motion.state.duration": "",
+            "motion.reveal.duration": "",
+            "motion.reveal.offset": "",
+            "overview.hitSize": "",
+            "overview.inset": "",
+            "overview.ladderPitch": "",
+            "overview.ladderMaxBlock": "",
+            "overview.ladderFade": ""
+          }
+        },
+        "diffs": [
+          {
+            "context": "dark",
+            "token": "sys.canvas",
+            "cssVar": "--sys-canvas",
+            "expected": "#1A1A1A",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "sys.surface",
+            "cssVar": "--sys-surface",
+            "expected": "#1F1F1F",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "sys.brand",
+            "cssVar": "--sys-brand",
+            "expected": "#2B8CBE",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "sys.text-1",
+            "cssVar": "--sys-text-1",
+            "expected": "#EDEDED",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "sys.overview-mark",
+            "cssVar": "--sys-overview-mark",
+            "expected": "#666666",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "selection.container.surface",
+            "cssVar": "--selection-container-surface",
+            "expected": "#223743",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "selection.indicator.color",
+            "cssVar": "--selection-indicator-color",
+            "expected": "#2B8CBE",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "focus.ring.color",
+            "cssVar": "--focus-ring-color",
+            "expected": "#2B8CBE",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "focus.ring.width",
+            "cssVar": "--focus-ring-width",
+            "expected": "2px",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "focus.ring.offset",
+            "cssVar": "--focus-ring-offset",
+            "expected": "2px",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "focus.ring.reach",
+            "cssVar": "--focus-ring-reach",
+            "expected": "4px",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "motion.feedback.duration",
+            "cssVar": "--motion-feedback-duration",
+            "expected": "120ms",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "motion.state.duration",
+            "cssVar": "--motion-state-duration",
+            "expected": "200ms",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "motion.reveal.duration",
+            "cssVar": "--motion-reveal-duration",
+            "expected": "260ms",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "motion.reveal.offset",
+            "cssVar": "--motion-reveal-offset",
+            "expected": "8px",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "overview.hitSize",
+            "cssVar": "--overview-hit-size",
+            "expected": "44px",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "overview.inset",
+            "cssVar": "--overview-inset",
+            "expected": "6px",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "overview.ladderPitch",
+            "cssVar": "--overview-ladder-pitch",
+            "expected": "32px",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "overview.ladderMaxBlock",
+            "cssVar": "--overview-ladder-max-block",
+            "expected": "420px",
+            "actual": ""
+          },
+          {
+            "context": "dark",
+            "token": "overview.ladderFade",
+            "cssVar": "--overview-ladder-fade",
+            "expected": "24px",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "sys.canvas",
+            "cssVar": "--sys-canvas",
+            "expected": "#FFFFFF",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "sys.surface",
+            "cssVar": "--sys-surface",
+            "expected": "#FAFAFA",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "sys.brand",
+            "cssVar": "--sys-brand",
+            "expected": "#2B8CBE",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "sys.text-1",
+            "cssVar": "--sys-text-1",
+            "expected": "#1A1A1A",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "sys.overview-mark",
+            "cssVar": "--sys-overview-mark",
+            "expected": "#949494",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "selection.container.surface",
+            "cssVar": "--selection-container-surface",
+            "expected": "#D9EAF4",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "selection.indicator.color",
+            "cssVar": "--selection-indicator-color",
+            "expected": "#2B8CBE",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "focus.ring.color",
+            "cssVar": "--focus-ring-color",
+            "expected": "#2B8CBE",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "focus.ring.width",
+            "cssVar": "--focus-ring-width",
+            "expected": "2px",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "focus.ring.offset",
+            "cssVar": "--focus-ring-offset",
+            "expected": "2px",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "focus.ring.reach",
+            "cssVar": "--focus-ring-reach",
+            "expected": "4px",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "motion.feedback.duration",
+            "cssVar": "--motion-feedback-duration",
+            "expected": "120ms",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "motion.state.duration",
+            "cssVar": "--motion-state-duration",
+            "expected": "200ms",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "motion.reveal.duration",
+            "cssVar": "--motion-reveal-duration",
+            "expected": "260ms",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "motion.reveal.offset",
+            "cssVar": "--motion-reveal-offset",
+            "expected": "8px",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "overview.hitSize",
+            "cssVar": "--overview-hit-size",
+            "expected": "44px",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "overview.inset",
+            "cssVar": "--overview-inset",
+            "expected": "6px",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "overview.ladderPitch",
+            "cssVar": "--overview-ladder-pitch",
+            "expected": "32px",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "overview.ladderMaxBlock",
+            "cssVar": "--overview-ladder-max-block",
+            "expected": "420px",
+            "actual": ""
+          },
+          {
+            "context": "light",
+            "token": "overview.ladderFade",
+            "cssVar": "--overview-ladder-fade",
+            "expected": "24px",
+            "actual": ""
+          }
+        ]
+      },
+      "evidence": {
+        "diffCount": 40
+      }
+    },
+    {
+      "id": "implementation.focus-ownership",
+      "layer": "implementation",
+      "status": "fail",
+      "expected": {
+        "ownerAttr": "data-focus-owner",
+        "inputAttr": "data-focus-input",
+        "minOwners": 1,
+        "everyOwnerHasInput": true,
+        "everyInputHasOwner": true
+      },
+      "actual": {
+        "owners": 0,
+        "inputs": 0,
+        "ownersWithInput": 0,
+        "inputsInsideOwner": 0
+      },
+      "evidence": null
+    },
+    {
+      "id": "implementation.focus-owner-live",
+      "layer": "implementation",
+      "status": "fail",
+      "expected": {
+        "ownerOutlineStyle": "solid",
+        "ownerOutlineWidth": 2,
+        "ownerOutlineOffset": 2,
+        "inputOutlineStyle": "none/0"
+      },
+      "actual": {
+        "found": false
+      },
+      "evidence": null
+    },
+    {
+      "id": "implementation.focus-clip-live",
+      "layer": "implementation",
+      "status": "fail",
+      "expected": {
+        "focusVisible": true,
+        "overflowX": "clip",
+        "overflowY": "clip",
+        "overflowClipMarginPx": ">= 4"
+      },
+      "actual": {
+        "found": false
+      },
+      "evidence": null
+    },
+    {
+      "id": "implementation.focus-scroll-live",
+      "layer": "implementation",
+      "status": "fail",
+      "expected": {
+        "paddingTopPx": 4,
+        "marginTopPx": -4,
+        "scrollPaddingTopPx": 4,
+        "visibleScanContainers": "all"
+      },
+      "actual": [],
+      "evidence": null
+    },
+    {
+      "id": "implementation.reduced-motion",
+      "layer": "implementation",
+      "status": "pass",
+      "expected": {
+        "maxDurationMs": 0.001,
+        "bodyScrollBehavior": "auto"
+      },
+      "actual": {
+        "body": {
+          "transition": "0s",
+          "animation": "0s",
+          "scroll": "auto"
+        },
+        "root": {
+          "transition": "0s",
+          "animation": "0s",
+          "scroll": "auto"
+        }
+      },
+      "evidence": null
+    },
+    {
+      "id": "implementation.index-ladder",
+      "layer": "implementation",
+      "status": "fail",
+      "expected": {
+        "pitch": 32,
+        "inset": 6,
+        "hit": 44,
+        "maxBlock": 420,
+        "count": 0,
+        "expectedCenters": [],
+        "expectedHeight": 12
+      },
+      "actual": {
+        "measured": {
+          "rail": false,
+          "track": false,
+          "marks": 0
+        },
+        "differences": [
+          "rail missing or hidden",
+          "visible marks 0 < minTurns 2",
+          "track overflowY undefined not auto/scroll"
+        ]
+      },
+      "evidence": {
+        "errorCount": 3
+      }
+    },
+    {
+      "id": "implementation.index-ladder-independence",
+      "layer": "implementation",
+      "status": "fail",
+      "expected": {
+        "contentDeltaPx": 900,
+        "centersInvariant": true,
+        "pitchInvariant": 32
+      },
+      "actual": {
+        "found": false
+      },
+      "evidence": null
+    },
+    {
+      "id": "implementation.outline-rows",
+      "layer": "implementation",
+      "status": "fail",
+      "expected": {
+        "selector": ".turn-outline-row",
+        "minHeightPx": 44,
+        "minRows": 1
+      },
+      "actual": {
+        "count": 0,
+        "heights": []
+      },
+      "evidence": null
+    },
+    {
+      "id": "implementation.runtime-errors",
+      "layer": "implementation",
+      "status": "pass",
+      "expected": "no uncaught exceptions / console errors during verification",
+      "actual": [],
+      "evidence": null
+    }
+  ]
+}
