@@ -6,7 +6,7 @@
 
 ## 入口与 A1 修订
 
-- 原 Stage 0 manifest（`42cae8…`）不动；新 A1 manifest：`DSH-STAGE-0-CONSUMPTION-CONTRACT-A1.json`（`251c14ca…`）。
+- 原 Stage 0 manifest（`42cae8…`）不动；新 A1 manifest：`DSH-STAGE-0-CONSUMPTION-CONTRACT-A1.json`（`9db0fbac…`）。
 - `consumer.render_path` 改为：原生 WebUI `/` 消费同一 `SemanticSnapshot` 的 `/api/state`；`/frame` 维持终端 TUI（I.84）。
 - A1 同时把 C4 的“Web 自绘一层不进 /frame”改为 `snapshot_bypass/web-local-layer`，把 determinism 改为 `/api/state` 语义投影（忽略 `took_ms`）；不改变 20 roles / 8 relations / 5 state channels / tierSource。
 - 人类原话“接受A”单：`STAGE2-A1-ACCEPTANCE-2026-12-24.json`。未代签。
