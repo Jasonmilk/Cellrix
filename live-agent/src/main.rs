@@ -195,12 +195,12 @@ fn snapshot_with_sessions(
     snap
 }
 
-/// 取最近 N 条的 `(job_id, preview)`——**继续会话**只需要这两个。
+/// 取最近 N 条的 `(period_id?, preview)`——**继续会话**只用 `period_id` 作唯一锚点。
 /// 「继续第 N 条会话」用的列表：**`None` = 取不到**，`Some(vec![])` = 真的没有会话。
 ///
-/// 为什么必须分开（2026-12-11）：两者过去都是空 `Vec` ⇒ 恢复动作一律报「没有第 N 条会话」，
-/// 把"上游挂了"读成"你点错了"。与 `fetch_sessions` 同一族，这里补齐。
-async fn fetch_session_jobs(endpoint: &str, n: usize) -> Option<Vec<(String, String)>> {
+/// `job_id` 是派生摘要/展示字段，不作为恢复句柄；`period_id` 缺失保留 `None`，
+/// 由 `resume_session` 具名报错，不静默回退到可能歧义的摘要（2026-12-30）。
+async fn fetch_session_jobs(endpoint: &str, n: usize) -> Option<Vec<(Option<String>, String)>> {
     let v = reqwest::get(format!("{endpoint}/v1/sessions"))
         .await
         .and_then(|r| r.error_for_status())
@@ -208,13 +208,13 @@ async fn fetch_session_jobs(endpoint: &str, n: usize) -> Option<Vec<(String, Str
     let json = v.json::<serde_json::Value>().await.ok()?;
     let arr = json.get("periods").and_then(|p| p.as_array())?;
     Some(arr.iter().take(n).map(|p| {
-        (p.get("job_id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        (p.get("period_id").and_then(|x| x.as_str()).filter(|x| !x.is_empty()).map(str::to_string),
          p.get("preview").and_then(|x| x.as_str()).unwrap_or("").chars().take(20).collect())
     }).collect())
 }
 
 /// 恢复动作失败时**该说什么**（纯函数，两向可测）：取不到 ≠ 你点错了。
-fn resume_error(sessions: &Option<Vec<(String, String)>>, idx: usize) -> String {
+fn resume_error(sessions: &Option<Vec<(Option<String>, String)>>, idx: usize) -> String {
     match sessions {
         None => "会话列表取不到（/v1/sessions 失败）——不是「没有这一条」".to_string(),
         Some(list) => format!("没有第 {idx} 条会话（共 {} 条）", list.len()),
@@ -396,10 +396,14 @@ fn model_of(line: &str) -> Option<String> {
     v.get("model").and_then(|m| m.as_str()).map(str::to_string)
 }
 
-/// 收尾帧的 `job_id`：**下一轮必须回传**，否则每次都是新根（对话不连续）。
-fn job_of(line: &str) -> Option<String> {
+/// 收尾帧的 `period_id`：**唯一续聊锚点**（下一轮仍用 `/v1/chat` 的 `job_id` 入参回传）。
+/// legacy 与 Foundation 都只认这个字段；不读 `job_id`（可能是摘要）或 `replay_job_id`。
+fn period_of(line: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
-    v.get("job_id").and_then(|j| j.as_str()).map(str::to_string)
+    v.get("period_id")
+        .and_then(|p| p.as_str())
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
 }
 
 /// 收尾帧里的记忆摘要（`reachable(nodes=20, newest=…)`）：只**显示**，不进 prompt。
@@ -482,7 +486,7 @@ async fn answer(
     let mut gate = StreamGate::new();
     let mut reply: Option<String> = None;
     let mut model: Option<String> = None;
-    let mut job: Option<String> = None;
+    let mut period: Option<String> = None;
     let mut memory: Option<String> = None;
     let mut tools: Option<String> = None;
     let mut tools_raw: Option<String> = None;
@@ -524,8 +528,8 @@ async fn answer(
             if let Some(name) = model_of(line.trim_end()) {
                 model = Some(name);
             }
-            if let Some(id) = job_of(line.trim_end()) {
-                job = Some(id);
+            if let Some(id) = period_of(line.trim_end()) {
+                period = Some(id);
             }
             if let Some(m) = memory_of(line.trim_end()) {
                 memory = Some(m);
@@ -628,7 +632,17 @@ async fn answer(
     if let Some(m) = &memory {
         *mem_slot.lock().await = m.clone();
     }
-    *job_slot.lock().await = job.clone();
+    /* **只认 period_id**（2026-12-30，ADR-0057 消费面）：legacy 与 Foundation 都不做模式分支。
+     * 响应没有 period_id ⇒ 具名失败并清空锚点，绝不静默退回 `job_id`/`replay_job_id` 摘要。 */
+    match period {
+        Some(period) => *job_slot.lock().await = Some(period),
+        None => {
+            *job_slot.lock().await = None;
+            let why = "响应缺少 period_id，无法设置唯一续聊锚点（不回退到 job_id 摘要）";
+            eprintln!("[live-agent] {why}");
+            return Err(anyhow::anyhow!(why));
+        }
+    }
     let who = model.unwrap_or_default();
     let mem = memory.unwrap_or_default();
     *tools_slot.lock().await = tools_raw.clone().unwrap_or_else(|| "[]".to_string());
@@ -891,17 +905,28 @@ async fn main() -> Result<()> {
             .unwrap_or_default()
             .to_string();
         if req.action_id == "resume_session" {
-            /* **继续某段会话**（2026-12-11）：把该 period 的 job_id 设为后续对话的锚点。
-             * 依据：`/v1/sessions` 每个 period 都带 `job_id`；`/v1/chat` 带 `job_id` 即"继续"。 */
+            /* **继续某段会话**（2026-12-30）：锚点取 `/v1/sessions` 条目的 `period_id`；
+             * `job_id` 是摘要/展示字段，绝不作恢复句柄；缺失时具名失败，不静默回退摘要。 */
             let idx = req.parameters.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
             let list = fetch_session_jobs(&endpoint, 8).await;
             match list.as_ref().and_then(|l| l.get(idx)) {
-                Some((job, preview)) => {
-                    *job_slot.lock().await = Some(job.clone());
-                    eprintln!("[live-agent] 继续会话: job={job} preview={preview}");
+                Some((Some(period), preview)) => {
+                    *job_slot.lock().await = Some(period.clone());
+                    eprintln!("[live-agent] 继续会话: period={period} preview={preview}");
                     let _ = write_msg(
                         &writer,
-                        &ActionResponse::Success { message: format!("继续会话 {job}") },
+                        &ActionResponse::Success { message: format!("继续会话 {period}") },
+                    )
+                    .await;
+                }
+                Some((None, _)) => {
+                    let error = format!(
+                        "第 {idx} 条会话缺少 period_id，无法恢复（不回退到 job_id 摘要）"
+                    );
+                    eprintln!("[live-agent] {error}");
+                    let _ = write_msg(
+                        &writer,
+                        &ActionResponse::Failure { error, recoverable: true },
                     )
                     .await;
                 }
@@ -955,7 +980,19 @@ async fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{memory_of, tools_line, tools_of, unreachable_notice, StreamGate};
+    use super::{memory_of, period_of, tools_line, tools_of, unreachable_notice, StreamGate};
+
+    /// 直接 chat 锚点只从 `period_id` 取；`job_id`/`replay_job_id` 是摘要/展示语义，不得当锚点。
+    #[test]
+    fn period_anchor_is_period_id_only() {
+        let legacy = r#"data: {"reply":"hi","job_id":"run-digest","period_id":"run-digest-p0001"}"#;
+        let foundation = r#"data: {"reply":"hi","job_id":"run-digest-p0001","replay_job_id":"run-digest","period_id":"run-digest-p0001"}"#;
+        let missing = r#"data: {"reply":"hi","job_id":"run-digest","replay_job_id":"run-digest"}"#;
+        assert_eq!(period_of(legacy).as_deref(), Some("run-digest-p0001"));
+        assert_eq!(period_of(foundation).as_deref(), Some("run-digest-p0001"));
+        assert_eq!(period_of(missing), None);
+        assert_eq!(period_of(r#"data: {"period_id":""}"#), None);
+    }
 
     /// **分级提示**（2026-12-11）：1–2 轮是低干扰提示、**不得**带 `✗`；≥3 轮升级成错误（带 `✗` 与轮数）。
     /// 这条判据存在的理由：跨轮计数过去是每轮归零的局部量 ⇒ `>= 3` **永远不可达**，

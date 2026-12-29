@@ -52,7 +52,7 @@ fn serve(memory_json: &'static str) -> String {
                 "/v1/chat" => {
                     /* `memory` 必须是**字符串**（里面再嵌 JSON），这是协议的既有形状。 */
                     let line = format!(
-                        "data: {{\"delta\":\"ok\"}}\n\ndata: {{\"reply\":\"答\",\"memory\":{}}}\n\n",
+                        "data: {{\"delta\":\"ok\"}}\n\ndata: {{\"reply\":\"答\",\"period_id\":\"p-tools-001\",\"memory\":{}}}\n\n",
                         memory_json
                     );
                     ("text/event-stream", line)

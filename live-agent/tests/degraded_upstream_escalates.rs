@@ -92,7 +92,7 @@ fn spawn_fake_anaphase() -> (String, Arc<AtomicUsize>) {
         "/v1/chat" => (
             "200 OK",
             "text/event-stream",
-            "data: {\"delta\":\"ok\"}\n\ndata: {\"reply\":\"hi\"}\n\n".to_string(),
+            "data: {\"delta\":\"ok\"}\n\ndata: {\"reply\":\"hi\",\"period_id\":\"p-degraded-001\"}\n\n".to_string(),
         ),
         _ => ("404 Not Found", "text/plain", "no".to_string()),
     }));
@@ -203,7 +203,7 @@ async fn a_plan_stream_never_reaches_the_body_end_to_end() {
                 "data: {\"delta\":\"{\\\"calls\\\":[\"}\n\n",
                 "data: {\"delta\":\"{\\\"tool\\\":\\\"calc\\\"}\"}\n\n",
                 "data: {\"delta\":\"]}\"}\n\n",
-                "data: {\"reply\":\"算好了 7^9\"}\n\n"
+                "data: {\"reply\":\"算好了 7^9\",\"period_id\":\"p-plan-001\"}\n\n"
             )
             .to_string(),
         ),
@@ -213,7 +213,7 @@ async fn a_plan_stream_never_reaches_the_body_end_to_end() {
             concat!(
                 "data: {\"delta\":\"第一块\"}\n\n",
                 "data: {\"delta\":\"第二块\"}\n\n",
-                "data: {\"reply\":\"第一块第二块\"}\n\n"
+                "data: {\"reply\":\"第一块第二块\",\"period_id\":\"p-answer-001\"}\n\n"
             )
             .to_string(),
         ),
