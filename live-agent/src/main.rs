@@ -19,6 +19,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::Mutex;
 
+mod webui;
+
 const FORMAT_HEADER: &str = "CIB/1.0 MSGPACK\n";
 /// 心跳 19 秒（协议默认），但**读端 5 秒超时** ⇒ 另有 200ms 的快照节拍让流不断
 /// （与 `mock-agent` 同一节奏；少了它，界面会读到 "Read timeout" 并把它显示成"无法连接 agent"）。
@@ -56,29 +58,55 @@ fn approval_resume_action() -> cellrix_protocol::Action {
     }
 }
 
-/// live-agent 自己声明的显式续接动作必须始终在 manifest 里；
-/// 上游 manifest 既有 actions 原样保留，避免丢失 Chat/模型等入口。
+/// 暴露给 WebUI 的动作面 = live-agent 真正实现的四个动作。
+///
+/// 上游 manifest 里原本声明了 `status` / `steer_message`，但 live-agent 从不
+/// 处理它们；保留会让 WebUI 以为可调用。这里统一替换为真实动作定义，既过滤
+/// 死动作，也把 `resume_session` / `set_model_preference` 的真实参数合同写明。
+/// 不提供 approve / deny / freeze：唯一批准渠道是真实 TTY operator。
 fn with_resume_approval(mut manifest: CapabilityManifest) -> CapabilityManifest {
-    if !manifest.actions.iter().any(|a| a.id == "resume_approval") {
-        manifest.actions.push(approval_resume_action());
-    }
+    manifest.actions = vec![
+        cellrix_protocol::Action {
+            id: "send_message".into(),
+            label: "Send".into(),
+            security_class: SecurityClass::Normal,
+            lease_ms: None,
+            parameters: serde_json::json!({ "message": { "type": "string" } }),
+        },
+        cellrix_protocol::Action {
+            id: "resume_session".into(),
+            label: "Select a real conversation period as the continuation anchor".into(),
+            security_class: SecurityClass::Normal,
+            lease_ms: None,
+            parameters: serde_json::json!({
+                "conversation_id": { "type": "string" },
+                "period_id": { "type": "string" },
+                "index": { "type": "integer", "description": "legacy compatibility; still resolves to a real period_id" }
+            }),
+        },
+        cellrix_protocol::Action {
+            id: "set_model_preference".into(),
+            label: "Set the model preference for the selected conversation".into(),
+            security_class: SecurityClass::Normal,
+            lease_ms: None,
+            parameters: serde_json::json!({
+                "mode": { "type": "string", "enum": ["default", "auto", "group", "manual"] },
+                "conversation_id": { "type": "string" },
+                "supplier_id": { "type": "string" },
+                "model_id": { "type": "string" },
+                "group_id": { "type": "string" }
+            }),
+        },
+        approval_resume_action(),
+    ];
     manifest
 }
 
 fn manifest() -> CapabilityManifest {
-    CapabilityManifest {
+    with_resume_approval(CapabilityManifest {
         agent_name: "anaphase-live".into(),
         version: "0.1.0".into(),
-        actions: vec![
-            cellrix_protocol::Action {
-                id: "send_message".into(),
-                label: "Send".into(),
-                security_class: SecurityClass::Normal,
-                lease_ms: None,
-                parameters: serde_json::json!({ "message": { "type": "string" } }),
-            },
-            approval_resume_action(),
-        ],
+        actions: Vec::new(),
         layout_hints: Some(LayoutHints {
             preferred_panels: Vec::new(),
             grid: Some(GridDefinition {
@@ -102,7 +130,7 @@ fn manifest() -> CapabilityManifest {
                 ],
             }),
         }),
-    }
+    })
 }
 
 /// **真链快照**（2026-12-09）：上游可达就用它的 `semantic_tree` + `metrics`，
@@ -886,11 +914,341 @@ async fn request_resume(endpoint: &str, params: &serde_json::Value) -> ActionRes
     }
 }
 
+async fn fetch_runtime_kind(endpoint: &str) -> Option<String> {
+    let client = reqwest::Client::builder().no_proxy().build().ok()?;
+    let resp = client.get(format!("{endpoint}/v1/runtime/info")).send().await.ok()?.error_for_status().ok()?;
+    let v: serde_json::Value = resp.json().await.ok()?;
+    v.get("runtime").and_then(|r| r.as_str()).map(str::to_string)
+}
+
+fn clean_param_str(v: &serde_json::Value, key: &str) -> std::result::Result<String, String> {
+    let raw = v.as_str().ok_or_else(|| format!("{key} must be a string"))?;
+    let s = raw.trim();
+    if s.len() > 256 {
+        return Err(format!("{key} is too long (max 256 bytes)"));
+    }
+    if s.chars().any(char::is_control) {
+        return Err(format!("{key} must not contain control characters"));
+    }
+    Ok(s.to_string())
+}
+
+async fn root_for_period(endpoint: &str, period_id: &str) -> Option<String> {
+    let doc = webui::fetch_sessions_doc(endpoint, None).await?;
+    let rows = webui::parse_periods(&doc);
+    webui::root_of(&rows, period_id)
+}
+
+async fn handle_resume_session(
+    endpoint: &str,
+    params: &serde_json::Value,
+    job_slot: &std::sync::Arc<Mutex<Option<String>>>,
+    root_slot: &std::sync::Arc<Mutex<Option<String>>>,
+) -> ActionResponse {
+    let Some(obj) = params.as_object() else {
+        return ActionResponse::Failure { error: "invalid_parameters: resume_session expects an object".into(), recoverable: true };
+    };
+    for key in obj.keys() {
+        if !["conversation_id", "period_id", "index"].contains(&key.as_str()) {
+            return ActionResponse::Failure { error: format!("invalid_parameters: unknown field `{key}`"), recoverable: true };
+        }
+    }
+    let has_new = obj.contains_key("conversation_id") || obj.contains_key("period_id");
+    if has_new {
+        if obj.contains_key("index") {
+            return ActionResponse::Failure {
+                error: "invalid_parameters: use either {conversation_id, period_id} or legacy {index}, not both".into(),
+                recoverable: true,
+            };
+        }
+        let cid = match obj.get("conversation_id") {
+            Some(v) => match clean_param_str(v, "conversation_id") {
+                Ok(s) => s,
+                Err(e) => return ActionResponse::Failure { error: format!("invalid_parameters: {e}"), recoverable: true },
+            },
+            None => return ActionResponse::Failure { error: "invalid_parameters: conversation_id is required".into(), recoverable: true },
+        };
+        let pid = match obj.get("period_id") {
+            Some(v) => match clean_param_str(v, "period_id") {
+                Ok(s) => s,
+                Err(e) => return ActionResponse::Failure { error: format!("invalid_parameters: {e}"), recoverable: true },
+            },
+            None => return ActionResponse::Failure { error: "invalid_parameters: period_id is required".into(), recoverable: true },
+        };
+        if cid.is_empty() && pid.is_empty() {
+            *job_slot.lock().await = None;
+            *root_slot.lock().await = None;
+            eprintln!("[live-agent] 新会话：清空 period 锚点与当前会话根");
+            return ActionResponse::Success { message: "已切换到新会话".into() };
+        }
+        if cid.is_empty() || pid.is_empty() {
+            return ActionResponse::Failure {
+                error: "invalid_parameters: conversation_id and period_id must both be empty (new chat) or both non-empty".into(),
+                recoverable: true,
+            };
+        }
+        let Some(doc) = webui::fetch_sessions_doc(endpoint, None).await else {
+            return ActionResponse::Failure { error: "sessions_unavailable: /v1/sessions 取不到，无法校验会话归属".into(), recoverable: true };
+        };
+        let mut rows = webui::parse_periods(&doc);
+        if let Err(_e) = webui::validate_selection(&rows, &cid, &pid) {
+            // Selection may be outside the default window; retry once with a wide read.
+            if let Some(wide) = webui::fetch_sessions_doc(endpoint, Some(2000)).await {
+                rows = webui::parse_periods(&wide);
+            }
+        }
+        if let Err(e) = webui::validate_selection(&rows, &cid, &pid) {
+            return ActionResponse::Failure { error: format!("invalid_selection: {e}"), recoverable: true };
+        }
+        *job_slot.lock().await = Some(pid.clone());
+        *root_slot.lock().await = Some(cid.clone());
+        eprintln!("[live-agent] 选中会话: root={cid} period={pid}");
+        return ActionResponse::Success { message: format!("已选会话 {cid}，period 锚点 {pid}") };
+    }
+    // Legacy `{index}` compatibility: still resolves to a real period_id anchor.
+    let idx = match obj.get("index").and_then(|v| v.as_u64()) {
+        Some(i) => i as usize,
+        None => {
+            return ActionResponse::Failure {
+                error: "invalid_parameters: expected {conversation_id, period_id} (or legacy {index})".into(),
+                recoverable: true,
+            }
+        }
+    };
+    let list = fetch_session_jobs(endpoint, 8).await;
+    match list.as_ref().and_then(|l| l.get(idx)) {
+        Some((Some(period), preview)) => {
+            *job_slot.lock().await = Some(period.clone());
+            if let Some(root) = root_for_period(endpoint, period).await {
+                *root_slot.lock().await = Some(root);
+            }
+            eprintln!("[live-agent] 继续会话: period={period} preview={preview}");
+            ActionResponse::Success { message: format!("继续会话 {period}") }
+        }
+        Some((None, _)) => ActionResponse::Failure {
+            error: format!("第 {idx} 条会话缺少 period_id，无法恢复（不回退到 job_id 摘要）"),
+            recoverable: true,
+        },
+        None => ActionResponse::Failure { error: resume_error(&list, idx), recoverable: true },
+    }
+}
+
+async fn handle_set_model_preference(
+    endpoint: &str,
+    params: &serde_json::Value,
+    root_slot: &std::sync::Arc<Mutex<Option<String>>>,
+) -> ActionResponse {
+    let Some(obj) = params.as_object() else {
+        return ActionResponse::Failure { error: "invalid_parameters: set_model_preference expects an object".into(), recoverable: true };
+    };
+    for key in obj.keys() {
+        if !["mode", "conversation_id", "supplier_id", "model_id", "group_id"].contains(&key.as_str()) {
+            return ActionResponse::Failure { error: format!("invalid_parameters: unknown field `{key}`"), recoverable: true };
+        }
+    }
+    let mode = match obj.get("mode").map(|v| clean_param_str(v, "mode")) {
+        Some(Ok(m)) if !m.is_empty() => m,
+        Some(Err(e)) => return ActionResponse::Failure { error: format!("invalid_parameters: {e}"), recoverable: true },
+        _ => return ActionResponse::Failure { error: "invalid_parameters: mode is required".into(), recoverable: true },
+    };
+    let field = |key: &str| -> std::result::Result<Option<String>, String> {
+        match obj.get(key) {
+            None | Some(serde_json::Value::Null) => Ok(None),
+            Some(v) => clean_param_str(v, key).map(|s| if s.is_empty() { None } else { Some(s) }),
+        }
+    };
+    let cid_param = match field("conversation_id") {
+        Ok(v) => v,
+        Err(e) => return ActionResponse::Failure { error: format!("invalid_parameters: {e}"), recoverable: true },
+    };
+    let supplier_id = match field("supplier_id") {
+        Ok(v) => v,
+        Err(e) => return ActionResponse::Failure { error: format!("invalid_parameters: {e}"), recoverable: true },
+    };
+    let model_id = match field("model_id") {
+        Ok(v) => v,
+        Err(e) => return ActionResponse::Failure { error: format!("invalid_parameters: {e}"), recoverable: true },
+    };
+    let group_id = match field("group_id") {
+        Ok(v) => v,
+        Err(e) => return ActionResponse::Failure { error: format!("invalid_parameters: {e}"), recoverable: true },
+    };
+    let current = root_slot.lock().await.clone();
+    let target = match cid_param {
+        Some(cid) => match &current {
+            Some(root) if root == &cid => Some(cid),
+            _ => {
+                return ActionResponse::Failure {
+                    error: "conversation_not_selected: conversation_id does not match the selected conversation".into(),
+                    recoverable: true,
+                }
+            }
+        },
+        None => current,
+    };
+    let mut payload = serde_json::json!({ "mode": mode });
+    if let Some(root) = &target {
+        payload["conversation_id"] = serde_json::json!(root);
+    }
+    match mode.as_str() {
+        "default" | "auto" => {
+            if supplier_id.is_some() || model_id.is_some() || group_id.is_some() {
+                return ActionResponse::Failure {
+                    error: format!("invalid_parameters: mode `{mode}` must not include supplier_id, model_id or group_id"),
+                    recoverable: true,
+                };
+            }
+        }
+        "manual" => {
+            if supplier_id.is_none() || model_id.is_none() || group_id.is_some() {
+                return ActionResponse::Failure {
+                    error: "invalid_parameters: manual mode requires supplier_id and model_id (and no group_id)".into(),
+                    recoverable: true,
+                };
+            }
+            payload["supplier_id"] = serde_json::json!(supplier_id.unwrap_or_default());
+            payload["model_id"] = serde_json::json!(model_id.unwrap_or_default());
+        }
+        "group" => {
+            if group_id.is_none() || supplier_id.is_some() || model_id.is_some() {
+                return ActionResponse::Failure {
+                    error: "invalid_parameters: group mode requires group_id (and no supplier_id/model_id)".into(),
+                    recoverable: true,
+                };
+            }
+            payload["group_id"] = serde_json::json!(group_id.unwrap_or_default());
+        }
+        other => {
+            return ActionResponse::Failure {
+                error: format!("invalid_mode: `{other}` (expected default|auto|group|manual)"),
+                recoverable: true,
+            }
+        }
+    }
+    let client = reqwest::Client::builder().no_proxy().build().expect("local model preference client");
+    let resp = match client.post(format!("{endpoint}/v1/model-preference")).json(&payload).send().await {
+        Ok(r) => r,
+        Err(e) => return ActionResponse::Failure { error: format!("model_preference_request_failed: {e}"), recoverable: true },
+    };
+    let http_status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    let parsed: std::result::Result<serde_json::Value, _> = serde_json::from_str(&text);
+    let v = match parsed {
+        Ok(v) => v,
+        Err(e) => return ActionResponse::Failure { error: format!("model_preference_bad_response: HTTP {http_status}: {e}"), recoverable: true },
+    };
+    if !http_status.is_success() || v.get("ok").and_then(|x| x.as_bool()) != Some(true) {
+        let code = v.get("error").and_then(|x| x.as_str()).unwrap_or("unknown");
+        let detail = v.get("detail").and_then(|x| x.as_str()).unwrap_or("");
+        return ActionResponse::Failure {
+            error: format!("model_preference_rejected: HTTP {} {code}: {detail}", http_status.as_u16()),
+            recoverable: true,
+        };
+    }
+    let expected_cid = target.clone().unwrap_or_default();
+    if v.get("conversation_id").and_then(|x| x.as_str()).unwrap_or("") != expected_cid {
+        return ActionResponse::Failure {
+            error: "model_preference_response_mismatch: conversation_id changed".into(),
+            recoverable: false,
+        };
+    }
+    let pref = v.get("preference");
+    let canonical = match mode.as_str() {
+        "default" => pref.map(|p| p.is_null()).unwrap_or(true),
+        "auto" | "group" | "manual" => pref.and_then(|p| p.get("mode")).and_then(|m| m.as_str()) == Some(mode.as_str()),
+        _ => false,
+    };
+    if !canonical {
+        return ActionResponse::Failure {
+            error: format!("model_preference_response_mismatch: expected mode `{mode}`"),
+            recoverable: false,
+        };
+    }
+    let message = v
+        .get("message")
+        .and_then(|m| m.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("模型偏好已保存（{mode}）；下一个 Turn 生效"));
+    eprintln!("[live-agent] 模型偏好: root={:?} mode={mode} saved=true", target);
+    ActionResponse::Success { message }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn refresh_and_push(
+    w: &Writer,
+    endpoint: &str,
+    snapshot_slot: &std::sync::Arc<Mutex<Option<cellrix_protocol::SemanticSnapshot>>>,
+    root_slot: &std::sync::Arc<Mutex<Option<String>>>,
+    job_slot: &std::sync::Arc<Mutex<Option<String>>>,
+    active_model_slot: &std::sync::Arc<Mutex<Option<serde_json::Value>>>,
+) {
+    let Some(base) = snapshot_slot.lock().await.clone() else { return };
+    let root = root_slot.lock().await.clone();
+    let anchor = job_slot.lock().await.clone();
+    let active = active_model_slot.lock().await.clone();
+    let doc = webui::fetch_sessions_doc(endpoint, None).await;
+    if doc.is_none() {
+        eprintln!("[live-agent] snapshot refresh: /v1/sessions unavailable; sessions marked unavailable");
+    }
+    let pref = match webui::fetch_model_preference(endpoint, root.as_deref()).await {
+        Ok(p) => Some(p),
+        Err(e) => {
+            eprintln!("[live-agent] snapshot refresh: model preference unavailable ({e}); keeping prior value");
+            None
+        }
+    };
+    let conv = match &root {
+        Some(r) => match &doc {
+            Some(d) => {
+                let rows = webui::parse_periods(d);
+                match webui::build_conversation(endpoint, &rows, r).await {
+                    Ok(v) => Some(v),
+                    Err(e) => {
+                        eprintln!("[live-agent] snapshot refresh: conversation projection unavailable ({e}); keeping prior value");
+                        None
+                    }
+                }
+            }
+            None => None,
+        },
+        None => Some(webui::empty_conversation()),
+    };
+    let snap = webui::apply_snapshot(&base, doc.as_ref(), root.as_deref(), anchor.as_deref(), pref, conv, active);
+    *snapshot_slot.lock().await = Some(snap.clone());
+    let _ = write_msg(w, &AgentEvent::Snapshot(snap)).await;
+}
+
+fn active_model_from_route(route: Option<&serde_json::Value>, model: Option<&str>) -> Option<serde_json::Value> {
+    let model_id = route
+        .and_then(|r| r.get("model_id"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .or(model.filter(|s| !s.is_empty()))?;
+    let mut out = serde_json::json!({ "model": model_id });
+    if let Some(r) = route {
+        if let Some(v) = r.get("model_id").and_then(|v| v.as_str()) {
+            out["model_id"] = serde_json::json!(v);
+        }
+        if let Some(v) = r.get("supplier_id").and_then(|v| v.as_str()) {
+            out["supplier_id"] = serde_json::json!(v);
+        }
+        if let Some(v) = r.get("policy").and_then(|v| v.as_str()) {
+            out["policy"] = serde_json::json!(v);
+        }
+        if let Some(v) = r.get("mode").and_then(|v| v.as_str()) {
+            out["mode"] = serde_json::json!(v);
+        }
+    }
+    Some(out)
+}
+
 async fn answer(
     w: &Writer,
     plan_slot: &std::sync::Arc<Mutex<String>>,
     model_slot: &std::sync::Arc<Mutex<String>>,
     job_slot: &std::sync::Arc<Mutex<Option<String>>>,
+    root_slot: &std::sync::Arc<Mutex<Option<String>>>,
+    active_model_slot: &std::sync::Arc<Mutex<Option<serde_json::Value>>>,
     mem_slot: &std::sync::Arc<Mutex<String>>,
     think_slot: &std::sync::Arc<Mutex<String>>,
     tools_slot: &std::sync::Arc<Mutex<String>>,
@@ -903,6 +1261,7 @@ async fn answer(
     turn: u64,
     job: Option<&str>,
     real_chain: bool,
+    foundation_mode: bool,
 ) -> Result<ChatOutcome> {
     let resp = reqwest::Client::builder().no_proxy().build().expect("local chat client")
         .post(format!("{endpoint}/v1/chat"))
@@ -940,6 +1299,7 @@ async fn answer(
     let mut memory: Option<String> = None;
     let mut tools: Option<String> = None;
     let mut tools_raw: Option<String> = None;
+    let mut route_obs: Option<serde_json::Value> = None;
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
         rest.push_str(&String::from_utf8_lossy(&chunk?));
@@ -988,6 +1348,9 @@ async fn answer(
                 tools = Some(t);
             }
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(line.trim_end().trim_start_matches("data: ").trim()) {
+                if let Some(r) = v.get("route") {
+                    route_obs = Some(r.clone());
+                }
                 if let Some(m) = v.get("memory").and_then(|m| m.as_str()) {
                     if let Ok(mm) = serde_json::from_str::<serde_json::Value>(m) {
                         if let Some(a) = mm.get("tools") { tools_raw = Some(a.to_string()); }
@@ -1085,7 +1448,16 @@ async fn answer(
     /* **只认 period_id**（2026-12-30，ADR-0057 消费面）：legacy 与 Foundation 都不做模式分支。
      * 响应没有 period_id ⇒ 具名失败并清空锚点，绝不静默退回 `job_id`/`replay_job_id` 摘要。 */
     match period {
-        Some(period) => *job_slot.lock().await = Some(period),
+        Some(period) => {
+            *job_slot.lock().await = Some(period.clone());
+            if foundation_mode {
+                if let Some(root) = root_for_period(endpoint, &period).await {
+                    *root_slot.lock().await = Some(root);
+                } else if root_slot.lock().await.is_none() {
+                    *root_slot.lock().await = Some(period);
+                }
+            }
+        }
         None => {
             *job_slot.lock().await = None;
             let why = "响应缺少 period_id，无法设置唯一续聊锚点（不回退到 job_id 摘要）";
@@ -1093,9 +1465,17 @@ async fn answer(
             return Err(anyhow::anyhow!(why));
         }
     }
+    if let Some(active) = active_model_from_route(route_obs.as_ref(), model.as_deref()) {
+        *active_model_slot.lock().await = Some(active);
+    }
     let who = model.unwrap_or_default();
     let mem = memory.unwrap_or_default();
     *tools_slot.lock().await = tools_raw.clone().unwrap_or_else(|| "[]".to_string());
+    if foundation_mode {
+        *streak_slot.lock().await = 0;
+        // Snapshot refresh happens after the action response in the main loop,
+        // using live /v1/sessions + /v1/events + /v1/model-preference reads.
+    } else {
     /* **刚答完就说明上游活着**（2026-12-10 实读）：启动时若 anaphase 还没起来，本进程会锁定在
      * "夹具"模式（`[src:fixture]`），之后即使上游恢复也永远不换 ⇒ 用户看到的是"记忆没了、
      * 身份不对、thinking 不显示"。所以每次对话成功后都**重取一次真投影**，能取到就切回真链。 */
@@ -1163,6 +1543,7 @@ async fn answer(
             }
         }
     }
+    }
     Ok(ChatOutcome::Reply(answer))
 }
 
@@ -1205,6 +1586,9 @@ async fn main() -> Result<()> {
     let plan_for_ticker = std::sync::Arc::clone(&plan);
     let model_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
     let job_slot: std::sync::Arc<Mutex<Option<String>>> = std::sync::Arc::new(Mutex::new(None));
+    let root_slot: std::sync::Arc<Mutex<Option<String>>> = std::sync::Arc::new(Mutex::new(None));
+    let active_model_slot: std::sync::Arc<Mutex<Option<serde_json::Value>>> = std::sync::Arc::new(Mutex::new(None));
+    let snapshot_slot: std::sync::Arc<Mutex<Option<cellrix_protocol::SemanticSnapshot>>> = std::sync::Arc::new(Mutex::new(None));
     let ticker_model = std::sync::Arc::clone(&model_slot);
     let mem_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
     let think_slot: std::sync::Arc<Mutex<String>> = std::sync::Arc::new(Mutex::new(String::new()));
@@ -1217,6 +1601,7 @@ async fn main() -> Result<()> {
      * 其中一次失败就静默回落 ⇒ 真快照配夹具 manifest，节点全落默认槽，
      * 画出一张"看起来对了"的假界面。现在同一份响应里取 manifest + 投影 + metrics，
      * 且**把用的是哪一份说出来**（回落必须可见）。 */
+    let foundation_mode = fetch_runtime_kind(&endpoint).await.as_deref() == Some("foundation");
     let bundle = upstream_bundle(&endpoint).await;
     let fallback_manifest = manifest();
     let (up_manifest, up_snapshot) = match &bundle {
@@ -1229,18 +1614,38 @@ async fn main() -> Result<()> {
             );
             match snap {
                 Ok(mut s) => {
-                    /* **会话列表也进真链快照**（2026-12-11）：否则真链模式下侧栏看不到可选的会话。 */
-                    let sessions = fetch_sessions(&endpoint, 8).await;
-                    /* **空也要发**（2026-12-11）：面板不存在与"没有会话"在屏上同读数；
-                     * 一直是发"有内容才发"，于是拉取失败时用户看到的是一片空白且无从判断。 */
-                    let mut n = IntentApplier::node(
-                        "sessions",
-                        NodeType::StateTree,
-                        sessions_label(&sessions),
-                        serde_json::json!({ "branches": sessions_branches(&sessions) }),
-                    );
-                    IntentApplier::set_slot_binding(&mut n, Some("sidebar".into()));
-                    IntentApplier::push_node(&mut s, n);
+                    if foundation_mode {
+                        let doc = webui::fetch_sessions_doc(&endpoint, None).await;
+                        let pref = match webui::fetch_model_preference(&endpoint, None).await {
+                            Ok(p) => Some(p),
+                            Err(e) => {
+                                eprintln!("[live-agent] startup model preference unavailable ({e}); keeping upstream value");
+                                None
+                            }
+                        };
+                        s = webui::apply_snapshot(
+                            &s,
+                            doc.as_ref(),
+                            None,
+                            None,
+                            pref,
+                            Some(webui::empty_conversation()),
+                            None,
+                        );
+                    } else {
+                        /* **会话列表也进真链快照**（2026-12-11）：否则真链模式下侧栏看不到可选的会话。 */
+                        let sessions = fetch_sessions(&endpoint, 8).await;
+                        /* **空也要发**（2026-12-11）：面板不存在与"没有会话"在屏上同读数；
+                         * 一直是发"有内容才发"，于是拉取失败时用户看到的是一片空白且无从判断。 */
+                        let mut n = IntentApplier::node(
+                            "sessions",
+                            NodeType::StateTree,
+                            sessions_label(&sessions),
+                            serde_json::json!({ "branches": sessions_branches(&sessions) }),
+                        );
+                        IntentApplier::set_slot_binding(&mut n, Some("sidebar".into()));
+                        IntentApplier::push_node(&mut s, n);
+                    }
                     (m.clone(), Some(s))
                 }
                 Err(e) => {
@@ -1284,6 +1689,7 @@ async fn main() -> Result<()> {
     let real_chain = up_snapshot.is_some();
     let sessions0 = fetch_sessions(&endpoint, 8).await;
     let first = up_snapshot.unwrap_or_else(|| snapshot_with_sessions(0, "", "", "", "[]", &sessions0));
+    *snapshot_slot.lock().await = Some(first.clone());
     write_msg(&writer, &AgentEvent::Snapshot(first)).await?;
 
     let beat = std::sync::Arc::clone(&writer);
@@ -1357,43 +1763,38 @@ async fn main() -> Result<()> {
             .unwrap_or_default()
             .to_string();
         if req.action_id == "resume_session" {
-            /* **继续某段会话**（2026-12-30）：锚点取 `/v1/sessions` 条目的 `period_id`；
-             * `job_id` 是摘要/展示字段，绝不作恢复句柄；缺失时具名失败，不静默回退摘要。 */
-            let idx = req.parameters.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            let list = fetch_session_jobs(&endpoint, 8).await;
-            match list.as_ref().and_then(|l| l.get(idx)) {
-                Some((Some(period), preview)) => {
-                    *job_slot.lock().await = Some(period.clone());
-                    eprintln!("[live-agent] 继续会话: period={period} preview={preview}");
-                    let _ = write_msg(
-                        &writer,
-                        &ActionResponse::Success { message: format!("继续会话 {period}") },
-                    )
-                    .await;
-                }
-                Some((None, _)) => {
-                    let error = format!(
-                        "第 {idx} 条会话缺少 period_id，无法恢复（不回退到 job_id 摘要）"
-                    );
-                    eprintln!("[live-agent] {error}");
-                    let _ = write_msg(
-                        &writer,
-                        &ActionResponse::Failure { error, recoverable: true },
-                    )
-                    .await;
-                }
-                None => {
-                    let _ = write_msg(
-                        &writer,
-                        &ActionResponse::Failure { error: resume_error(&list, idx), recoverable: true },
-                    )
-                    .await;
-                }
+            let resp = handle_resume_session(&endpoint, &req.parameters, &job_slot, &root_slot).await;
+            if foundation_mode {
+                refresh_and_push(&writer, &endpoint, &snapshot_slot, &root_slot, &job_slot, &active_model_slot).await;
             }
+            write_msg(&writer, &resp).await?;
+            continue;
+        }
+        if req.action_id == "set_model_preference" {
+            let resp = handle_set_model_preference(&endpoint, &req.parameters, &root_slot).await;
+            if foundation_mode && matches!(resp, ActionResponse::Success { .. }) {
+                refresh_and_push(&writer, &endpoint, &snapshot_slot, &root_slot, &job_slot, &active_model_slot).await;
+            }
+            write_msg(&writer, &resp).await?;
             continue;
         }
         if req.action_id == "resume_approval" {
             let resp = request_resume(&endpoint, &req.parameters).await;
+            if let ActionResponse::ApprovalResume { outcome } = &resp {
+                if let Some(period_id) = outcome.period_id.as_deref().filter(|p| !p.is_empty()) {
+                    if !outcome.pending {
+                        *job_slot.lock().await = Some(period_id.to_string());
+                        if foundation_mode {
+                            if let Some(root) = root_for_period(&endpoint, period_id).await {
+                                *root_slot.lock().await = Some(root);
+                            }
+                        }
+                    }
+                }
+            }
+            if foundation_mode {
+                refresh_and_push(&writer, &endpoint, &snapshot_slot, &root_slot, &job_slot, &active_model_slot).await;
+            }
             write_msg(&writer, &resp).await?;
             continue;
         }
@@ -1409,7 +1810,7 @@ async fn main() -> Result<()> {
         turn += 1;
         let prev_job = job_slot.lock().await.clone();
         let answer = answer(
-            &writer, &plan, &model_slot, &job_slot, &mem_slot, &think_slot, &tools_slot, &streak_slot, &endpoint, &message, turn, prev_job.as_deref(), real_chain,
+            &writer, &plan, &model_slot, &job_slot, &root_slot, &active_model_slot, &mem_slot, &think_slot, &tools_slot, &streak_slot, &endpoint, &message, turn, prev_job.as_deref(), real_chain, foundation_mode,
         )
         .await;
         /* **本轮流式到此为止**（2026-12-11）：发一个 End 给视图，
@@ -1437,6 +1838,9 @@ async fn main() -> Result<()> {
             Ok(ChatOutcome::ApprovalPending(pending)) => ActionResponse::ApprovalPending { pending },
             Err(e) => ActionResponse::Failure { error: format!("anaphase: {e}"), recoverable: true },
         };
+        if foundation_mode {
+            refresh_and_push(&writer, &endpoint, &snapshot_slot, &root_slot, &job_slot, &active_model_slot).await;
+        }
         write_msg(&writer, &resp).await?;
     }
 }

@@ -1355,6 +1355,9 @@ async function tick(){
  try{
   const r=await fetch('/api/state',{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); const raw=await r.text(); const v=JSON.parse(raw);
   const stable=JSON.stringify([v.status,v.activity,v.nodes,v.actions,v.messages,v.approval,localEcho,sendError&&sendError.code]); if(stable===lastStable) return; lastStable=stable; lastState=v;
+  const sc=statusContent(v);
+  if(Object.prototype.hasOwnProperty.call(sc,'conversation_root')){ const sr=sc.conversation_root||''; if(sr!==currentRoot){ currentRoot=sr; if(sr) openRoots.add(sr); latestEnrichTried=''; } }
+  if(Object.prototype.hasOwnProperty.call(sc,'period_anchor')){ const pa=sc.period_anchor||''; if(pa!==selectedTurn) selectedTurn=pa; }
   if(live&&helixCount(v)>live.baseHelix){ const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const m=hs[hs.length-1]; processByAnchor[mkey(m)]={timeline:(live.steps||[]).slice()}; try{ const ks=Object.keys(processByAnchor); for(const k of ks.slice(0,Math.max(0,ks.length-120))) delete processByAnchor[k]; localStorage.setItem('cellrix.proc.v3',JSON.stringify(processByAnchor)); }catch(e){} } live=null; renderLive(); }
   renderStatus(v); renderSessions(v.nodes.find(n=>n.id==='sessions')); renderApproval(v); renderMessages(v); renderProcess(v); const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const mh=hs[hs.length-1]; const k=mkey(mh); if(latestEnrichTried!==k){ latestEnrichTried=k; enrichLatestProcess(k,mh.text); } }
   hydrateCurrentProcesses(v);
