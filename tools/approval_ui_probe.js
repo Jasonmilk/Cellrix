@@ -110,7 +110,7 @@ function spawnServe(stub) {
     const exec = `${LIVE_BIN} --mode stdio ${stub.endpoint}`;
     const child = spawn(CLI_BIN, [
       'serve', '--mode', 'stdio', '--exec', exec, '--bind', '127.0.0.1:0', '--refresh-ms', '100',
-    ], { stdio: ['ignore', 'pipe', 'ignore'] });
+    ], { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
     let buf = '';
     const timer = setTimeout(() => reject(new Error('serve ready line timeout')), 15000);
     child.stdout.on('data', (chunk) => {
@@ -191,14 +191,41 @@ async function main() {
     `--user-data-dir=${userDir}`,
     '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--disable-extensions',
     'about:blank',
-  ], { stdio: 'ignore' });
+  ], { stdio: 'ignore', detached: true });
+
+  const terminateGroup = async (child, graceMs = 800) => {
+    if (!child || !child.pid) return;
+    const signal = (sig) => {
+      try { process.kill(-child.pid, sig); }
+      catch (_) { try { child.kill(sig); } catch (_) {} }
+    };
+    signal('SIGTERM');
+    await new Promise((resolve) => {
+      if (child.exitCode !== null || child.signalCode !== null) return resolve();
+      let done = false;
+      const timer = setTimeout(() => {
+        if (done) return;
+        done = true;
+        signal('SIGKILL');
+        resolve();
+      }, graceMs);
+      child.once('exit', () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    // Also reap any descendant that outlived the group leader.
+    signal('SIGKILL');
+  };
 
   let cdp;
-  const cleanup = () => {
+  const cleanup = async () => {
     try { cdp && cdp.close(); } catch (_) {}
-    try { chrome.kill('SIGKILL'); } catch (_) {}
-    try { serve.child.kill('SIGKILL'); } catch (_) {}
+    await Promise.all([terminateGroup(chrome), terminateGroup(serve.child)]);
     try { stub.server.close(); } catch (_) {}
+    try { fs.rmSync(userDir, { recursive: true, force: true }); } catch (_) {}
   };
 
   try {
@@ -432,10 +459,10 @@ async function main() {
         'no auto chat/resume; chat=4 resume=4; no apv_/handle header',
       ],
     }, null, 2));
-    cleanup();
+    await cleanup();
   } catch (e) {
     console.error('PROBE FAILED:', e && e.stack ? e.stack : e);
-    cleanup();
+    await cleanup();
     process.exit(1);
   }
 }

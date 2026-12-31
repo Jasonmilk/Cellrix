@@ -8,9 +8,10 @@ mod common;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Reply = (u16, &'static str, String);
 
@@ -144,11 +145,30 @@ fn pending_json(request_id: &str, tool: &str, reason: &str, hint: &str) -> serde
     })
 }
 
+extern "C" {
+    fn kill(pid: i32, sig: i32) -> i32;
+}
+
+/// The test doubles as a supervisor: `serve` and its exec'd `live-agent` must
+/// share a process group so teardown cannot strand a live-agent orphan.
 struct KillOnDrop(Child);
 
 impl Drop for KillOnDrop {
     fn drop(&mut self) {
-        let _ = self.0.kill();
+        let pid = self.0.id() as i32;
+        unsafe {
+            kill(-pid, 15); // SIGTERM to the whole process group
+        }
+        let deadline = Instant::now() + Duration::from_millis(500);
+        while Instant::now() < deadline {
+            if matches!(self.0.try_wait(), Ok(Some(_))) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        unsafe {
+            kill(-pid, 9); // SIGKILL any remaining member (leader or exec'd child)
+        }
         let _ = self.0.wait();
     }
 }
@@ -171,6 +191,7 @@ fn spawn_serve(stub: &Stub) -> (KillOnDrop, u16, String) {
         ])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        .process_group(0)
         .spawn()
         .expect("spawn serve");
     let mut line = String::new();
@@ -434,5 +455,24 @@ fn pending_and_resume_projection_through_real_serve_and_live_agent() {
 
     assert_eq!(stub.recorded("/v1/chat").len(), 3, "只有用户发送的 3 次 chat");
     assert_eq!(stub.recorded("/v1/approvals/resume").len(), 4, "只有用户显式触发的 4 次有效 resume（多余参数一次不发）");
+    let serve_pid = child.0.id();
     drop(child);
+    // No live-agent (or other member) from this serve pid may survive teardown.
+    let marker = stub.endpoint.clone();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let out = Command::new("ps").args(["-axo", "pid=,pgid=,command="]).output().expect("ps");
+        let text = String::from_utf8_lossy(&out.stdout);
+        let survivors: Vec<&str> = text
+            .lines()
+            .filter(|l| l.contains(&marker) || l.split_whitespace().nth(1) == Some(&serve_pid.to_string()))
+            .collect();
+        if survivors.is_empty() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            panic!("orphan process survived serve teardown: {survivors:?}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
