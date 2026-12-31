@@ -8,8 +8,9 @@
 
 use anyhow::Result;
 use cellrix_protocol::{
-    ActionRequest, ActionResponse, AgentEvent, CapabilityManifest, GridDefinition, GridSlot,
-    IntentApplier, LayoutHints, NodeType, SecurityClass, SlotConstraint,
+    ActionRequest, ActionResponse, AgentEvent, ApprovalPending, ApprovalResumeOutcome,
+    ApprovalToolResult, CapabilityManifest, GridDefinition, GridSlot, IntentApplier, LayoutHints,
+    NodeType, SecurityClass, SlotConstraint,
 };
 use futures_util::StreamExt;
 use rmp_serde::Serializer as MsgPackSerializer;
@@ -45,17 +46,39 @@ fn slot(id: &str, c: SlotConstraint) -> GridSlot {
     GridSlot { id: id.into(), constraint: c, columns: Vec::new() }
 }
 
+fn approval_resume_action() -> cellrix_protocol::Action {
+    cellrix_protocol::Action {
+        id: "resume_approval".into(),
+        label: "Resume one pending Critical tool call (requires operator approval in a real TTY)".into(),
+        security_class: SecurityClass::Normal,
+        lease_ms: None,
+        parameters: serde_json::json!({ "request_id": { "type": "string" } }),
+    }
+}
+
+/// live-agent 自己声明的显式续接动作必须始终在 manifest 里；
+/// 上游 manifest 既有 actions 原样保留，避免丢失 Chat/模型等入口。
+fn with_resume_approval(mut manifest: CapabilityManifest) -> CapabilityManifest {
+    if !manifest.actions.iter().any(|a| a.id == "resume_approval") {
+        manifest.actions.push(approval_resume_action());
+    }
+    manifest
+}
+
 fn manifest() -> CapabilityManifest {
     CapabilityManifest {
         agent_name: "anaphase-live".into(),
         version: "0.1.0".into(),
-        actions: vec![cellrix_protocol::Action {
-            id: "send_message".into(),
-            label: "Send".into(),
-            security_class: SecurityClass::Normal,
-            lease_ms: None,
-            parameters: serde_json::json!({ "message": { "type": "string" } }),
-        }],
+        actions: vec![
+            cellrix_protocol::Action {
+                id: "send_message".into(),
+                label: "Send".into(),
+                security_class: SecurityClass::Normal,
+                lease_ms: None,
+                parameters: serde_json::json!({ "message": { "type": "string" } }),
+            },
+            approval_resume_action(),
+        ],
         layout_hints: Some(LayoutHints {
             preferred_panels: Vec::new(),
             grid: Some(GridDefinition {
@@ -443,6 +466,426 @@ fn reply_of(line: &str) -> Option<String> {
     v.get("reply").and_then(|r| r.as_str()).map(str::to_string)
 }
 
+enum ChatOutcome {
+    Reply(String),
+    ApprovalPending(ApprovalPending),
+}
+
+fn check_exact_fields(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    allowed: &[&str],
+    ctx: &str,
+) -> std::result::Result<(), String> {
+    for key in obj.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(format!("{ctx}: unexpected field `{key}`"));
+        }
+    }
+    for key in allowed {
+        if !obj.contains_key(*key) {
+            return Err(format!("{ctx}: missing field `{key}`"));
+        }
+    }
+    Ok(())
+}
+
+fn req_string(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    ctx: &str,
+) -> std::result::Result<String, String> {
+    obj.get(key)
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .ok_or_else(|| format!("{ctx}.{key}: expected string"))
+}
+
+fn req_bool(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    ctx: &str,
+) -> std::result::Result<bool, String> {
+    obj.get(key)
+        .and_then(|v| v.as_bool())
+        .ok_or_else(|| format!("{ctx}.{key}: expected bool"))
+}
+
+fn req_u64(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    ctx: &str,
+) -> std::result::Result<u64, String> {
+    obj.get(key)
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| format!("{ctx}.{key}: expected non-negative integer"))
+}
+
+fn opt_string(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    ctx: &str,
+) -> std::result::Result<Option<String>, String> {
+    match obj.get(key) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(format!("{ctx}.{key}: expected string")),
+    }
+}
+
+fn opt_bool(
+    obj: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    ctx: &str,
+) -> std::result::Result<Option<bool>, String> {
+    match obj.get(key) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(format!("{ctx}.{key}: expected bool")),
+    }
+}
+
+/// 严格解析 Anaphase 428 公开 pending JSON：
+/// - 顶层、`approval`、`resume` 只接受契约列出的字段（含未知/额外字段即具名失败，含 handle 字段）；
+/// - 顶层与 `approval` 的公开字段必须一致；`resume` 必须是 POST `/v1/approvals/resume` 且 body 仅 request_id；
+/// - 不做任何默认填充或伪造，坏 JSON/缺字段一律 Err。
+fn parse_approval_pending(text: &str) -> std::result::Result<ApprovalPending, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("invalid JSON: {e}"))?;
+    let obj = value.as_object().ok_or_else(|| "response is not a JSON object".to_string())?;
+    check_exact_fields(
+        obj,
+        &[
+            "runtime",
+            "status",
+            "done",
+            "success",
+            "pending",
+            "error",
+            "reason",
+            "approval",
+            "request_id",
+            "tool",
+            "expires_at_ms",
+            "action_fingerprint",
+            "critical_reason",
+            "operator_hint",
+            "resume",
+        ],
+        "approval_pending",
+    )?;
+    if req_string(obj, "runtime", "approval_pending")? != "foundation" {
+        return Err("approval_pending.runtime: expected `foundation`".into());
+    }
+    if req_string(obj, "status", "approval_pending")? != "approval_pending" {
+        return Err("approval_pending.status: expected `approval_pending`".into());
+    }
+    if req_bool(obj, "done", "approval_pending")? {
+        return Err("approval_pending.done: expected false".into());
+    }
+    if req_bool(obj, "success", "approval_pending")? {
+        return Err("approval_pending.success: expected false".into());
+    }
+    if !req_bool(obj, "pending", "approval_pending")? {
+        return Err("approval_pending.pending: expected true".into());
+    }
+    if req_string(obj, "error", "approval_pending")? != "approval_pending"
+        || req_string(obj, "reason", "approval_pending")? != "approval_pending"
+    {
+        return Err("approval_pending.error/reason: expected `approval_pending`".into());
+    }
+
+    let appr = obj
+        .get("approval")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| "approval_pending.approval: expected object".to_string())?;
+    check_exact_fields(
+        appr,
+        &[
+            "request_id",
+            "tool",
+            "expires_at_ms",
+            "action_fingerprint",
+            "critical_reason",
+            "operator_hint",
+        ],
+        "approval_pending.approval",
+    )?;
+    let pending = ApprovalPending {
+        request_id: req_string(appr, "request_id", "approval_pending.approval")?,
+        tool: req_string(appr, "tool", "approval_pending.approval")?,
+        expires_at_ms: req_u64(appr, "expires_at_ms", "approval_pending.approval")?,
+        action_fingerprint: req_string(appr, "action_fingerprint", "approval_pending.approval")?,
+        critical_reason: req_string(appr, "critical_reason", "approval_pending.approval")?,
+        operator_hint: req_string(appr, "operator_hint", "approval_pending.approval")?,
+    };
+    if pending.request_id.trim().is_empty()
+        || pending.tool.trim().is_empty()
+        || pending.action_fingerprint.trim().is_empty()
+        || pending.operator_hint.trim().is_empty()
+    {
+        return Err("approval_pending.approval: empty required field".into());
+    }
+    if pending.request_id.len() > 256
+        || pending.request_id.chars().any(|c| c.is_control())
+    {
+        return Err("approval_pending.approval.request_id: invalid".into());
+    }
+
+    // 顶层重复字段必须与 approval 一致（单一投影，防止两个来源被拼接）。
+    if req_string(obj, "request_id", "approval_pending")? != pending.request_id {
+        return Err("approval_pending.request_id: does not match approval".into());
+    }
+    if req_string(obj, "tool", "approval_pending")? != pending.tool {
+        return Err("approval_pending.tool: does not match approval".into());
+    }
+    if req_u64(obj, "expires_at_ms", "approval_pending")? != pending.expires_at_ms {
+        return Err("approval_pending.expires_at_ms: does not match approval".into());
+    }
+    if req_string(obj, "action_fingerprint", "approval_pending")? != pending.action_fingerprint {
+        return Err("approval_pending.action_fingerprint: does not match approval".into());
+    }
+    if req_string(obj, "critical_reason", "approval_pending")? != pending.critical_reason {
+        return Err("approval_pending.critical_reason: does not match approval".into());
+    }
+    if req_string(obj, "operator_hint", "approval_pending")? != pending.operator_hint {
+        return Err("approval_pending.operator_hint: does not match approval".into());
+    }
+
+    let resume = obj
+        .get("resume")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| "approval_pending.resume: expected object".to_string())?;
+    check_exact_fields(resume, &["method", "path", "body"], "approval_pending.resume")?;
+    if req_string(resume, "method", "approval_pending.resume")? != "POST" {
+        return Err("approval_pending.resume.method: expected `POST`".into());
+    }
+    if req_string(resume, "path", "approval_pending.resume")? != "/v1/approvals/resume" {
+        return Err("approval_pending.resume.path: expected `/v1/approvals/resume`".into());
+    }
+    let body = resume
+        .get("body")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| "approval_pending.resume.body: expected object".to_string())?;
+    check_exact_fields(body, &["request_id"], "approval_pending.resume.body")?;
+    if req_string(body, "request_id", "approval_pending.resume.body")? != pending.request_id {
+        return Err("approval_pending.resume.body.request_id: does not match pending".into());
+    }
+    Ok(pending)
+}
+
+fn parse_tool_result(value: &serde_json::Value) -> std::result::Result<ApprovalToolResult, String> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| "result: expected object".to_string())?;
+    check_exact_fields(obj, &["ok", "data", "error", "duration_ms"], "result")?;
+    Ok(ApprovalToolResult {
+        ok: req_bool(obj, "ok", "result")?,
+        data: obj.get("data").cloned().unwrap_or(serde_json::Value::Null),
+        error: req_string(obj, "error", "result")?,
+        duration_ms: req_u64(obj, "duration_ms", "result")?,
+    })
+}
+
+fn parse_resume_outcome(
+    requested_id: &str,
+    http_status: u16,
+    text: &str,
+) -> std::result::Result<ApprovalResumeOutcome, String> {
+    if http_status == 428 {
+        let pending = parse_approval_pending(text)
+            .map_err(|e| format!("approval_pending_malformed: {e}"))?;
+        return Ok(ApprovalResumeOutcome {
+            http_status,
+            status: "approval_pending".into(),
+            success: false,
+            resumed: false,
+            executed: false,
+            pending: true,
+            ok: None,
+            request_id: pending.request_id.clone(),
+            tool: Some(pending.tool.clone()),
+            period_id: None,
+            journal_path: None,
+            journal_error: None,
+            error: Some("approval_pending".into()),
+            detail: None,
+            result: None,
+            pending_approval: Some(pending),
+        });
+    }
+
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("invalid JSON: {e}"))?;
+    let obj = value.as_object().ok_or_else(|| "response is not a JSON object".to_string())?;
+    for key in obj.keys() {
+        if ![
+            "runtime",
+            "status",
+            "done",
+            "success",
+            "ok",
+            "resumed",
+            "executed",
+            "pending",
+            "tool",
+            "request_id",
+            "period_id",
+            "journal_path",
+            "journal_error",
+            "result",
+            "error",
+            "detail",
+        ]
+        .contains(&key.as_str())
+        {
+            return Err(format!("approval_resume: unexpected field `{key}`"));
+        }
+    }
+    let status = match opt_string(obj, "status", "approval_resume")? {
+        Some(s) if !s.trim().is_empty() => s,
+        Some(_) => return Err("approval_resume.status: empty".into()),
+        None => opt_string(obj, "error", "approval_resume")?
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| "approval_resume.status: missing (and no error code)".to_string())?,
+    };
+    let body_success = req_bool(obj, "success", "approval_resume")?;
+    let resumed = req_bool(obj, "resumed", "approval_resume")?;
+    let executed = req_bool(obj, "executed", "approval_resume")?;
+    let pending = opt_bool(obj, "pending", "approval_resume")?.unwrap_or(false);
+    let ok = opt_bool(obj, "ok", "approval_resume")?;
+    let request_id = match opt_string(obj, "request_id", "approval_resume")? {
+        Some(id) if id != requested_id => {
+            return Err("approval_resume.request_id: does not match request".into());
+        }
+        Some(id) => id,
+        None => requested_id.to_string(),
+    };
+    let result = match obj.get("result") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(v) => Some(parse_tool_result(v)?),
+    };
+    let journal_error = opt_string(obj, "journal_error", "approval_resume")?;
+    let error = opt_string(obj, "error", "approval_resume")?;
+    let detail = opt_string(obj, "detail", "approval_resume")?;
+
+    if http_status == 200 {
+        let expected_success = match status.as_str() {
+            "tool_completed" => true,
+            "tool_failed" => false,
+            _ => return Err(format!("approval_resume.status: unexpected 200 status `{status}`")),
+        };
+        if body_success != expected_success
+            || executed != true
+            || pending
+            || !resumed
+        {
+            return Err("approval_resume: inconsistent 200 outcome fields".into());
+        }
+        if let Some(flag) = ok {
+            if flag != expected_success {
+                return Err("approval_resume.ok: inconsistent with success".into());
+            }
+        }
+        let res = result
+            .as_ref()
+            .ok_or_else(|| "approval_resume.result: missing on 200".to_string())?;
+        if res.ok != expected_success {
+            return Err("approval_resume.result.ok: inconsistent with status".into());
+        }
+    } else {
+        if body_success {
+            return Err(format!("approval_resume: HTTP {http_status} reported success"));
+        }
+        if executed && result.is_none() {
+            return Err("approval_resume.result: missing when executed=true".into());
+        }
+        if http_status == 500
+            && status == "approval_resume_journal_failed"
+            && executed
+            && journal_error.as_deref().unwrap_or_default().trim().is_empty()
+        {
+            return Err("approval_resume.journal_error: missing on executed journal failure".into());
+        }
+    }
+
+    Ok(ApprovalResumeOutcome {
+        http_status,
+        status,
+        success: http_status == 200 && body_success,
+        resumed,
+        executed,
+        pending,
+        ok,
+        request_id,
+        tool: opt_string(obj, "tool", "approval_resume")?,
+        period_id: opt_string(obj, "period_id", "approval_resume")?,
+        journal_path: opt_string(obj, "journal_path", "approval_resume")?,
+        journal_error,
+        error,
+        detail,
+        result,
+        pending_approval: None,
+    })
+}
+
+fn parse_resume_request(params: &serde_json::Value) -> std::result::Result<String, String> {
+    let obj = params
+        .as_object()
+        .ok_or_else(|| "parameters must be an object with only request_id".to_string())?;
+    if obj.len() != 1 || !obj.contains_key("request_id") {
+        return Err("resume_approval accepts only request_id".into());
+    }
+    let id = obj
+        .get("request_id")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "request_id must be a string".to_string())?
+        .trim();
+    if id.is_empty() || id.len() > 256 || id.chars().any(|c| c.is_control()) {
+        return Err("request_id is invalid".into());
+    }
+    Ok(id.to_string())
+}
+
+/// 显式续接动作：每次用户动作只 POST 一次 `/v1/approvals/resume`，body 仅 request_id。
+/// 不重新调用 chat/模型，也不做任何自动重试。
+async fn request_resume(endpoint: &str, params: &serde_json::Value) -> ActionResponse {
+    let request_id = match parse_resume_request(params) {
+        Ok(id) => id,
+        Err(e) => {
+            return ActionResponse::Failure {
+                error: format!("bad_request: {e}"),
+                recoverable: false,
+            }
+        }
+    };
+    let resp = match reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .expect("local approval client")
+        .post(format!("{endpoint}/v1/approvals/resume"))
+        .json(&serde_json::json!({ "request_id": request_id }))
+        .send()
+        .await
+    {
+        Ok(resp) => resp,
+        Err(e) => {
+            return ActionResponse::Failure {
+                error: format!("approval_resume_request_failed: {e}"),
+                recoverable: false,
+            }
+        }
+    };
+    let http_status = resp.status().as_u16();
+    let text = resp.text().await.unwrap_or_default();
+    match parse_resume_outcome(&request_id, http_status, &text) {
+        Ok(outcome) => ActionResponse::ApprovalResume { outcome },
+        Err(e) => ActionResponse::Failure {
+            error: format!("approval_resume_bad_response: HTTP {http_status}: {e}"),
+            recoverable: false,
+        },
+    }
+}
+
 async fn answer(
     w: &Writer,
     plan_slot: &std::sync::Arc<Mutex<String>>,
@@ -460,7 +903,7 @@ async fn answer(
     turn: u64,
     job: Option<&str>,
     real_chain: bool,
-) -> Result<String> {
+) -> Result<ChatOutcome> {
     let resp = reqwest::Client::builder().no_proxy().build().expect("local chat client")
         .post(format!("{endpoint}/v1/chat"))
         .header("Accept", "text/event-stream")
@@ -470,8 +913,15 @@ async fn answer(
         })
         .send()
         .await?;
-    if !resp.status().is_success() {
-        anyhow::bail!("anaphase {} ⇒ {}", resp.status(), resp.text().await.unwrap_or_default());
+    let status = resp.status();
+    if status.as_u16() == 428 {
+        let body = resp.text().await.unwrap_or_default();
+        let pending = parse_approval_pending(&body)
+            .map_err(|e| anyhow::anyhow!("approval_pending_malformed: {e}"))?;
+        return Ok(ChatOutcome::ApprovalPending(pending));
+    }
+    if !status.is_success() {
+        anyhow::bail!("anaphase {} ⇒ {}", status, resp.text().await.unwrap_or_default());
     }
 
     /* **更正（2026-12-11）**：`delta` 是**答案正文**、`think` 才是模型的**推理**（实测：
@@ -653,7 +1103,7 @@ async fn answer(
         Ok((tree, metrics, m)) => {
             *streak_slot.lock().await = 0;   // **成功一次即归零**（否则恢复后再断会立刻报警）
             if let Some(m) = m {
-                write_msg(w, &AgentEvent::Manifest(m)).await?;
+                write_msg(w, &AgentEvent::Manifest(with_resume_approval(m))).await?;
             }
             let snap = serde_json::from_value::<cellrix_protocol::SemanticSnapshot>(serde_json::json!({
                 "epoch_time": SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
@@ -713,7 +1163,7 @@ async fn answer(
             }
         }
     }
-    Ok(answer)
+    Ok(ChatOutcome::Reply(answer))
 }
 
 enum Incoming {
@@ -810,7 +1260,9 @@ async fn main() -> Result<()> {
         }
     };
     match &up_manifest {
-        Some(m) => write_msg(&writer, &AgentEvent::Manifest(m.clone())).await?,
+        Some(m) => {
+            write_msg(&writer, &AgentEvent::Manifest(with_resume_approval(m.clone()))).await?
+        }
         None => write_msg(&writer, &AgentEvent::Manifest(fallback_manifest)).await?,
     }
     /* **形状不对要上屏**（2026-12-11）：它既不是"连得上"，也不是"连不上"，不能只写 stderr。
@@ -940,6 +1392,11 @@ async fn main() -> Result<()> {
             }
             continue;
         }
+        if req.action_id == "resume_approval" {
+            let resp = request_resume(&endpoint, &req.parameters).await;
+            write_msg(&writer, &resp).await?;
+            continue;
+        }
         if message.trim().is_empty() {
             write_msg(
                 &writer,
@@ -964,14 +1421,20 @@ async fn main() -> Result<()> {
         .await;
         /* **请求/回复配对日志**（2026-12-11 实测：有时看到"回答上一个问题"）：
          * 只有把**这次问的**与**这次答的**印在一起，才能分清是模型答错还是我们配错。 */
+        let pair_answer = match &answer {
+            Ok(ChatOutcome::Reply(t)) => t.chars().take(40).collect::<String>(),
+            Ok(ChatOutcome::ApprovalPending(p)) => format!("PENDING:{}", p.request_id),
+            Err(e) => format!("ERR:{e}"),
+        };
         eprintln!(
             "[pair] q={:?} a={:?}",
             message.chars().take(30).collect::<String>(),
-            answer.as_ref().map(|t| t.chars().take(40).collect::<String>()).unwrap_or_else(|e| format!("ERR:{e}"))
+            pair_answer
         );
         let _ = &message;
-    let resp = match answer {
-            Ok(text) => ActionResponse::Success { message: text },
+        let resp = match answer {
+            Ok(ChatOutcome::Reply(text)) => ActionResponse::Success { message: text },
+            Ok(ChatOutcome::ApprovalPending(pending)) => ActionResponse::ApprovalPending { pending },
             Err(e) => ActionResponse::Failure { error: format!("anaphase: {e}"), recoverable: true },
         };
         write_msg(&writer, &resp).await?;

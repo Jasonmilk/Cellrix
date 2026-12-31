@@ -18,6 +18,7 @@
 mod manifest;
 mod snapshot;
 mod action;
+mod approval;
 mod bridge;
 mod bypass;
 mod intent;
@@ -42,6 +43,7 @@ pub mod stream_ids;
 pub use manifest::*;
 pub use snapshot::*;
 pub use action::*;
+pub use approval::*;
 pub use bridge::{BridgeDecl, ProjectEntry, ProjectRegistry};
 pub use bypass::*;
 /// P0c：宏在外部 crate 展开时用的公开入口（模块本身保持私有）。

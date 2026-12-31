@@ -24,10 +24,17 @@ use crate::TransportMode;
 /// 2026-12-18：每次 `/api/state` 都新起 anaphase 会丢失 `context.conversation`
 /// （新进程初始为 None）⇒ 页面永远 `[chat:unprojected]`；还制造每请求一次的 early eof。
 /// 这份连接只由 `Ctx.live` 持有，所有 HTTP 请求共享；断了才重连。
+#[derive(Clone, Default)]
+struct ApprovalUiState {
+    pending: Option<cellrix_protocol::ApprovalPending>,
+    last_result: Option<cellrix_protocol::ApprovalResumeOutcome>,
+}
+
 struct Live {
     transport: tokio::sync::Mutex<Box<dyn cellrix_transport::CapTransport>>,
     manifest: cellrix_protocol::CapabilityManifest,
     latest: Arc<tokio::sync::Mutex<Option<SemanticSnapshot>>>,
+    approval: Arc<tokio::sync::Mutex<ApprovalUiState>>,
     dead: Arc<AtomicBool>,
     events: tokio::sync::broadcast::Sender<AgentEvent>,
 }
@@ -49,6 +56,7 @@ async fn connect_live(
         }
     };
     let latest = Arc::new(tokio::sync::Mutex::new(Some(first)));
+    let approval = Arc::new(tokio::sync::Mutex::new(ApprovalUiState::default()));
     let dead = Arc::new(AtomicBool::new(false));
     let (event_tx, _event_rx) = tokio::sync::broadcast::channel::<AgentEvent>(2048);
     let (latest2, dead2, event_tx2) = (Arc::clone(&latest), Arc::clone(&dead), event_tx.clone());
@@ -66,7 +74,7 @@ async fn connect_live(
         }
         dead2.store(true, Ordering::Relaxed);
     });
-    Ok(Arc::new(Live { transport: tokio::sync::Mutex::new(transport), manifest, latest, dead, events: event_tx }))
+    Ok(Arc::new(Live { transport: tokio::sync::Mutex::new(transport), manifest, latest, approval, dead, events: event_tx }))
 }
 
 /// **读数原语**（与 TUI 状态栏**同一批函数**，只是在这里排版成一行文本）：
@@ -190,6 +198,7 @@ fn frame_html(frame: &[Vec<(char, (u8, u8, u8))>], refresh_ms: u64) -> String {
 fn api_state(
     snap: &cellrix_protocol::SemanticSnapshot,
     manifest: &cellrix_protocol::CapabilityManifest,
+    approval: Option<&ApprovalUiState>,
     w: u16,
     h: u16,
     took: std::time::Duration,
@@ -230,6 +239,14 @@ fn api_state(
         })
         .collect();
     let conversation = snap.conversation();
+    let approval_json = approval
+        .map(|a| {
+            serde_json::json!({
+                "pending": a.pending.as_ref(),
+                "last_result": a.last_result.as_ref(),
+            })
+        })
+        .unwrap_or(serde_json::Value::Null);
     serde_json::json!({
         "took_ms": took.as_millis() as u64,
         "status": snap.status(),
@@ -242,6 +259,7 @@ fn api_state(
         },
         "nodes": nodes,
         "actions": actions,
+        "approval": approval_json,
         "meta": { "w": w, "h": h, "nodes": snap.semantic_tree().len() },
     })
     .to_string()
@@ -584,6 +602,29 @@ details.uusage>summary::-webkit-details-marker{display:none}
 .umodel{color:var(--wb-ink-secondary);font-weight:500}
 .urows{padding:4px 0 8px}
 .urow{padding:3px 0;line-height:1.5}
+.approvalSlot{max-width:var(--chat-col);width:100%;margin:12px auto}
+.approvalCard{border:1px solid var(--wb-warn-border);border-radius:var(--radius-md);background:var(--wb-warn-bg);color:var(--wb-ink-primary);padding:12px 14px;font-size:13px;line-height:1.55;white-space:normal;overflow-wrap:anywhere}
+.approvalCard.danger,.approvalCard.fail{border-color:var(--wb-danger-border);background:var(--wb-danger-bg)}
+.approvalCard.ok{border-color:var(--wb-success-border);background:var(--wb-success-bg)}
+.approvalHead{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.approvalBadge{font-weight:700;color:var(--wb-warn-fg)}
+.approvalCard.danger .approvalBadge,.approvalCard.fail .approvalBadge{color:var(--wb-danger-fg)}
+.approvalCard.ok .approvalBadge{color:var(--wb-success-fg)}
+.approvalSub{font-size:11px;color:var(--wb-ink-secondary)}
+.approvalHint,.approvalScopeNote,.approvalNote{font-size:12px;color:var(--wb-ink-secondary);margin:6px 0}
+.approvalScopeNote{color:var(--wb-ink-primary);font-weight:600}
+.approvalAlert{margin:8px 0;padding:10px 12px;border:1px solid var(--wb-danger-border);border-radius:var(--radius-sm);background:var(--wb-danger-bg);color:var(--wb-danger-fg);font-weight:700}
+.approvalGrid{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:8px 0}
+.approvalGrid dt{color:var(--wb-ink-secondary);font-size:12px}
+.approvalGrid dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.approvalGrid code,.approvalCmd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.approvalCmdLabel{font-size:11px;color:var(--wb-ink-secondary);margin:8px 0 4px}
+.approvalCmd{margin:0;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--wb-code-bg);border:1px solid var(--wb-code-border);border-radius:var(--radius-sm);color:var(--wb-code-fg);font-size:12px;line-height:1.5}
+.approvalResultJson{margin:6px 0;padding:8px;max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--wb-code-bg);border:1px solid var(--wb-code-border);border-radius:var(--radius-sm);color:var(--wb-code-fg);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5}
+.approvalActions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.approvalResumeBtn{min-height:var(--hit-min);padding:6px 12px;border:1px solid var(--brand);border-radius:var(--radius-md);background:var(--brand);color:var(--brand-fg);font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+.approvalResumeBtn[data-state='hover']{filter:brightness(1.08)}
+.approvalResumeBtn:disabled{background:var(--wb-tag-bg);border-color:var(--wb-tag-border);color:var(--wb-ink-disabled);cursor:not-allowed;filter:none}
 .retryRow{display:flex;justify-content:flex-start;margin:8px 0 2px}
 .retryLast{min-height:var(--hit-min);padding:0 12px;font-size:12px;line-height:18px;background:transparent;border:1px solid var(--wb-tag-border);border-radius:var(--radius-md);color:var(--wb-link);white-space:nowrap}
 .retryLast[data-state='hover']{background:var(--wb-row-hover);color:var(--wb-link-hover)}
@@ -739,6 +780,7 @@ details.turnproc .memitem{margin:0}
       <div id="chatView">
         <div id="messages" class="msg-ai" role="log" aria-live="polite" aria-relevant="additions text"></div>
         <div id="live" aria-live="polite"></div>
+        <div id="approvalSlot" class="approvalSlot" aria-live="polite"></div>
       </div>
     </div>
     <button id="jumpLatest" type="button" hidden>回到最新 ↓</button>
@@ -780,6 +822,7 @@ let sendError=null, sendStartedAt=0, sendSeq=0, detailSeq=0, detailReturnFocus=n
 let lodestone=null, lodeLoading=false, lodeOpen=new Set(), lodeBodyCache={};
 let llmOptions=null, llmLoading=false, modelPending=false, modelDraftChoice='', modelDraftUntil=0, modelSupplier='';
 let live=null, liveRaf=0, processByAnchor={}, latestEnrichTried='', sessionIndex=null, sessionIndexP=null, currentRoot='';
+let resumeInFlight=false, approvalCopyNote='', approvalActionError='', approvalShownId='';
 try{ processByAnchor=JSON.parse(localStorage.getItem('cellrix.proc.v3')||'{}'); }catch(e){}
 let processHydrateTried=new Set();
 /* IX-03 single transient state: focus > active > hover > default (disabled/busy stay semantic attributes). */
@@ -1159,9 +1202,10 @@ function queueDraft(){ const el=$('inp'); const text=el?el.value.trim():''; if(!
 async function fetchWithTimeout(url,opts,ms){ const ctl=(typeof AbortController!=='undefined')?new AbortController():null; const timer=ctl?setTimeout(()=>ctl.abort(),ms):0; try{ return await fetch(url,Object.assign({},opts,ctl?{signal:ctl.signal}:{})); } finally { clearTimeout(timer); } }
 async function runSend(text){
  const seq=++sendSeq; sending=true; sendStartedAt=Date.now(); localEcho=text; live={text:'',steps:[],call:0,baseHelix:helixCount(lastState)}; renderComposer(); refreshWorking(); $('note').textContent='发送中…'; if(lastState) renderMessages(lastState); renderLive();
- let failed=false, failInfo=null;
+ let failed=false, failInfo=null, pendingOutcome=false;
  try { const r=await fetchWithTimeout('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'send_message',parameters:{message:text}})},20000); let j; try{ j=await r.json(); }catch(pe){ j={ok:false,error:'bad_response',detail:'HTTP '+r.status+' 非 JSON 响应'}; }
-  if(j&&j.ok){ sendError=null; turnCache={}; selectedTurn=''; $('note').textContent='已发送，等待回复…'; lastStable=''; const base=(live&&live.baseHelix)||helixCount(lastState); if(live){ live.answered=true; scheduleLive(); } for(let wait=0; wait<240; wait++){ if(!sending || seq!==sendSeq || helixCount(lastState)>base) break; await new Promise(r=>setTimeout(r,500)); } }
+  if(j&&j.status==='approval_pending'&&j.pending===true&&j.approval){ pendingOutcome=true; sendError=null; live=null; localEcho=null; $('note').textContent='等待 Critical 人工审批：请在真实 TTY 完成后点击「续接此工具」'; lastStable=''; }
+  else if(j&&j.ok){ sendError=null; turnCache={}; selectedTurn=''; $('note').textContent='已发送，等待回复…'; lastStable=''; const base=(live&&live.baseHelix)||helixCount(lastState); if(live){ live.answered=true; scheduleLive(); } for(let wait=0; wait<240; wait++){ if(!sending || seq!==sendSeq || helixCount(lastState)>base) break; await new Promise(r=>setTimeout(r,500)); } }
   else { failed=true; live=null; localEcho=null; failInfo={text,code:String((j&&j.error)||'send_failed'),detail:String((j&&j.detail)||(j&&j.message)||''),recoverable:!!(j&&j.recoverable),raw:(j&&typeof j==='object')?j:{ok:false,error:String((j&&j.error)||'send_failed')}}; $('note').textContent='发送失败：'+sendErrorReason(failInfo); }
  } catch(e){ failed=true; live=null; localEcho=null; const aborted=(e&&(e.name==='AbortError'||/abort/i.test(String(e)))); failInfo={text,code:aborted?'timeout':'network_error',detail:String(e),recoverable:true,raw:{ok:false,error:aborted?'timeout':'network_error',detail:String(e)}}; $('note').textContent='发送失败：'+sendErrorReason(failInfo); }
  finally {
@@ -1172,6 +1216,7 @@ async function runSend(text){
   if($('note').textContent==='已发送，等待回复…') $('note').textContent='已发送';
   sending=false; sendStartedAt=0; refreshWorking();
   if(failed){ if($('inp') && !$('inp').value.trim()){ $('inp').value=text; autoGrow(); } renderComposer(); if(lastState) renderMessages(lastState); renderLive(); if(sendQueue.length) $('note').textContent='发送失败；已排队 '+sendQueue.length+' 条尚未发送'; return; }
+  if(pendingOutcome){ renderComposer(); if(lastState) renderStatus(lastState); if(lastState) renderMessages(lastState); updateJumpLatest(); return; }
   const next=sendQueue.shift(); if(next){ await runSend(next); return; }
   renderComposer(); if(lastState) renderStatus(lastState); if(lastState) renderMessages(lastState); updateJumpLatest();
   if(live){ const pending=live; setTimeout(()=>{ if(live===pending){ live=null; renderLive(); } },6000); }
@@ -1202,12 +1247,116 @@ async function hydrateCurrentProcesses(v){
  try{ localStorage.setItem('cellrix.proc.v3',JSON.stringify(processByAnchor)); }catch(e){}
  if(lastState) renderMessages(lastState);
 }
+function approvalStatusText(status){
+ const s=String(status||'');
+ const map={tool_completed:'已执行并完成',tool_failed:'工具执行失败',approval_pending:'仍在待批',approval_resume_in_progress:'已有续接请求正在处理中',approval_continuation_consumed:'续接已消费或已终止',approval_continuation_unknown:'找不到待批续接',tentacle_approval_denied:'Tentacle 拒绝审批',tentacle_execution_frozen:'执行已冻结',tentacle_approval_unavailable:'审批通道不可用',tentacle_security_state_unavailable:'安全状态不可用',tentacle_approval_protocol_error:'审批协议错误',approval_resume_journal_failed:'记录落盘失败',bad_request:'请求参数错误'};
+ return map[s]?map[s]+'（'+s+'）':s;
+}
+function approvalExpiry(ms){
+ const n=Number(ms); if(!isFinite(n)) return String(ms);
+ const d=new Date(n); const human=isNaN(d)?'':fmtWhen(d.toISOString());
+ return (human?human+' · ':'')+'expires_at_ms='+String(ms);
+}
+function approvalCurrentPending(){
+ return (lastState&&lastState.approval&&lastState.approval.pending)||null;
+}
+function approvalPendingHtml(p,lastResult){
+ const busy=resumeInFlight===true;
+ let rows='';
+ rows+='<dt>工具</dt><dd>'+esc(p.tool)+'</dd>';
+ rows+='<dt>request_id</dt><dd><code>'+esc(p.request_id)+'</code></dd>';
+ rows+='<dt>失效时间</dt><dd>'+esc(approvalExpiry(p.expires_at_ms))+'</dd>';
+ rows+='<dt>critical reason</dt><dd>'+esc(p.critical_reason)+'</dd>';
+ rows+='<dt>action fingerprint</dt><dd><code>'+esc(p.action_fingerprint)+'</code></dd>';
+ let h='<div class="approvalCard" data-approval-pending="1" role="region" aria-label="Critical 审批待批">';
+ h+='<div class="approvalHead"><span class="approvalBadge">Critical 审批待批</span><span class="approvalSub">HTTP 428 · approval_pending · 等待真实 TTY 人工批准</span></div>';
+ h+='<div class="approvalHint">操作者需在真实 TTY 手动运行 <code>tentacle-operator</code>；本页不会执行命令，也不会自动批准、拒绝、freeze 或续接。</div>';
+ h+='<dl class="approvalGrid">'+rows+'</dl>';
+ h+='<div class="approvalCmdLabel">operator_hint（完整命令，仅在真实 TTY 手动执行）</div>';
+ h+='<pre class="approvalCmd" data-operator-hint="1">'+esc(p.operator_hint)+'</pre>';
+ h+='<div class="approvalActions"><button type="button" id="approvalCopyBtn" class="inlineAction">复制命令</button>';
+ h+='<button type="button" id="approvalResumeBtn" class="approvalResumeBtn"'+(busy?' disabled aria-busy="true"':'')+'>'+(busy?'续接中…':'续接此工具')+'</button></div>';
+ h+='<div class="approvalNote" id="approvalCopyNote">'+(approvalCopyNote?esc(approvalCopyNote):'复制命令只复制文本；续接仅在点击按钮后发送一次显式请求。')+'</div>';
+ if(approvalActionError) h+='<div class="approvalAlert" role="note">'+esc(approvalActionError)+'</div>';
+ h+='</div>';
+ if(lastResult) h+=approvalResultHtml(lastResult);
+ return h;
+}
+function approvalResultHtml(r){
+ const st=String((r&&r.status)||'');
+ const http=Number(r&&r.http_status);
+ const executed=(r&&r.executed)===true;
+ const journalAlert=http===500 && executed===true && st==='approval_resume_journal_failed';
+ const ok=(r&&r.success)===true && st==='tool_completed' && executed===true;
+ const stillPending=st==='approval_pending'||st==='approval_resume_in_progress';
+ const cls=journalAlert?'danger':(ok?'ok':(stillPending?'':'fail'));
+ let rows='';
+ if(r&&r.request_id) rows+='<dt>request_id</dt><dd><code>'+esc(r.request_id)+'</code></dd>';
+ if(r&&r.tool) rows+='<dt>工具</dt><dd>'+esc(r.tool)+'</dd>';
+ if(r&&r.period_id) rows+='<dt>period_id</dt><dd><code>'+esc(r.period_id)+'</code></dd>';
+ if(r&&r.journal_path) rows+='<dt>journal_path</dt><dd><code>'+esc(r.journal_path)+'</code></dd>';
+ if(r&&r.executed!==undefined) rows+='<dt>executed</dt><dd>'+esc(String(r.executed))+'</dd>';
+ if(r&&r.pending!==undefined) rows+='<dt>pending</dt><dd>'+esc(String(r.pending))+'</dd>';
+ let h='<div class="approvalCard '+cls+'" data-approval-result="1" role="region" aria-label="Critical 审批续接结果">';
+ h+='<div class="approvalHead"><span class="approvalBadge">'+(journalAlert?'必须核对结果':(ok?'续接执行完成':(stillPending?'仍在待批':'续接未成功')))+'</span><span class="approvalSub">HTTP '+esc(String((r&&r.http_status)!==undefined?r.http_status:''))+' · '+esc(approvalStatusText(st))+'</span></div>';
+ if(journalAlert) h+='<div class="approvalAlert" role="note">工具已执行，但本地记录落盘失败，请先核对结果，切勿盲目重试</div>';
+ if(ok) h+='<div class="approvalScopeNote">只完成这一条待批工具调用，原周期仍为 ApprovalPending，原任务未自动完成。</div>';
+ if(executed&&!ok) h+='<div class="approvalScopeNote">仅执行了这一条待批工具调用（executed=true），原周期仍为 ApprovalPending，原任务未自动完成。</div>';
+ if(executed) h+='<div class="approvalHint">工具已执行（executed=true）'+(journalAlert?'；本地 journal 落盘失败，请先核对结果。':'。')+'</div>';
+ if(rows) h+='<dl class="approvalGrid">'+rows+'</dl>';
+ if(r&&r.error) h+='<div class="approvalHint">error：'+esc(String(r.error))+'</div>';
+ if(r&&r.detail) h+='<div class="approvalHint">detail：'+esc(String(r.detail))+'</div>';
+ if(r&&r.journal_error) h+='<div class="approvalHint">journal_error：'+esc(String(r.journal_error))+'</div>';
+ if(r&&r.result&&typeof r.result==='object'){
+  let pretty=''; try{ pretty=JSON.stringify(r.result,null,2); }catch(e){ pretty=String(r.result); }
+  h+='<div class="approvalCmdLabel">工具结果 (result / tool_result)</div><pre class="approvalResultJson" data-tool-result="1">'+esc(pretty)+'</pre>';
+ }
+ if(!ok && !journalAlert && !stillPending) h+='<div class="approvalNote">未显示成功，也不会自动重试；请按上述状态核对。</div>';
+ if(stillPending) h+='<div class="approvalNote">仍在待批：请先在真实 TTY 完成人工批准，再显式点击「续接此工具」；本页不会自动轮询或自动续接。</div>';
+ h+='</div>';
+ return h;
+}
+function renderApproval(v){
+ const box=$('approvalSlot'); if(!box) return;
+ const ui=(v&&v.approval)||null; const p=ui&&ui.pending?ui.pending:null; const lr=ui&&ui.last_result?ui.last_result:null;
+ if(p&&approvalShownId!==p.request_id){ approvalShownId=p.request_id; approvalCopyNote=''; approvalActionError=''; }
+ let h='';
+ if(p) h+=approvalPendingHtml(p,lr);
+ else if(lr) h+=approvalResultHtml(lr);
+ else { approvalShownId=''; approvalCopyNote=''; approvalActionError=''; }
+ box.innerHTML=h;
+ const cb=$('approvalCopyBtn'); if(cb) cb.addEventListener('click',()=>{
+  const cur=approvalCurrentPending(); if(!cur) return;
+  const text=String(cur.operator_hint||'');
+  const done=()=>{ approvalCopyNote='已复制命令文本（未执行）'; renderApproval(lastState); };
+  const fail=()=>{ approvalCopyNote='复制失败，请手动选中命令文本'; renderApproval(lastState); };
+  if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(text).then(done).catch(()=>{
+   try{ const ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta); ta.select(); const ok=document.execCommand('copy'); ta.remove(); ok?done():fail(); }catch(e){ fail(); }
+  }); } else { try{ const ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta); ta.select(); const ok=document.execCommand('copy'); ta.remove(); ok?done():fail(); }catch(e){ fail(); } }
+ });
+ const rb=$('approvalResumeBtn'); if(rb) rb.addEventListener('click',approvalResume);
+}
+async function approvalResume(){
+ if(resumeInFlight===true) return;
+ const cur=approvalCurrentPending(); if(!cur||!cur.request_id) return;
+ resumeInFlight=true; approvalCopyNote=''; approvalActionError=''; renderApproval(lastState);
+ try{
+  const r=await fetch('/api/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action_id:'resume_approval',parameters:{request_id:cur.request_id}})});
+  let j; try{ j=await r.json(); }catch(pe){ j={ok:false,error:'bad_response',detail:'HTTP '+r.status+' 非 JSON 响应'}; }
+  if(j&&j.approval_result){ /* 服务端已更新 approval 状态，tick 取回并如实渲染 */ }
+  else if(j&&j.approval&&j.status==='approval_pending'){ lastStable=''; }
+  else if(j&&j.ok===false&&j.error){ approvalActionError='续接失败：'+String(j.error)+(j.detail?'（'+String(j.detail)+'）':''); }
+  else if(!j||j.ok!==true){ approvalActionError='续接响应异常：'+(j&&j.error?String(j.error):'bad_response'); }
+  lastStable='';
+ }catch(e){ approvalActionError='续接请求失败（结果未知，请先核对，不要自动重试）：'+String(e); }
+ finally { resumeInFlight=false; try{ await tick(); }catch(e){} renderApproval(lastState); }
+}
 async function tick(){
  try{
   const r=await fetch('/api/state',{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); const raw=await r.text(); const v=JSON.parse(raw);
-  const stable=JSON.stringify([v.status,v.activity,v.nodes,v.actions,v.messages,localEcho,sendError&&sendError.code]); if(stable===lastStable) return; lastStable=stable; lastState=v;
+  const stable=JSON.stringify([v.status,v.activity,v.nodes,v.actions,v.messages,v.approval,localEcho,sendError&&sendError.code]); if(stable===lastStable) return; lastStable=stable; lastState=v;
   if(live&&helixCount(v)>live.baseHelix){ const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const m=hs[hs.length-1]; processByAnchor[mkey(m)]={timeline:(live.steps||[]).slice()}; try{ const ks=Object.keys(processByAnchor); for(const k of ks.slice(0,Math.max(0,ks.length-120))) delete processByAnchor[k]; localStorage.setItem('cellrix.proc.v3',JSON.stringify(processByAnchor)); }catch(e){} } live=null; renderLive(); }
-  renderStatus(v); renderSessions(v.nodes.find(n=>n.id==='sessions')); renderMessages(v); renderProcess(v); const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const mh=hs[hs.length-1]; const k=mkey(mh); if(latestEnrichTried!==k){ latestEnrichTried=k; enrichLatestProcess(k,mh.text); } }
+  renderStatus(v); renderSessions(v.nodes.find(n=>n.id==='sessions')); renderApproval(v); renderMessages(v); renderProcess(v); const hs=((v.messages&&v.messages.items)||[]).filter(i=>i.role==='helix'); if(hs.length){ const mh=hs[hs.length-1]; const k=mkey(mh); if(latestEnrichTried!==k){ latestEnrichTried=k; enrichLatestProcess(k,mh.text); } }
   hydrateCurrentProcesses(v);
  }catch(e){ const p=$('pill'); if(p){ p.textContent='连接中断'; p.className='pill danger'; } const n=$('note'); if(n) n.textContent='连接不上：'+String(e); }
 }
@@ -1344,6 +1493,38 @@ async fn handle(
                                 Ok(cellrix_protocol::ActionResponse::Success { message }) => ("200 OK", serde_json::json!({"ok": true, "action_id": aid, "message": message})),
                                 Ok(cellrix_protocol::ActionResponse::Failure { error, recoverable }) => ("200 OK", serde_json::json!({"ok": false, "action_id": aid, "error": error, "recoverable": recoverable})),
                                 Ok(cellrix_protocol::ActionResponse::Pending { poll_id }) => ("200 OK", serde_json::json!({"ok": true, "action_id": aid, "pending": poll_id})),
+                                Ok(cellrix_protocol::ActionResponse::ApprovalPending { pending }) => {
+                                    let mut st = live.approval.lock().await;
+                                    st.pending = Some(pending.clone());
+                                    st.last_result = None;
+                                    ("200 OK", serde_json::json!({
+                                        "ok": false,
+                                        "action_id": aid,
+                                        "error": "approval_pending",
+                                        "status": "approval_pending",
+                                        "pending": true,
+                                        "approval": pending,
+                                    }))
+                                }
+                                Ok(cellrix_protocol::ActionResponse::ApprovalResume { outcome }) => {
+                                    let mut st = live.approval.lock().await;
+                                    if outcome.http_status == 428 {
+                                        if let Some(p) = &outcome.pending_approval {
+                                            st.pending = Some(p.clone());
+                                        }
+                                    } else if outcome.status != "approval_resume_in_progress" {
+                                        if st.pending.as_ref().map(|p| p.request_id == outcome.request_id).unwrap_or(true) {
+                                            st.pending = None;
+                                        }
+                                    }
+                                    st.last_result = Some(outcome.clone());
+                                    ("200 OK", serde_json::json!({
+                                        "ok": outcome.success,
+                                        "action_id": aid,
+                                        "status": outcome.status,
+                                        "approval_result": outcome,
+                                    }))
+                                }
                                 Err(e) => ("200 OK", serde_json::json!({"ok": false, "error": "send_failed", "detail": e})),
                             }
                         }
@@ -1494,16 +1675,16 @@ Connection: close
         "/api/state" => {
             /* **数据面（薄层）**（2026-12-16 · I.84）：**结构化**事实，不是字符帧也不是行文本。
              * 每个字段可追溯回同源投影（`SemanticSnapshot`）；对话为空时**必须**带 `unprojected: true`（不伪造）。 */
-            match ctx.snapshot().await {
-                Ok((snap, manifest)) => {
+            match ctx.snapshot_with_approval().await {
+                Ok((snap, manifest, approval)) => {
                     let t0 = std::time::Instant::now();
-                    let v = api_state(&snap, &manifest, ctx.width, ctx.height, t0.elapsed());
+                    let v = api_state(&snap, &manifest, Some(&approval), ctx.width, ctx.height, t0.elapsed());
                     ("200 OK", "application/json; charset=utf-8", v)
                 }
                 Err(e) => (
                     "200 OK",
                     "application/json; charset=utf-8",
-                    serde_json::json!({"unreachable": e.to_string(), "messages": {"items": [], "unprojected": true}}).to_string(),
+                    serde_json::json!({"unreachable": e.to_string(), "messages": {"items": [], "unprojected": true}, "approval": null}).to_string(),
                 ),
             }
         }
@@ -1590,6 +1771,20 @@ impl Ctx {
             .clone()
             .ok_or_else(|| anyhow::anyhow!("agent online but snapshot not ready"))?;
         Ok((snap, live.manifest.clone()))
+    }
+
+    async fn snapshot_with_approval(
+        &self,
+    ) -> anyhow::Result<(SemanticSnapshot, cellrix_protocol::CapabilityManifest, ApprovalUiState)> {
+        let live = self.live().await?;
+        let snap = live
+            .latest
+            .lock()
+            .await
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("agent online but snapshot not ready"))?;
+        let approval = live.approval.lock().await.clone();
+        Ok((snap, live.manifest.clone(), approval))
     }
 }
 
@@ -1780,7 +1975,7 @@ mod tests {
             actions: vec![],
             layout_hints: None,
         };
-        let body = api_state(&snap, &manifest, 100, 30, std::time::Duration::from_millis(1));
+        let body = api_state(&snap, &manifest, None, 100, 30, std::time::Duration::from_millis(1));
         let v: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(v["messages"]["unprojected"], false);
         assert_eq!(v["messages"]["as_of_seq"], 8);

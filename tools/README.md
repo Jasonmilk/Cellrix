@@ -8,6 +8,7 @@
 | `UPSTREAM.sha256` | data | — | 否 | 数据（上游指纹），不判断 |
 | `accept_all.sh` | 读数/探针 | — | 否 | 一次性验收驱动（口径已写在文件头：夹具绿≠当轮通过） |
 | `adr_anchor.js` | 读数/探针 | — | 是 | 门（CI/gates 调用） |
+| `approval_ui_probe.js` | 读数/探针 | — | 否 | 人跑交互探针（真实 `serve` + `live-agent` + Chrome headless；用法见文件头） |
 | `agui_conformance.js` | 门(已接线/无自测) | — | 是 | 探针·未接线（待裁） |
 | `cellrix_dag_verify.py` | 门(已接线/无自测) | — | 是 | 门（CI/gates 调用） |
 | `cellrix_logic_verify.py` | 读数/探针 | — | 是 | 门（CI/gates 调用） |

@@ -133,6 +133,14 @@ impl InputHandler {
             }
             Ok(ActionResponse::Failure { error, recoverable }) => crate::app::writers::record_failure(state, &error, recoverable),
             Ok(ActionResponse::Pending { .. }) => crate::app::writers::set_last_response(state, Some("… 处理中 (pending)".to_string())),
+            Ok(ActionResponse::ApprovalPending { pending }) => crate::app::writers::set_last_response(
+                state,
+                Some(format!("[approval:pending] {} · {}（请在真实 TTY 运行 tentacle-operator 后显式续接）", pending.tool, pending.request_id)),
+            ),
+            Ok(ActionResponse::ApprovalResume { outcome }) => crate::app::writers::set_last_response(
+                state,
+                Some(format!("[approval:resume] {} · HTTP {} · executed={}", outcome.status, outcome.http_status, outcome.executed)),
+            ),
             Err(UiError::RequestTimeout) => crate::app::writers::record_failure(state, "等待 agent 响应超时", false),
             Err(_) => crate::app::writers::record_failure(state, "无法连接 agent", false),
         }
@@ -505,6 +513,12 @@ impl InputHandler {
                                     }
                                     Ok(ActionResponse::Pending { .. }) => {
                                         crate::app::writers::set_last_response(&mut state, Some("(pending)".to_string()));
+                                    }
+                                    Ok(ActionResponse::ApprovalPending { pending }) => {
+                                        crate::app::writers::set_last_response(&mut state, Some(format!("(approval pending: {} {})", pending.tool, pending.request_id)));
+                                    }
+                                    Ok(ActionResponse::ApprovalResume { outcome }) => {
+                                        crate::app::writers::set_last_response(&mut state, Some(format!("(approval resume: {} HTTP {} executed={})", outcome.status, outcome.http_status, outcome.executed)));
                                     }
                                     Err(_) => crate::app::writers::set_last_response(&mut state, Some("(action failed)".to_string())),
                                 }
