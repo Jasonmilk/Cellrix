@@ -37,17 +37,21 @@ fn c1_signal_forwarding_reaches_the_process_group() {
     let argv: Vec<String> = vec![
         "/bin/sh".into(),
         "-c".into(),
-        "trap 'echo GOT_INT; exit 0' INT; sleep 30".into(),
+        "trap 'echo GOT_INT; exit 0' INT; echo READY; sleep 30".into(),
     ];
     let mut pane = Pane::spawn(&argv, 80, 24).expect("forkpty");
-    std::thread::sleep(Duration::from_millis(100));
+    // Wait for the trap to be installed instead of guessing with a fixed sleep:
+    // under load the shell may not have reached `sleep` yet when SIGINT arrives.
+    let ready = read_until(&mut pane, "READY", Duration::from_secs(10));
+    assert!(ready.contains("READY"), "shell did not install the INT trap: {ready:?}");
     pane.signal(libc::SIGINT).expect("signal to group");
-    let out = read_until(&mut pane, "GOT_INT", Duration::from_secs(5));
+    let out = read_until(&mut pane, "GOT_INT", Duration::from_secs(8));
     assert!(out.contains("GOT_INT"), "SIGINT must reach the command, not just the shell: {out:?}");
 
     // 反样本：同样的 pane **不发信号** ⇒ 它既不会打印 GOT_INT，也不会退出（判据分辨的是"转发"）
     let mut quiet = Pane::spawn(&argv, 80, 24).expect("forkpty");
-    std::thread::sleep(Duration::from_millis(150));
+    let quiet_ready = read_until(&mut quiet, "READY", Duration::from_secs(10));
+    assert!(quiet_ready.contains("READY"), "control pane did not start: {quiet_ready:?}");
     let quiet_out = read_until(&mut quiet, "GOT_INT", Duration::from_millis(300));
     assert!(!quiet_out.contains("GOT_INT"), "没有信号就不该有 GOT_INT；得到 {quiet_out:?}");
     assert_eq!(

@@ -62,6 +62,13 @@ impl Pane {
                     for sig in [libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGPIPE, libc::SIGHUP] {
                         libc::signal(sig, libc::SIG_DFL);
                     }
+                    /* 也清空继承来的 signal mask（2027-01-02）。
+                     * 只复位 handler 不够：若父进程用 sigprocmask 屏蔽了 SIGINT（CI/非交互
+                     * 执行器常见），exec 后 mask 仍被继承，非交互 sh 的 trap 收不到信号。
+                     * fork 后的单线程子进程里用 sigprocmask 将整张 mask 置空。 */
+                    let mut empty: libc::sigset_t = std::mem::zeroed();
+                    libc::sigemptyset(&mut empty);
+                    libc::sigprocmask(libc::SIG_SETMASK, &empty, std::ptr::null_mut());
                     libc::execvp(ptrs[0], ptrs.as_ptr());
                     libc::_exit(127);
                 }
