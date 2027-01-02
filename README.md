@@ -18,9 +18,10 @@ cargo test --all-features                                                       
 composer），只读消费 Anaphase 快照，模型选择位于 composer 工具行（默认 / 自动 / 指定模型 / 偏好组）。
 选择经 CAP `set_model_preference` 保存，**下一个 Turn 生效**；
 窗口剩余 = `context_window - 估算输入 - max_output_tokens 预留`，未知显示「窗口未知」。
-契约桥 `GET /api/llm-options` 只由 Cellrix 后端读 FlowModus `/api/contract`（纯文本模型 + routing_groups，
-能力未知保持 `null`）；**浏览器不直连 FlowModus，Cellrix 不持有供应商 key、不做网关、不计算额度**。
-细节正本：`docs/decisions/ADR-0051-model-selection-consumption.md`、`docs/PLAN-llm-usage-and-flowmodus-bridge.md`。
+模型桥 `GET /api/llm-options` 只由 Cellrix 后端读 FlowModus 公共投影 `/api/projection`
+（内嵌 `contract` + 非秘密连接阶段；只给纯文本模型与 routing_groups，能力未知保持 `null`，
+不把「已授权」当「可调用」）；**浏览器不直连 FlowModus，Cellrix 不持有供应商 key、不做网关、不计算额度**。
+细节正本：`docs/decisions/ADR-0051-model-selection-consumption.md`、`docs/decisions/ADR-0052-flowmodus-projection-adapter.md`、`docs/PLAN-llm-usage-and-flowmodus-bridge.md`。
 对话工作台的方案、施工边界与交付记录：`docs/PLAN-conversation-ui-2026-12-22.md`、
 `docs/handoff/db-agent-conversation-ui-implementation.md`、`docs/reviews/db-agent-ui-result-2026-12-22.md`。
 

@@ -136,7 +136,8 @@ cargo build --release --workspace
 选择经 CAP `set_model_preference` 保存，**下一个 Turn 生效**；窗口剩余为
 `context_window - 估算输入 - max_output_tokens 预留`，未知时显示「窗口未知」。
 
-`GET /api/llm-options` 只由 Cellrix 后端读取 FlowModus `/api/contract`；**浏览器不直连
+`GET /api/llm-options` 只由 Cellrix 后端读取 FlowModus 公共投影 `/api/projection`（内嵌
+`contract` + 非秘密连接阶段，不把「已授权」当「可调用」）；**浏览器不直连
 FlowModus，Cellrix 不持有供应商 key、不做网关、不计算额度**。
 
 **整链启动**（Tentacle → Tuck → Mind → FlowModus → Anaphase → Cellrix）不在本仓：

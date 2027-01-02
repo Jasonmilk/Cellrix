@@ -877,10 +877,11 @@ function statusContent(v){ const n=v&&v.nodes&&v.nodes.find(x=>x.id==='status');
 function prefValue(p){ if(!p||!p.mode) return 'default'; if(p.mode==='auto') return 'auto'; if(p.mode==='group') return 'group|'+(p.group_id||''); if(p.mode==='manual') return 'manual|'+(p.supplier_id||'')+'|'+(p.model_id||''); return 'default'; }
 function modelOptionLabel(m){ const win=m.capabilities&&m.capabilities.context_window; const name=(m.display_name&&m.display_name!==m.model_id)?(m.display_name+' ('+m.model_id+')'):m.model_id; return name+' · '+(win?Math.round(win/1024)+'K':'窗口未知'); }
 function modelGroupName(id){ const g=((llmOptions&&llmOptions.routing_groups)||[]).find(x=>x.id===id); return g?(g.display_name||g.id):id; }
+function supplierStateSuffix(id){ const s=((llmOptions&&llmOptions.suppliers)||[]).find(x=>x.supplier_id===id); if(!s||!s.connection_state) return ''; const m={not_connected:'未连接',waiting_for_human:'等待人类授权',authorized:'已认证（仅授权）',canceled:'已取消',expired:'已过期',revoked:'已吊销',failed:'失败',superseded:'已被新授权取代'}; return ' · '+(m[s.connection_state]||s.connection_state); }
 function modelChoiceLabel(val){ if(val==='default') return '默认'; if(val==='auto') return '自动'; if(val.startsWith('group|')) return '组 · '+modelGroupName(val.slice(6)); if(val.startsWith('manual|')){ const ps=val.split('|'); const mid=ps.slice(2).join('|'); const m=((llmOptions&&llmOptions.models)||[]).find(x=>(x.supplier_id||'')===ps[1]&&x.model_id===mid); return (m&&m.display_name)||mid; } return val; }
 function renderModelOptions(){ const menu=$('modelMenu'); if(!menu) return; const cur=(lastState&&statusContent(lastState).model_preference)?prefValue(statusContent(lastState).model_preference):'default'; const val=(modelDraftChoice&&Date.now()<modelDraftUntil)?modelDraftChoice:cur; const supAvail=modelSupplier||((lastState&&statusContent(lastState).active_model)||{}).supplier_id||''; menu.innerHTML=''; const mk=(v,label,sub,disabled)=>{ const b=document.createElement('button'); b.type='button'; b.className='modelopt'+(v===val?' on':''); b.dataset.choice=v; b.disabled=!!disabled; b.setAttribute('role','menuitemradio'); b.setAttribute('aria-checked',v===val?'true':'false'); const l=document.createElement('span'); l.textContent=label; b.appendChild(l); if(sub){ const sm=document.createElement('small'); sm.textContent=sub; b.appendChild(sm); } menu.appendChild(b); return b; }; const sec=t=>{ const d=document.createElement('div'); d.className='modelsec'; d.textContent=t; menu.appendChild(d); };
  mk('default','默认','当前配置的模型');
- if(llmOptions&&llmOptions.ok){ mk('auto','自动','按真实问题选文本模型'); const gs=(llmOptions.routing_groups||[]); if(gs.length){ sec('偏好组'); for(const g of gs) mk('group|'+g.id,(g.display_name||g.id),(g.description||'')); } const by=new Map(); for(const m of (llmOptions.models||[])){ const k=m.supplier_id||'?'; if(!by.has(k)) by.set(k,[]); by.get(k).push(m); } for(const [sup,ms] of by){ sec('指定模型 · '+sup); const blocked=!!(supAvail&&sup!==supAvail); for(const m of ms) mk('manual|'+sup+'|'+m.model_id,modelOptionLabel(m),(blocked?'当前实例无凭据':(m.verified?'已验证':'未验证')+(m.tier?' · '+m.tier:'')),blocked); } }
+ if(llmOptions&&llmOptions.ok){ mk('auto','自动','按真实问题选文本模型'); const gs=(llmOptions.routing_groups||[]); if(gs.length){ sec('偏好组'); for(const g of gs) mk('group|'+g.id,(g.display_name||g.id),(g.description||'')); } const by=new Map(); for(const m of (llmOptions.models||[])){ const k=m.supplier_id||'?'; if(!by.has(k)) by.set(k,[]); by.get(k).push(m); } for(const [sup,ms] of by){ sec('指定模型 · '+sup+supplierStateSuffix(sup)); const blocked=!!(supAvail&&sup!==supAvail); for(const m of ms) mk('manual|'+sup+'|'+m.model_id,modelOptionLabel(m),(blocked?'当前实例无凭据':(m.verified?'已验证':'未验证')+(m.tier?' · '+m.tier:'')),blocked); } }
  else if(llmOptions&&llmOptions.ok===false){ const d=document.createElement('div'); d.className='modelsec'; d.textContent='FlowModus 不可用：'+(llmOptions.error||'未连接'); menu.appendChild(d); }
  const foot=document.createElement('div'); foot.className='modelmenuFoot'; const rb=document.createElement('button'); rb.type='button'; rb.textContent='刷新列表'; rb.onclick=e=>{ e.preventDefault(); loadLlmOptions(); }; foot.appendChild(rb); menu.appendChild(foot);
  if($('modelDd')&&$('modelDd').open) placeModelMenu();
@@ -1547,14 +1548,15 @@ async fn handle(
         let _ = sock.shutdown().await;
         return;
     }
-    /* FlowModus contract bridge for the model picker. The browser only talks to
-     * Cellrix; this endpoint derives the same digest and returns text models only. */
+    /* FlowModus projection bridge for the model picker. The browser only talks
+     * to Cellrix; this endpoint reads the same public projection as the
+     * standalone client / automation agent and returns text models only. */
     if method == "GET" && path.split('?').next().unwrap_or("/") == "/api/llm-options" {
         let v = match ctx.flowmodus_contract_endpoint.as_deref() {
-            None => serde_json::json!({"ok": false, "error": "flowmodus contract endpoint not configured", "models": [], "routing_groups": []}),
-            Some(ep) => match cellrix_transport::flowmodus_client::fetch_contract(ep).await {
-                Ok(j) => llm_options_from_contract(&j),
-                Err(e) => serde_json::json!({"ok": false, "error": e, "models": [], "routing_groups": []}),
+            None => serde_json::json!({"ok": false, "error": "flowmodus projection endpoint not configured", "models": [], "routing_groups": [], "suppliers": []}),
+            Some(ep) => match cellrix_transport::flowmodus_client::fetch_projection(ep).await {
+                Ok(j) => llm_options_from_projection(&j),
+                Err(e) => serde_json::json!({"ok": false, "error": e, "models": [], "routing_groups": [], "suppliers": []}),
             },
         };
         let body = v.to_string(); let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}", body.len());
@@ -1836,6 +1838,49 @@ fn contract_models_are_text(m: &serde_json::Value) -> bool {
         }
     }
     text && !nontext
+}
+
+/// Project FlowModus `/api/projection` (ADR-0115) into the picker shape:
+/// embedded contract for model facts, plus non-secret connection stages.
+/// `consumer_callable` stays whatever FlowModus says (`null` in v1) — never
+/// inferred from `authorized`.
+fn llm_options_from_projection(v: &serde_json::Value) -> serde_json::Value {
+    let contract = match v.get("contract") {
+        Some(c) if c.is_object() => c,
+        _ => {
+            return serde_json::json!({
+                "ok": false,
+                "error": "flowmodus projection missing contract",
+                "models": [],
+                "routing_groups": [],
+                "suppliers": [],
+            })
+        }
+    };
+    let mut out = llm_options_from_contract(contract);
+    let suppliers: Vec<serde_json::Value> = v
+        .get("suppliers")
+        .and_then(|x| x.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|s| {
+                    Some(serde_json::json!({
+                        "supplier_id": s.get("supplier_id")?.as_str()?,
+                        "connection_state": s.get("connection_state").and_then(|x| x.as_str()).unwrap_or("not_connected"),
+                        "directory_available": s.pointer("/stages/directory_available").and_then(|x| x.as_bool()).unwrap_or(false),
+                        "authentication_completed": s.pointer("/stages/authentication_completed").and_then(|x| x.as_bool()).unwrap_or(false),
+                        "models_discovered": s.pointer("/stages/models_discovered").cloned().unwrap_or(serde_json::Value::Null),
+                        "models_enabled": s.pointer("/stages/models_enabled").and_then(|x| x.as_bool()).unwrap_or(false),
+                        "consumer_callable": s.pointer("/stages/consumer_callable").cloned().unwrap_or(serde_json::Value::Null),
+                    }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(obj) = out.as_object_mut() {
+        obj.insert("suppliers".to_string(), serde_json::Value::Array(suppliers));
+    }
+    out
 }
 
 /// Project FlowModus `/api/contract` into the picker shape. Only text models
@@ -2583,7 +2628,45 @@ mod projection_note_tests {
 
 #[cfg(test)]
 mod llm_options_tests {
-    use super::{contract_models_are_text, llm_options_from_contract};
+    use super::{contract_models_are_text, llm_options_from_contract, llm_options_from_projection};
+
+    #[test]
+    fn projection_adapter_embeds_contract_and_keeps_connection_stages_separate() {
+        let projection = serde_json::json!({
+            "projection_version": 1,
+            "contract": {
+                "contract_version": 1,
+                "registry_digest": "sha256:proj",
+                "models": [
+                    {"supplier_id":"acme-ai","model_id":"acme-chat","display_name":"Acme Chat","tier":"free","verified":false,
+                     "capability_tags":["modality:text"],"capabilities":null}
+                ],
+                "routing_groups": [{"id":"all-text","display_name":"全部文本模型","description":"全部文本","endpoints":[]}]
+            },
+            "suppliers": [{
+                "supplier_id":"acme-ai",
+                "connection_state":"authorized",
+                "stages": {
+                    "directory_available": true,
+                    "authentication_completed": true,
+                    "models_discovered": null,
+                    "models_enabled": true,
+                    "consumer_callable": null
+                }
+            }]
+        });
+        let out = llm_options_from_projection(&projection);
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["registry_digest"], "sha256:proj");
+        assert_eq!(out["models"].as_array().unwrap().len(), 1);
+        let supplier = &out["suppliers"][0];
+        assert_eq!(supplier["supplier_id"], "acme-ai");
+        assert_eq!(supplier["connection_state"], "authorized");
+        assert_eq!(supplier["authentication_completed"], true);
+        assert_eq!(supplier["models_discovered"], serde_json::Value::Null);
+        assert_eq!(supplier["consumer_callable"], serde_json::Value::Null);
+        assert_eq!(llm_options_from_projection(&serde_json::json!({}))["ok"], false);
+    }
 
     #[test]
     fn projects_only_text_models_and_keeps_unknown_capabilities_null() {

@@ -3,6 +3,8 @@
 - **状态**: Accepted
 - **日期**: 2026-12-21
 - **相关**: `anaphase-helix:ADR-0056`、`flowmodus:ADR-0109`
+- **增补（2027-01-02）**: FlowModus M4 后，`GET /api/llm-options` 改读公共投影 `GET /api/projection`
+  （内嵌契约 + 非秘密连接阶段）；见 `ADR-0052`。
 
 ## 背景
 

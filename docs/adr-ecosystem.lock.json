@@ -15,6 +15,7 @@
    "Helix-MCP-Learner",
    "Tuck",
    "anaphase-helix",
+   "helix-tentacle",
    "lodestone-md"
   ],
   "0003": [
@@ -22,29 +23,34 @@
    "Helix-MCP-Learner",
    "Tuck",
    "anaphase-helix",
+   "helix-tentacle",
    "lodestone-md"
   ],
   "0004": [
    "Cellrix",
    "Helix-MCP-Learner",
    "Tuck",
-   "anaphase-helix"
+   "anaphase-helix",
+   "helix-tentacle"
   ],
   "0005": [
    "Cellrix",
    "Helix-MCP-Learner",
    "Tuck",
-   "anaphase-helix"
+   "anaphase-helix",
+   "helix-tentacle"
   ],
   "0006": [
    "Cellrix",
    "Tuck",
-   "anaphase-helix"
+   "anaphase-helix",
+   "helix-tentacle"
   ],
   "0007": [
    "Cellrix",
    "Tuck",
-   "anaphase-helix"
+   "anaphase-helix",
+   "helix-tentacle"
   ],
   "0008": [
    "Cellrix",
@@ -53,10 +59,12 @@
   ],
   "0009": [
    "Cellrix",
+   "Tuck",
    "anaphase-helix"
   ],
   "0010": [
    "Cellrix",
+   "Tuck",
    "anaphase-helix"
   ],
   "0014": [
@@ -105,7 +113,8 @@
   ],
   "0046": [
    "Cellrix",
-   "anaphase-helix"
+   "anaphase-helix",
+   "helix-mind"
   ],
   "0047": [
    "Cellrix",
@@ -124,6 +133,10 @@
    "anaphase-helix"
   ],
   "0051": [
+   "Cellrix",
+   "anaphase-helix"
+  ],
+  "0052": [
    "Cellrix",
    "anaphase-helix"
   ],
@@ -155,6 +168,24 @@
    "FlowModus"
   ],
   "0109": [
+   "FlowModus"
+  ],
+  "0110": [
+   "FlowModus"
+  ],
+  "0111": [
+   "FlowModus"
+  ],
+  "0112": [
+   "FlowModus"
+  ],
+  "0113": [
+   "FlowModus"
+  ],
+  "0114": [
+   "FlowModus"
+  ],
+  "0115": [
    "FlowModus"
   ],
   "0011": [
@@ -222,9 +253,6 @@
    "anaphase-helix",
    "helix-mind"
   ],
-  "0052": [
-   "anaphase-helix"
-  ],
   "0053": [
    "anaphase-helix"
   ],
@@ -235,6 +263,24 @@
    "anaphase-helix"
   ],
   "0056": [
+   "anaphase-helix"
+  ],
+  "0057": [
+   "anaphase-helix"
+  ],
+  "0058": [
+   "anaphase-helix"
+  ],
+  "0059": [
+   "anaphase-helix"
+  ],
+  "0060": [
+   "anaphase-helix"
+  ],
+  "0061": [
+   "anaphase-helix"
+  ],
+  "0062": [
    "anaphase-helix"
   ],
   "0031": [
